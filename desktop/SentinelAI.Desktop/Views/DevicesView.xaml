@@ -5,6 +5,16 @@
              AutomationProperties.AutomationId="DevicesView"
              SizeChanged="OnViewSizeChanged">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="DefenderVisibility" />
+        <DataTemplate x:Key="DefenderEventTemplate">
+            <StackPanel Margin="0,0,0,8">
+                <TextBlock Text="{Binding ThreatName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding EventText}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TimeText}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding IdentifiersText}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ResultText}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="DeviceFactTemplate">
             <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
@@ -309,11 +319,10 @@
                                     HorizontalAlignment="Left" Margin="0,0,0,12" AutomationProperties.AutomationId="RefreshDefenderHistory" />
                             <ItemsControl ItemsSource="{Binding Detections}" AutomationProperties.AutomationId="DefenderDetections">
                                 <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,0,0,16">
-                                    <TextBlock Text="{Binding ThreatName}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding EventText}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding TimeText}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding IdentifiersText}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding ResultText}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" />
+                                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DefenderEventTemplate}" />
+                                    <Button Content="{loc:T 'Open detection timeline'}" Click="OnOpenDefenderTimeline" HorizontalAlignment="Left"
+                                            Visibility="{Binding CanOpenTimeline, Converter={StaticResource DefenderVisibility}}"
+                                            AutomationProperties.AutomationId="OpenDefenderTimeline" />
                                 </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <WrapPanel Margin="0,0,0,8">
@@ -325,6 +334,38 @@
                             </WrapPanel>
                             <TextBlock Text="{Binding RetentionText}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
                                        AutomationProperties.AutomationId="DefenderRetention" />
+                            <StackPanel Margin="0,20,0,0" Visibility="{Binding HasTimelineSelection, Converter={StaticResource DefenderVisibility}}"
+                                        AutomationProperties.AutomationId="DefenderTimelinePanel">
+                                <TextBlock x:Name="DefenderTimelineHeading" Text="{loc:T 'Defender detection timeline'}" FontSize="16" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <TextBlock Text="{Binding TimelineTitle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <TextBlock Text="{Binding TimelineStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <Button Content="{loc:T 'Close detection timeline'}" Click="OnCloseDefenderTimeline" HorizontalAlignment="Left"
+                                        Margin="0,8,0,8" AutomationProperties.AutomationId="CloseDefenderTimeline" />
+                                <TextBlock Text="{Binding RelatedAlertsStatus}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,4" />
+                                <ItemsControl ItemsSource="{Binding RelatedAlerts}" AutomationProperties.AutomationId="DefenderRelatedAlerts">
+                                    <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="{Binding AlertText}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ObservationText}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                    </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="{loc:T 'Create response case'}" Click="OnCreateDefenderCase" HorizontalAlignment="Left"
+                                        Margin="0,8,0,8" Visibility="{Binding ShowCreateCase, Converter={StaticResource DefenderVisibility}}"
+                                        IsEnabled="{Binding CanCreateCase}" AutomationProperties.AutomationId="CreateDefenderCase" />
+                                <TextBlock Text="{Binding CaseText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                           AutomationProperties.AutomationId="DefenderCaseStatus" />
+                                <TextBlock Text="{Binding CaseFeedback}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                           AutomationProperties.AutomationId="DefenderCaseFeedback" />
+                                <WrapPanel Margin="0,8,0,8">
+                                    <Button Content="{loc:T 'Previous'}" Click="OnPreviousDefenderTimelinePage" IsEnabled="{Binding CanPreviousTimelinePage}"
+                                            Margin="0,0,8,4" AutomationProperties.AutomationId="PreviousDefenderTimelinePage" />
+                                    <Button Content="{loc:T 'Next'}" Click="OnNextDefenderTimelinePage" IsEnabled="{Binding CanNextTimelinePage}"
+                                            Margin="0,0,8,4" AutomationProperties.AutomationId="NextDefenderTimelinePage" />
+                                    <TextBlock Text="{Binding TimelinePageText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </WrapPanel>
+                                <ItemsControl ItemsSource="{Binding TimelineEvents}" ItemTemplate="{StaticResource DefenderEventTemplate}"
+                                              AutomationProperties.AutomationId="DefenderTimelineEvents" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,16,0,0"

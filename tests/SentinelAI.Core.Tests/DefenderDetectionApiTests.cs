@@ -12,7 +12,7 @@ using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
 
-internal static class DefenderDetectionApiTests
+internal static partial class DefenderDetectionApiTests
 {
     private const string ThreatName = "test-only-<img src=x onerror=alert(1)>";
     private static readonly string[] ViewFields =
@@ -126,6 +126,7 @@ internal static class DefenderDetectionApiTests
                 await IngestAsync(client, a, clock, [], [Status(clock, SecurityEventSourceStates.AccessDenied)]);
                 Check((await ViewAsync(client, a.EndpointId, token)) is { SourceState: SecurityEventSourceStates.AccessDenied, TotalCount: 5 },
                     "Unavailable collection erased retained detections or implied healthy coverage.");
+                await app.StopAsync();
             }
 
             await using (var app = Build(directory, clock))
@@ -144,6 +145,7 @@ internal static class DefenderDetectionApiTests
                 Check(expired.TotalCount == 0 && expired.Detections.Count == 0 &&
                     expired.SourceState == SecurityEventSourceStates.AccessDenied && expired.SourceReportedUtc is not null,
                     "Expired detections remained visible or expired history became a clean-health verdict.");
+                await app.StopAsync();
             }
         }
         finally
@@ -220,11 +222,12 @@ internal static class DefenderDetectionApiTests
         };
     }
 
-    private static async Task<Agent> EnrollAsync(WebApplication app)
+    private static async Task<Agent> EnrollAsync(WebApplication app, bool overLocalNetwork = false)
     {
         var enrollments = app.Services.GetRequiredService<EnrollmentStore>();
         var token = await enrollments.IssueTokenAsync();
-        var enrollment = await enrollments.TryEnrollAsync(new EnrollmentRequest(Guid.NewGuid(), token.Token));
+        var enrollment = await enrollments.TryEnrollAsync(new EnrollmentRequest(Guid.NewGuid(), token.Token),
+            overLocalNetwork: overLocalNetwork);
         var enrolled = enrollment.Response ?? throw new InvalidOperationException("Synthetic Defender endpoint failed enrollment.");
         return new Agent(enrolled.EndpointId, enrolled.AgentCredential);
     }

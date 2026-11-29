@@ -287,6 +287,8 @@ internal static partial class LocalNetworkTests
                      (HttpMethod.Get, "/api/admin/vulnerability-center", true),
                      (HttpMethod.Get, "/api/admin/vulnerability-center/CVE-2099-3101/example-viewer/devices" +
                          "?assessment=00000000-0000-4000-8000-000000000001", true),
+                     (HttpMethod.Get, "/api/admin/defender-response/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002", true),
+                     (HttpMethod.Post, "/api/admin/defender-response/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/case", true),
                      (HttpMethod.Get, "/api/agent/heartbeat", false)
                  })
         {

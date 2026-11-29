@@ -21,6 +21,8 @@ internal static class BackupRestoreTests
     private const string Password = "Synthetic-Backup-Recovery-Only!";
     private static int _checks;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly Guid ArchivedDefenderCaseId = Guid.Parse("d39e0757-caa0-476d-afac-5a1d679590cb");
+    private static readonly Guid ArchivedDefenderDetectionId = Guid.Parse("5e99ff3c-841d-4fd7-be68-f66ca2982628");
 
     internal static async Task RunAsync()
     {
@@ -37,12 +39,18 @@ internal static class BackupRestoreTests
             var source = await CreateDatabaseAsync(Path.Combine(root, "source"), endpoints: 2, captureHistory: true);
             var snapshot = Path.Combine(root, "snapshot.db");
             File.Copy(source.Database, snapshot); Private(snapshot);
+            await SqlAsync(snapshot, $"""
+                INSERT INTO ResponseCases (CaseId, CreatedUtcTicks, CreatedBy)
+                VALUES ('{ArchivedDefenderCaseId:D}', {DateTimeOffset.UtcNow.UtcTicks}, 'synthetic-recovery-admin');
+                INSERT INTO DefenderCaseLinks (EndpointId, DetectionId, CaseId)
+                VALUES ('{source.Endpoints[0].EndpointId:D}', '{ArchivedDefenderDetectionId:D}', '{ArchivedDefenderCaseId:D}');
+                """);
             var archive = await CreateArchiveAsync(root, "point", snapshot, key);
             var keyFile = Path.Combine(root, "recovery.sak");
             await File.WriteAllBytesAsync(keyFile, RecoveryKeyFile.Create(key, Password)); Private(keyFile);
             await VerifyProtocolAsync();
             await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source);
-            await VerifyLegacyHistoryArchiveAsync(root, snapshot, keyFile, key, source.Identity);
+            await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source.Identity);
             foreach (var phase in new[] { "capturing", "captured", "prepared", "databaseReplaced", "applied" })
                 await VerifyInterruptedAsync(root, snapshot, archive, keyFile, key, phase);
             await VerifyTerminalCleanupAsync(root, snapshot, archive, keyFile, key);
@@ -84,7 +92,11 @@ internal static class BackupRestoreTests
         string keyFile, byte[] key, Fixture source)
     {
         var data = Clone(root, "same", snapshot, source.Identity, key);
-        await SqlAsync(data, "INSERT INTO Administrators VALUES('after-snapshot','synthetic-test-hash');");
+        await SqlAsync(data, $"""
+            INSERT INTO Administrators VALUES('after-snapshot','synthetic-test-hash');
+            DELETE FROM DefenderCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM ResponseCases WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            """);
         var future = DateTimeOffset.UtcNow.AddDays(3).UtcTicks;
         await SqlAsync(data, "INSERT OR IGNORE INTO LicenseState(Singleton,HighWaterUtcTicks,LastAttemptSucceeded,ClockRollbackDetected) VALUES(1,1,0,0);" +
             $"UPDATE LicenseState SET HighWaterUtcTicks={future},ClockRollbackDetected=1;" +
@@ -111,6 +123,12 @@ internal static class BackupRestoreTests
               await ScalarAsync(data, "SELECT CapturedUtcTicks FROM RiskHistoryCaptures;") ==
               await ScalarAsync(snapshot, "SELECT CapturedUtcTicks FROM RiskHistoryCaptures;"),
             "Restore did not preserve the actual capture in the archive.");
+        Check(await ScalarAsync(data, $"""
+            SELECT COUNT(*) FROM DefenderCaseLinks AS l
+            JOIN ResponseCases AS c ON c.CaseId = l.CaseId
+            WHERE c.CaseId = '{ArchivedDefenderCaseId:D}' AND l.EndpointId = '{source.Endpoints[0].EndpointId:D}'
+                AND l.DetectionId = '{ArchivedDefenderDetectionId:D}';
+            """) == 1, "Restore did not preserve the archived Defender case and its original detection link.");
         Check(await ScalarAsync(data, "SELECT HighWaterUtcTicks FROM LicenseState WHERE Singleton=1;") >= future &&
               await ScalarAsync(data, "SELECT ClockRollbackDetected FROM LicenseState WHERE Singleton=1;") == 1,
             "Restore erased the license clock floor or an already detected rollback.");
@@ -333,30 +351,35 @@ internal static class BackupRestoreTests
 
     private sealed record Fixture(string Database, CoreIdentity Identity, IReadOnlyList<EnrollmentResponse> Endpoints);
     private sealed record Archive(Guid Id, string Path);
-    private static async Task VerifyLegacyHistoryArchiveAsync(string root, string snapshot, string keyFile,
+    private static async Task VerifyLegacyArchiveAsync(string root, string snapshot, string keyFile,
         byte[] key, CoreIdentity identity)
     {
-        var legacy = Path.Combine(root, "before-risk-history.db");
+        var legacy = Path.Combine(root, "legacy.db");
         File.Copy(snapshot, legacy); Private(legacy);
         await SqlAsync(legacy, """
             DROP TABLE RiskHistoryBaselines;
             DROP TABLE RiskHistoryEndpointPoints;
             DROP TABLE RiskHistoryCaptures;
             DROP TABLE RiskHistoryPolicies;
+            DROP TABLE DefenderCaseLinks;
+            DROP TABLE ResponseCases;
             """);
-        var archive = await CreateArchiveAsync(root, "before-risk-history", legacy, key);
-        var data = Clone(root, "legacy-history-recovery", snapshot, identity, key);
+        var archive = await CreateArchiveAsync(root, "legacy", legacy, key);
+        var data = Clone(root, "legacy-recovery", snapshot, identity, key);
         var directory = Path.GetDirectoryName(data)!;
         var environment = new BackupRestoreEnvironment(directory, () => RecoveryServiceState.Stopped, new TestProtection());
         var request = Preview(archive, keyFile);
         var preview = await BackupRestoreCommand.ExecuteAsync(request, environment);
-        Check(preview is { Outcome: "verified", Preview: not null }, "An archive without risk history tables was rejected.");
+        Check(preview is { Outcome: "verified", Preview: not null }, "An archive from before risk history and Defender cases was rejected.");
         var restored = await BackupRestoreCommand.ExecuteAsync(Apply(request, preview.Preview!), environment);
-        Check(restored.Outcome == "restored", "An archive without risk history tables could not be applied.");
+        Check(restored.Outcome == "restored", "An archive from before risk history and Defender cases could not be applied.");
         await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + directory]);
         await app.Services.GetRequiredService<RiskHistoryStore>().InitializeAsync(default);
+        await app.Services.GetRequiredService<DefenderCaseStore>().InitializeAsync(default);
         Check(await CountAsync(data, "RiskHistoryCaptures") == 0 && await CountAsync(data, "RiskHistoryEndpointPoints") == 0,
             "Initializing history after restoring a legacy archive invented past measurements.");
+        Check(await CountAsync(data, "ResponseCases") == 0 && await CountAsync(data, "DefenderCaseLinks") == 0,
+            "Initializing Defender response after restoring a legacy archive created unexpected cases or links.");
     }
 
     private static async Task<Fixture> CreateDatabaseAsync(string data, int endpoints, bool captureHistory = false)

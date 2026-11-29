@@ -7,13 +7,19 @@ using static SentinelAI.Localization.Localizer;
 namespace SentinelAI.Desktop.Foundation;
 
 public enum DefenderHistoryState { None, Loading, Ready, NotFound, Unavailable }
-public sealed record DefenderDetectionRow(string ThreatName, string EventText, string TimeText, string IdentifiersText, string ResultText);
+public sealed record DefenderDetectionRow(string ThreatName, string EventText, string TimeText, string IdentifiersText, string ResultText)
+{
+    public Guid? DetectionId { get; init; }
+    public bool CanOpenTimeline { get; init; }
+}
 
 /// <summary>Retained event history only: no inference that a threat is active or remediation succeeded.</summary>
-public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client) : INotifyPropertyChanged, IDisposable
+public sealed partial class DefenderDetectionsViewModel : INotifyPropertyChanged, IDisposable
 {
     public const int PageSize = 50;
     private readonly object _gate = new();
+    private readonly IDefenderDetectionsClient _client;
+    private readonly IDefenderResponseClient? _responseClient;
     private DefenderDetectionsView? _value;
     private DefenderHistoryState _state;
     private DeviceReadOutcome _outcome;
@@ -21,6 +27,14 @@ public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client
     private long _generation;
     private CancellationTokenSource? _operation;
     private bool _disposed;
+
+    public DefenderDetectionsViewModel(IDefenderDetectionsClient client) : this(client, client as IDefenderResponseClient) { }
+
+    public DefenderDetectionsViewModel(IDefenderDetectionsClient client, IDefenderResponseClient? responseClient)
+    {
+        _client = client;
+        _responseClient = responseClient;
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? SessionExpired;
@@ -33,21 +47,26 @@ public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client
     {
         get
         {
-            lock (_gate)
-                return _value?.Detections.Select(item => new DefenderDetectionRow(item.ThreatName ?? T("Unknown threat name"),
-                    item.Kind switch
-                    {
-                        SecurityEventKinds.MalwareDetected => T("Threat detected"),
-                        SecurityEventKinds.MalwareActionTaken => T("Defender reported an action"),
-                        SecurityEventKinds.MalwareActionFailed => T("Defender action failed"),
-                        _ => T("Unknown")
-                    },
-                    F("Event time: {0}; received by Core: {1}", Format(item.TimeCreatedUtc), Format(item.ReceivedUtc)),
-                    F("Threat ID: {0}; detection ID: {1}; event ID: {2}", Number(item.ThreatId), item.DetectionId?.ToString("D") ?? T("Unknown"), item.EventId),
-                    F("Defender severity ID: {0}; category ID: {1}; action ID: {2}; error code: {3}",
-                        Number(item.SeverityId), Number(item.CategoryId), Number(item.ActionId), Number(item.ErrorCode)))).ToArray() ?? [];
+            lock (_gate) return _value?.Detections.Select(item => ToRow(item, _responseClient is not null)).ToArray() ?? [];
         }
     }
+
+    private static DefenderDetectionRow ToRow(DefenderDetection item, bool enableTimeline = false) =>
+        new(item.ThreatName ?? T("Unknown threat name"), item.Kind switch
+        {
+            SecurityEventKinds.MalwareDetected => T("Threat detected"),
+            SecurityEventKinds.MalwareActionTaken => T("Defender reported an action"),
+            SecurityEventKinds.MalwareActionFailed => T("Defender action failed"),
+            _ => T("Unknown")
+        },
+        F("Event time: {0}; received by Core: {1}", Format(item.TimeCreatedUtc), Format(item.ReceivedUtc)),
+        F("Threat ID: {0}; detection ID: {1}; event ID: {2}", Number(item.ThreatId), item.DetectionId?.ToString("D") ?? T("Unknown"), item.EventId),
+        F("Defender severity ID: {0}; category ID: {1}; action ID: {2}; error code: {3}",
+            Number(item.SeverityId), Number(item.CategoryId), Number(item.ActionId), Number(item.ErrorCode)))
+        {
+            DetectionId = item.DetectionId,
+            CanOpenTimeline = enableTimeline && item.DetectionId is { } id && id != Guid.Empty
+        };
 
     public string StatusText
     {
@@ -121,6 +140,7 @@ public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client
         lock (_gate)
         {
             if (_disposed) return;
+            CloseTimelineLocked();
             _operation?.Cancel();
             operation = _operation = new CancellationTokenSource();
             generation = ++_generation;
@@ -130,7 +150,7 @@ public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client
         }
         NotifyAll();
         DeviceReadResult<DefenderDetectionsView> result;
-        try { result = await client.GetDefenderDetectionsAsync(endpointId, offset, PageSize, operation.Token); }
+        try { result = await _client.GetDefenderDetectionsAsync(endpointId, offset, PageSize, operation.Token); }
         catch (OperationCanceledException) { result = new(DeviceReadOutcome.Unavailable); }
         catch (Exception) { result = new(DeviceReadOutcome.Unavailable); }
         var expired = false;
@@ -161,6 +181,7 @@ public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client
     }
     private void ClearLocked()
     {
+        CloseTimelineLocked();
         _generation++;
         _operation?.Cancel();
         _operation = null;
@@ -176,5 +197,6 @@ public sealed class DefenderDetectionsViewModel(IDefenderDetectionsClient client
         foreach (var name in new[] { nameof(State), nameof(EndpointId), nameof(Detections), nameof(StatusText), nameof(SourceText), nameof(RetentionText),
                      nameof(PageText), nameof(CanRefresh), nameof(CanPreviousPage), nameof(CanNextPage) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        NotifyTimeline();
     }
 }
