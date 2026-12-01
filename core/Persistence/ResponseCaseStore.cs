@@ -1,0 +1,249 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using SentinelAI.Contracts.ResponseCases;
+
+namespace SentinelAI.Core.Persistence;
+
+internal enum ResponseCaseWriteOutcome { Saved, Conflict, NotFound, Capacity, MissingLink }
+
+internal sealed record ResponseCaseWriteResult(ResponseCaseWriteOutcome Outcome, ResponseCaseDetail? Detail = null);
+
+internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider time)
+{
+    private const string DateFormat = "yyyy-MM-dd";
+
+    // Defender-origin cases predate this register and acquire details on their first edit.
+    private const string CaseSelect = """
+        SELECT c.CaseId, c.CreatedBy, c.CreatedUtcTicks,
+               COALESCE(d.Title, 'Defender detection'),
+               d.Owner, d.DueDate, COALESCE(d.Status, 'open'),
+               COALESCE(d.Version, 1),
+               COALESCE(d.UpdatedUtcTicks, c.CreatedUtcTicks) AS UpdatedUtcTicks,
+               (SELECT COUNT(*) FROM ResponseCaseTasks t WHERE t.CaseId = c.CaseId AND t.Status <> 'done'),
+               (SELECT COUNT(*) FROM ResponseCaseTasks t WHERE t.CaseId = c.CaseId),
+               CASE WHEN COALESCE(d.Status, 'open') <> 'closed' AND
+                         (d.DueDate < $today OR EXISTS (
+                             SELECT 1 FROM ResponseCaseTasks t
+                             WHERE t.CaseId = c.CaseId AND t.Status <> 'done' AND t.DueDate < $today
+                         ))
+                    THEN 1 ELSE 0 END AS IsOverdue
+        FROM ResponseCases c
+        LEFT JOIN ResponseCaseDetails d ON d.CaseId = c.CaseId
+        """;
+
+    internal async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        await using var command = Command(connection, transaction, """
+            CREATE TABLE IF NOT EXISTS ResponseCaseDetails (
+                CaseId TEXT NOT NULL PRIMARY KEY REFERENCES ResponseCases(CaseId),
+                Title TEXT NOT NULL,
+                Owner TEXT,
+                DueDate TEXT,
+                Status TEXT NOT NULL CHECK (Status IN ('open', 'inProgress', 'closed')),
+                Version INTEGER NOT NULL CHECK (Version >= 1),
+                UpdatedUtcTicks INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ResponseCaseTasks (
+                TaskId TEXT NOT NULL PRIMARY KEY,
+                CaseId TEXT NOT NULL REFERENCES ResponseCases(CaseId),
+                Title TEXT NOT NULL,
+                Owner TEXT,
+                DueDate TEXT,
+                Status TEXT NOT NULL CHECK (Status IN ('todo', 'inProgress', 'done')),
+                CreatedUtcTicks INTEGER NOT NULL,
+                UpdatedUtcTicks INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ResponseCaseTasks_Case ON ResponseCaseTasks (CaseId, Status, DueDate);
+            CREATE TABLE IF NOT EXISTS ResponseCaseComments (
+                CommentId TEXT NOT NULL PRIMARY KEY,
+                CaseId TEXT NOT NULL REFERENCES ResponseCases(CaseId),
+                CaseVersion INTEGER NOT NULL,
+                Text TEXT NOT NULL,
+                Author TEXT NOT NULL,
+                CreatedUtcTicks INTEGER NOT NULL,
+                UNIQUE (CaseId, CaseVersion)
+            );
+            CREATE TABLE IF NOT EXISTS ResponseCaseLinks (
+                CaseId TEXT NOT NULL REFERENCES ResponseCases(CaseId),
+                Kind TEXT NOT NULL CHECK (Kind IN ('endpoint', 'alert', 'risk')),
+                TargetId TEXT NOT NULL,
+                LinkedUtcTicks INTEGER NOT NULL,
+                PRIMARY KEY (CaseId, Kind, TargetId)
+            );
+            """);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    internal async Task<ResponseCasePage> ListAsync(string search, string? status, bool overdue, int offset,
+        int limit, CancellationToken cancellationToken = default)
+    {
+        var today = Today(time.GetUtcNow());
+        await using var connection = await OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        await using var query = Command(connection, transaction, CaseSelect + """
+
+            ORDER BY IsOverdue DESC, UpdatedUtcTicks DESC, c.CaseId ASC
+            LIMIT $maximum;
+            """, ("$today", FormatDate(today)), ("$maximum", ResponseCaseContract.MaximumCases));
+        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
+        var items = new List<ResponseCaseSummary>(limit);
+        var total = 0;
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var item = ReadCase(reader).Summary;
+            if ((status is not null && item.Status != status) || (overdue && !item.Overdue) ||
+                !Matches(item, search))
+            {
+                continue;
+            }
+
+            if (total >= offset && items.Count < limit)
+                items.Add(item);
+            total++;
+        }
+
+        return new ResponseCasePage(today, offset, limit, total, items);
+    }
+
+    internal async Task<ResponseCaseDetail?> FindAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var today = Today(time.GetUtcNow());
+        await using var connection = await OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        return await ReadDetailAsync(connection, transaction, id, today, cancellationToken);
+    }
+
+    private static bool Matches(ResponseCaseSummary item, string search)
+        => search.Length == 0
+            || item.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || (item.Owner?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || item.CaseId.ToString("D").Contains(search, StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<ResponseCaseDetail?> ReadDetailAsync(SqliteConnection connection,
+        SqliteTransaction transaction, Guid id, DateOnly today, CancellationToken cancellationToken)
+    {
+        var row = await ReadCaseAsync(connection, transaction, id, today, cancellationToken);
+        if (row is null)
+            return null;
+
+        var caseId = id.ToString("D");
+        DefenderCaseOrigin? defender;
+        await using (var query = Command(connection, transaction, """
+            SELECT EndpointId, DetectionId FROM DefenderCaseLinks WHERE CaseId = $case;
+            """, ("$case", caseId)))
+        await using (var reader = await query.ExecuteReaderAsync(cancellationToken))
+        {
+            defender = await reader.ReadAsync(cancellationToken) ? new DefenderCaseOrigin(
+                ReadId(reader, 0), ReadId(reader, 1)) : null;
+        }
+
+        await using var taskQuery = Command(connection, transaction, """
+            SELECT TaskId, Title, Owner, DueDate, Status, CreatedUtcTicks, UpdatedUtcTicks
+            FROM ResponseCaseTasks WHERE CaseId = $case
+            ORDER BY CreatedUtcTicks, TaskId
+            LIMIT $limit;
+            """, ("$case", caseId), ("$limit", ResponseCaseContract.MaximumTasks));
+        var tasks = await ReadRowsAsync(taskQuery, reader => ReadTask(reader, today), cancellationToken);
+
+        await using var commentQuery = Command(connection, transaction, """
+            SELECT CommentId, Text, Author, CreatedUtcTicks
+            FROM ResponseCaseComments WHERE CaseId = $case
+            ORDER BY CaseVersion
+            LIMIT $limit;
+            """, ("$case", caseId), ("$limit", ResponseCaseContract.MaximumComments));
+        var comments = await ReadRowsAsync(commentQuery, reader => new ResponseCaseComment(ReadId(reader, 0),
+            reader.GetString(1), reader.GetString(2), ReadUtc(reader, 3)), cancellationToken);
+
+        await using var linkQuery = Command(connection, transaction, """
+            SELECT Kind, TargetId, LinkedUtcTicks
+            FROM ResponseCaseLinks WHERE CaseId = $case
+            ORDER BY Kind, TargetId
+            LIMIT $limit;
+            """, ("$case", caseId), ("$limit", ResponseCaseContract.MaximumLinks));
+        var links = await ReadRowsAsync(linkQuery,
+            reader => new ResponseCaseLink(reader.GetString(0), ReadId(reader, 1), ReadUtc(reader, 2)), cancellationToken);
+
+        return new ResponseCaseDetail(row.Summary, row.CreatedBy, today, defender, tasks, comments, links);
+    }
+
+    private static async Task<CaseRow?> ReadCaseAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Guid id, DateOnly today, CancellationToken cancellationToken)
+    {
+        await using var query = Command(connection, transaction, CaseSelect + """
+
+            WHERE c.CaseId = $case;
+            """, ("$case", id.ToString("D")), ("$today", FormatDate(today)));
+        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadCase(reader) : null;
+    }
+
+    private static CaseRow ReadCase(SqliteDataReader reader)
+        => new(new ResponseCaseSummary(ReadId(reader, 0), reader.GetInt64(7), reader.GetString(3),
+            ReadOptionalText(reader, 4), ReadDate(reader, 5), reader.GetString(6), ReadUtc(reader, 2),
+            ReadUtc(reader, 8), reader.GetBoolean(11), reader.GetInt32(9), reader.GetInt32(10)), reader.GetString(1));
+
+    private static ResponseTask ReadTask(SqliteDataReader reader, DateOnly today)
+    {
+        var dueDate = ReadDate(reader, 3);
+        var status = reader.GetString(4);
+        return new ResponseTask(ReadId(reader, 0), reader.GetString(1), ReadOptionalText(reader, 2), dueDate,
+            status, ReadUtc(reader, 5), ReadUtc(reader, 6), status != "done" && dueDate < today);
+    }
+
+    private static async Task<List<T>> ReadRowsAsync<T>(SqliteCommand query, Func<SqliteDataReader, T> read,
+        CancellationToken cancellationToken)
+    {
+        var rows = new List<T>();
+        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            rows.Add(read(reader));
+        return rows;
+    }
+
+    private async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = admins.DatabasePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            ForeignKeys = true,
+            DefaultTimeout = 30
+        }.ToString());
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction transaction, string sql,
+        params (string Name, object? Value)[] parameters)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+
+    private static DateOnly Today(DateTimeOffset now) => DateOnly.FromDateTime(now.UtcDateTime);
+    private static string? FormatDate(DateOnly? date) => date?.ToString(DateFormat, CultureInfo.InvariantCulture);
+    private static DateOnly? ReadDate(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal)
+        ? null : DateOnly.ParseExact(reader.GetString(ordinal), DateFormat, CultureInfo.InvariantCulture);
+    private static string? ReadOptionalText(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal)
+        ? null : reader.GetString(ordinal);
+    private static Guid ReadId(SqliteDataReader reader, int ordinal) => Guid.ParseExact(reader.GetString(ordinal), "D");
+    private static DateTimeOffset ReadUtc(SqliteDataReader reader, int ordinal)
+        => new(reader.GetInt64(ordinal), TimeSpan.Zero);
+
+    private sealed record CaseRow(ResponseCaseSummary Summary, string CreatedBy);
+}

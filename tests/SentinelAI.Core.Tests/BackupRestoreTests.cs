@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using SentinelAI.Backup;
 using SentinelAI.Contracts.Backups;
 using SentinelAI.Contracts.Enrollment;
+using SentinelAI.Contracts.ResponseCases;
 using SentinelAI.Core;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
@@ -19,6 +20,7 @@ using SentinelAI.Core.Recovery;
 internal static class BackupRestoreTests
 {
     private const string Password = "Synthetic-Backup-Recovery-Only!";
+    private const string Administrator = "synthetic-recovery-admin";
     private static int _checks;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Guid ArchivedDefenderCaseId = Guid.Parse("d39e0757-caa0-476d-afac-5a1d679590cb");
@@ -34,23 +36,19 @@ internal static class BackupRestoreTests
         var key = RandomNumberGenerator.GetBytes(32);
         try
         {
-            Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME", "synthetic-recovery-admin");
+            Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME", Administrator);
             Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD", Password);
             var source = await CreateDatabaseAsync(Path.Combine(root, "source"), endpoints: 2, captureHistory: true);
+            var archivedCase = await SeedArchivedResponseCaseAsync(source);
+            SqliteConnection.ClearAllPools();
             var snapshot = Path.Combine(root, "snapshot.db");
             File.Copy(source.Database, snapshot); Private(snapshot);
-            await SqlAsync(snapshot, $"""
-                INSERT INTO ResponseCases (CaseId, CreatedUtcTicks, CreatedBy)
-                VALUES ('{ArchivedDefenderCaseId:D}', {DateTimeOffset.UtcNow.UtcTicks}, 'synthetic-recovery-admin');
-                INSERT INTO DefenderCaseLinks (EndpointId, DetectionId, CaseId)
-                VALUES ('{source.Endpoints[0].EndpointId:D}', '{ArchivedDefenderDetectionId:D}', '{ArchivedDefenderCaseId:D}');
-                """);
             var archive = await CreateArchiveAsync(root, "point", snapshot, key);
             var keyFile = Path.Combine(root, "recovery.sak");
             await File.WriteAllBytesAsync(keyFile, RecoveryKeyFile.Create(key, Password)); Private(keyFile);
             await VerifyProtocolAsync();
-            await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source);
-            await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source.Identity);
+            await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source, archivedCase);
+            await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source);
             foreach (var phase in new[] { "capturing", "captured", "prepared", "databaseReplaced", "applied" })
                 await VerifyInterruptedAsync(root, snapshot, archive, keyFile, key, phase);
             await VerifyTerminalCleanupAsync(root, snapshot, archive, keyFile, key);
@@ -71,6 +69,30 @@ internal static class BackupRestoreTests
         }
     }
 
+    private static async Task<ResponseCaseDetail> SeedArchivedResponseCaseAsync(Fixture source)
+    {
+        var caseId = ArchivedDefenderCaseId;
+        await SqlAsync(source.Database, $"""
+            INSERT INTO ResponseCases (CaseId, CreatedUtcTicks, CreatedBy)
+            VALUES ('{caseId:D}', {DateTimeOffset.UtcNow.UtcTicks}, '{Administrator}');
+            INSERT INTO DefenderCaseLinks (EndpointId, DetectionId, CaseId)
+            VALUES ('{source.Endpoints[0].EndpointId:D}', '{ArchivedDefenderDetectionId:D}', '{caseId:D}');
+            """);
+        await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + Path.GetDirectoryName(source.Database)]);
+        var cases = app.Services.GetRequiredService<ResponseCaseStore>();
+        var dueDate = new DateOnly(2099, 6, 15);
+        Check((await cases.UpdateAsync(caseId, 1, new("Review Defender detection", "Responder", dueDate, "inProgress"),
+            Administrator)).Outcome == ResponseCaseWriteOutcome.Saved, "Could not enrich the archived Defender case.");
+        Check((await cases.WriteTaskAsync(caseId, null, 2, new("Review endpoint history", "Analyst", dueDate, "todo"),
+            Administrator)).Outcome == ResponseCaseWriteOutcome.Saved, "Could not add a task to the archived case.");
+        Check((await cases.CommentAsync(caseId, 3, "Endpoint review started.", Administrator)).Outcome == ResponseCaseWriteOutcome.Saved,
+            "Could not add a comment to the archived case.");
+        var linked = await cases.SetLinkAsync(caseId, 4, "endpoint", source.Endpoints[1].EndpointId, true, Administrator);
+        Check(linked is { Outcome: ResponseCaseWriteOutcome.Saved, Detail: { Tasks.Count: 1, Comments.Count: 1, Links.Count: 1 } },
+            "Could not archive a case with a task, comment, and manual link.");
+        return linked.Detail!;
+    }
+
     private static async Task VerifyProtocolAsync()
     {
         Check(!new BackupRecoveryRequest("preview", Passphrase: Password).ToString().Contains(Password, StringComparison.Ordinal),
@@ -89,11 +111,15 @@ internal static class BackupRestoreTests
     }
 
     private static async Task VerifyRestoreRollbackAndCommitAsync(string root, string snapshot, Archive archive,
-        string keyFile, byte[] key, Fixture source)
+        string keyFile, byte[] key, Fixture source, ResponseCaseDetail archivedCase)
     {
         var data = Clone(root, "same", snapshot, source.Identity, key);
         await SqlAsync(data, $"""
             INSERT INTO Administrators VALUES('after-snapshot','synthetic-test-hash');
+            DELETE FROM ResponseCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM ResponseCaseComments WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM ResponseCaseTasks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM ResponseCaseDetails WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM DefenderCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCases WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             """);
@@ -152,6 +178,11 @@ internal static class BackupRestoreTests
         await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + environment.DataDirectory],
             configureBuilder: builder => { builder.Logging.ClearProviders(); builder.Services.AddSingleton<IBackupKeyProtection>(new TestProtection()); });
         app.Urls.Clear(); app.Urls.Add("http://127.0.0.1:0"); await app.StartAsync(); state = RecoveryServiceState.Running;
+        var restoredCase = await app.Services.GetRequiredService<ResponseCaseStore>().FindAsync(ArchivedDefenderCaseId);
+        Check(restoredCase is not null && restoredCase.Case == archivedCase.Case && restoredCase.CreatedBy == archivedCase.CreatedBy &&
+              restoredCase.Defender == archivedCase.Defender, "Restore changed the archived case details or the original Defender link.");
+        Check(restoredCase!.Tasks.SequenceEqual(archivedCase.Tasks) && restoredCase.Comments.SequenceEqual(archivedCase.Comments) &&
+              restoredCase.Links.SequenceEqual(archivedCase.Links), "Restore changed the archived case task, comment, or manual link.");
         var committed = await BackupRestoreCommand.ExecuteAsync(new("commit", ConfirmedArchiveId: archive.Id, Confirmation: "RESTORE"), environment);
         Check(committed.Outcome == "committed", "Healthy live Core identity could not commit restored data.");
         var backups = app.Services.GetRequiredService<BackupService>();
@@ -352,34 +383,51 @@ internal static class BackupRestoreTests
     private sealed record Fixture(string Database, CoreIdentity Identity, IReadOnlyList<EnrollmentResponse> Endpoints);
     private sealed record Archive(Guid Id, string Path);
     private static async Task VerifyLegacyArchiveAsync(string root, string snapshot, string keyFile,
-        byte[] key, CoreIdentity identity)
+        byte[] key, Fixture source)
     {
+        const string DropResponseCaseWork = """
+            DROP TABLE ResponseCaseLinks;
+            DROP TABLE ResponseCaseComments;
+            DROP TABLE ResponseCaseTasks;
+            DROP TABLE ResponseCaseDetails;
+            """;
         var legacy = Path.Combine(root, "legacy.db");
         File.Copy(snapshot, legacy); Private(legacy);
-        await SqlAsync(legacy, """
+        await SqlAsync(legacy, DropResponseCaseWork + """
             DROP TABLE RiskHistoryBaselines;
             DROP TABLE RiskHistoryEndpointPoints;
             DROP TABLE RiskHistoryCaptures;
             DROP TABLE RiskHistoryPolicies;
-            DROP TABLE DefenderCaseLinks;
-            DROP TABLE ResponseCases;
             """);
         var archive = await CreateArchiveAsync(root, "legacy", legacy, key);
-        var data = Clone(root, "legacy-recovery", snapshot, identity, key);
+        var data = Clone(root, "legacy-recovery", snapshot, source.Identity, key);
         var directory = Path.GetDirectoryName(data)!;
         var environment = new BackupRestoreEnvironment(directory, () => RecoveryServiceState.Stopped, new TestProtection());
         var request = Preview(archive, keyFile);
         var preview = await BackupRestoreCommand.ExecuteAsync(request, environment);
-        Check(preview is { Outcome: "verified", Preview: not null }, "An archive from before risk history and Defender cases was rejected.");
+        Check(preview is { Outcome: "verified", Preview: not null }, "An archive without risk history or response workflow data was rejected.");
         var restored = await BackupRestoreCommand.ExecuteAsync(Apply(request, preview.Preview!), environment);
-        Check(restored.Outcome == "restored", "An archive from before risk history and Defender cases could not be applied.");
+        Check(restored.Outcome == "restored", "An archive without risk history or response workflow data could not be applied.");
         await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + directory]);
         await app.Services.GetRequiredService<RiskHistoryStore>().InitializeAsync(default);
-        await app.Services.GetRequiredService<DefenderCaseStore>().InitializeAsync(default);
+        var defenderCases = app.Services.GetRequiredService<DefenderCaseStore>();
+        var cases = app.Services.GetRequiredService<ResponseCaseStore>();
+        await defenderCases.InitializeAsync(default);
+        await cases.InitializeAsync();
         Check(await CountAsync(data, "RiskHistoryCaptures") == 0 && await CountAsync(data, "RiskHistoryEndpointPoints") == 0,
             "Initializing history after restoring a legacy archive invented past measurements.");
-        Check(await CountAsync(data, "ResponseCases") == 0 && await CountAsync(data, "DefenderCaseLinks") == 0,
-            "Initializing Defender response after restoring a legacy archive created unexpected cases or links.");
+        var legacyCase = await cases.FindAsync(ArchivedDefenderCaseId);
+        Check(legacyCase is { Case: { Version: 1, Status: "open" }, Tasks.Count: 0, Comments.Count: 0, Links.Count: 0 } &&
+              legacyCase.Case.CaseId == ArchivedDefenderCaseId && legacyCase.CreatedBy == Administrator &&
+              legacyCase.Defender == new DefenderCaseOrigin(source.Endpoints[0].EndpointId, ArchivedDefenderDetectionId),
+            "Initializing response work after restoring a legacy archive changed the Defender case identity or origin.");
+
+        await SqlAsync(data, DropResponseCaseWork + "DROP TABLE DefenderCaseLinks; DROP TABLE ResponseCases;");
+        await defenderCases.InitializeAsync(default);
+        await cases.InitializeAsync();
+        Check(await CountAsync(data, "ResponseCases") == 0 && await CountAsync(data, "DefenderCaseLinks") == 0 &&
+              await cases.FindAsync(ArchivedDefenderCaseId) is null,
+            "Initializing case stores on a schema that predates Defender response created unexpected cases or links.");
     }
 
     private static async Task<Fixture> CreateDatabaseAsync(string data, int endpoints, bool captureHistory = false)

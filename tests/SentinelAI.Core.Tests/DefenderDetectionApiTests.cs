@@ -251,10 +251,11 @@ internal static partial class DefenderDetectionApiTests
         public override string ToString() => nameof(Agent);
     }
 
-    private sealed class ManualTime(DateTimeOffset utcNow) : TimeProvider
+    private sealed class ManualTime(DateTimeOffset utcNow, TimeZoneInfo? timeZone = null) : TimeProvider
     {
         private DateTimeOffset _utcNow = utcNow;
         public override DateTimeOffset GetUtcNow() => _utcNow;
+        public override TimeZoneInfo LocalTimeZone => timeZone ?? base.LocalTimeZone;
         public void Advance(TimeSpan duration) => _utcNow += duration;
     }
 }

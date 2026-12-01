@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     public MonitoringCoverageViewModel? MonitoringCoverage { get; }
     public SoftwareCatalogViewModel? SoftwareCatalog { get; }
     public VulnerabilityCenterViewModel? VulnerabilityCenter { get; }
+    public ResponseCasesViewModel? ResponseCases { get; }
     public AiExplanationViewModel? AiExplanation { get; }
     public DesktopIntegrationViewModel? DesktopIntegration { get; }
     public WindowsServiceStatusModel? ServiceStatus { get; }
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
     private bool _closed;
     private bool _workspaceAuthorized;
     private long _workspaceSessionGeneration;
+    private Guid? _pendingResponseCaseId;
 
     public MainWindow(ShellViewModel viewModel) : this(viewModel, null) { }
 
@@ -71,7 +73,7 @@ public partial class MainWindow : Window
         DefenderDetectionsViewModel? defenderDetections = null, BackupViewModel? backups = null,
         NotificationsViewModel? notifications = null, MonitoringCoverageViewModel? monitoringCoverage = null,
         OperationsOverviewViewModel? overview = null, SoftwareCatalogViewModel? softwareCatalog = null,
-        VulnerabilityCenterViewModel? vulnerabilityCenter = null)
+        VulnerabilityCenterViewModel? vulnerabilityCenter = null, ResponseCasesViewModel? responseCases = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
@@ -97,6 +99,7 @@ public partial class MainWindow : Window
         MonitoringCoverage = monitoringCoverage;
         SoftwareCatalog = softwareCatalog;
         VulnerabilityCenter = vulnerabilityCenter;
+        ResponseCases = responseCases;
         AiExplanation = aiExplanation;
         DesktopIntegration = desktopIntegration;
         ServiceStatus = serviceStatus;
@@ -125,6 +128,7 @@ public partial class MainWindow : Window
         if (monitoringCoverage is not null) monitoringCoverage.SessionExpired += OnWorkspaceSessionExpired;
         if (softwareCatalog is not null) softwareCatalog.SessionExpired += OnWorkspaceSessionExpired;
         if (vulnerabilityCenter is not null) vulnerabilityCenter.SessionExpired += OnWorkspaceSessionExpired;
+        if (responseCases is not null) responseCases.SessionExpired += OnWorkspaceSessionExpired;
         if (pilot is not null)
         {
             pilot.SessionExpired += OnWorkspaceSessionExpired;
@@ -189,6 +193,8 @@ public partial class MainWindow : Window
             MonitoringCoverage?.Clear();
             SoftwareCatalog?.Clear();
             VulnerabilityCenter?.Clear();
+            _pendingResponseCaseId = null;
+            ResponseCases?.Clear();
             Devices?.Clear(); Alerts?.Clear(); Risk?.Clear(); RiskRegister?.Clear(); Reports?.Clear();
         }
         else if (authorizationChanged)
@@ -209,6 +215,11 @@ public partial class MainWindow : Window
             if (_viewModel.CurrentPage.Id != PageId.MonitoringCoverage) MonitoringCoverage?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.SoftwareCatalog) SoftwareCatalog?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.VulnerabilityCenter) VulnerabilityCenter?.Clear();
+            if (_viewModel.CurrentPage.Id != PageId.ResponseCases)
+            {
+                _pendingResponseCaseId = null;
+                ResponseCases?.Clear();
+            }
             if (_viewModel.CurrentPage.Id != PageId.Reports) Reports?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.Risk) Risk?.LeaveHistory();
             if (_viewModel.CurrentPage.Id != PageId.Devices) DefenderDetections?.Clear();
@@ -224,6 +235,7 @@ public partial class MainWindow : Window
         SoftwareCatalog is not null && _viewModel.CurrentPage.Id == PageId.SoftwareCatalog ? "SoftwareCatalogTemplate" :
         VulnerabilityCenter is not null && _viewModel.CurrentPage.Id == PageId.VulnerabilityCenter ? "VulnerabilityCenterTemplate" :
         Alerts is not null && _viewModel.CurrentPage.Id == PageId.Alerts ? "AlertsTemplate" :
+        ResponseCases is not null && _viewModel.CurrentPage.Id == PageId.ResponseCases ? "ResponseCasesTemplate" :
         Risk is not null && _viewModel.CurrentPage.Id == PageId.Risk ? "RiskTemplate" :
         RiskRegister is not null && _viewModel.CurrentPage.Id == PageId.RiskRegister ? "RiskRegisterTemplate" :
         Reports is not null && _viewModel.CurrentPage.Id == PageId.Reports ? "ReportsTemplate" :
@@ -248,10 +260,26 @@ public partial class MainWindow : Window
         else if (SoftwareCatalog is not null && _viewModel.CurrentPage.Id == PageId.SoftwareCatalog) await SoftwareCatalog.RefreshAsync();
         else if (VulnerabilityCenter is not null && _viewModel.CurrentPage.Id == PageId.VulnerabilityCenter) await VulnerabilityCenter.RefreshAsync();
         else if (Alerts is not null && _viewModel.CurrentPage.Id == PageId.Alerts) await Alerts.RefreshAsync();
+        else if (ResponseCases is not null && _viewModel.CurrentPage.Id == PageId.ResponseCases)
+        {
+            var caseId = _pendingResponseCaseId;
+            _pendingResponseCaseId = null;
+            if (caseId is { } id) await ResponseCases.OpenCaseAsync(id);
+            else await ResponseCases.RefreshAsync();
+        }
         else if (Risk is not null && _viewModel.CurrentPage.Id == PageId.Risk) await Risk.RefreshAsync();
         else if (RiskRegister is not null && _viewModel.CurrentPage.Id == PageId.RiskRegister) await RiskRegister.RefreshAsync();
         else if (Notifications is not null && _viewModel.CurrentPage.Id == PageId.Notifications) await Notifications.RefreshAsync();
         else if (MonitoringCoverage is not null && _viewModel.CurrentPage.Id == PageId.MonitoringCoverage) await MonitoringCoverage.RefreshAsync();
+    }
+
+    internal void OpenDefenderResponseCase(Guid caseId)
+    {
+        if (_closed || !(_authentication?.IsSignedIn ?? true) || ResponseCases is null ||
+            _viewModel.CurrentPage.Id != PageId.Devices || caseId == Guid.Empty || DefenderDetections?.ResponseCaseId != caseId) return;
+
+        _pendingResponseCaseId = caseId;
+        _viewModel.CurrentPage = _viewModel.Pages.Single(page => page.Id == PageId.ResponseCases);
     }
 
     private void OnLicenseChanged(object? sender, PropertyChangedEventArgs e)
@@ -338,6 +366,7 @@ public partial class MainWindow : Window
         if (MonitoringCoverage is not null) { MonitoringCoverage.SessionExpired -= OnWorkspaceSessionExpired; MonitoringCoverage.Dispose(); }
         if (SoftwareCatalog is not null) { SoftwareCatalog.SessionExpired -= OnWorkspaceSessionExpired; SoftwareCatalog.Dispose(); }
         if (VulnerabilityCenter is not null) { VulnerabilityCenter.SessionExpired -= OnWorkspaceSessionExpired; VulnerabilityCenter.Dispose(); }
+        if (ResponseCases is not null) { ResponseCases.SessionExpired -= OnWorkspaceSessionExpired; ResponseCases.Dispose(); }
         _pilotTimer.Stop();
         _pilotTimer.Tick -= OnPilotTick;
         if (Pilot is not null) { Pilot.SessionExpired -= OnWorkspaceSessionExpired; Pilot.Dispose(); }

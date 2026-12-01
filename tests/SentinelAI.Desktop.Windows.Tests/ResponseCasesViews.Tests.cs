@@ -1,0 +1,356 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using SentinelAI.Contracts.ResponseCases;
+using SentinelAI.Desktop;
+using SentinelAI.Desktop.Foundation;
+using SentinelAI.Desktop.Views;
+using SentinelAI.Localization;
+
+internal static partial class Program
+{
+    private static async Task ResponseCasesViewsAsync()
+    {
+        var previous = Localizer.Current;
+        try
+        {
+            foreach (var language in new[] { UiLanguage.English, UiLanguage.Polish })
+            {
+                Localizer.Use(language);
+                await ResponseCasesViewAsync(language);
+            }
+        }
+        finally { Localizer.Use(previous); }
+    }
+
+    private static async Task ResponseCasesViewAsync(UiLanguage language)
+    {
+        using var shell = new ShellViewModel(new FakeCoreClient(), "response-cases-test");
+        using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true },
+            new FakeAdministratorSetup { Created = true });
+        var deviceClient = new NativeDefenderDeviceClient();
+        using var devices = new DevicesViewModel(deviceClient);
+        var defenderClient = new NativeDefenderHistoryClient();
+        using var defender = new DefenderDetectionsViewModel(defenderClient);
+        var client = new NativeResponseCasesClient(deviceClient.Inner.Items[0].EndpointId);
+        using var cases = new ResponseCasesViewModel(client);
+        var bindingSource = PresentationTraceSources.DataBindingSource;
+        var previousLevel = bindingSource.Switch.Level;
+        using var trace = new BindingTrace();
+        bindingSource.Switch.Level = SourceLevels.Warning;
+        bindingSource.Listeners.Add(trace);
+        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null, null,
+            defenderDetections: defender, responseCases: cases) { Width = 640, Height = 480 };
+        try
+        {
+            window.Show();
+            await WaitForAsync(() => auth.State == AuthenticationState.SignedOut, "The response cases fixture did not reach sign-in.");
+            var page = shell.Pages.Single(item => item.Id == PageId.ResponseCases);
+            shell.CurrentPage = page;
+            await FlushAsync();
+            Ensure(client.ListReads == 0 && !RequireControl<ContentControl>(window, "PageContent").IsVisible,
+                "Cases were read or shown before sign-in.");
+
+            auth.Username = "native-cases-admin";
+            await auth.SignInAsync("Synthetic-Cases-Admin!".AsMemory());
+            await WaitForAsync(() => client.ListReads > 0, "Opening Cases and tasks did not read Core.");
+            await FlushAsync();
+            var view = Descendants<ResponseCasesView>(window).Single();
+            var heading = CaseControl<TextBlock>(view, "PageHeading");
+            var title = language == UiLanguage.Polish ? "Sprawy i zadania" : "Cases and tasks";
+            Ensure(heading.IsVisible && heading.Text == title && page.Title == title &&
+                   UIElementAutomationPeer.CreatePeerForElement(heading)?.GetName() == title,
+                "Cases and tasks did not expose a localized navigation item and accessible heading.");
+            var scroll = CaseControl<ScrollViewer>(view, "ResponseCasesScroll");
+            Ensure(scroll.ViewportWidth > 0 && scroll.ViewportHeight > 0 && scroll.ScrollableWidth == 0,
+                $"Cases and tasks did not fit its 640×480 viewport in {language}.");
+            var rows = CaseControl<ItemsControl>(view, "CaseRows");
+            Ensure(rows.Items.Count == 2 && Descendants<TextBlock>(rows).Any(text => text.Text == NativeResponseCasesClient.ManualTitle),
+                "Cases and tasks did not show the two Core records.");
+            var open = Descendants<Button>(rows).First(button => AutomationProperties.GetAutomationId(button) == "CaseOpen");
+            await InvokeCaseControlAsync(window, open);
+            await WaitForAsync(() => client.LastCaseRead == NativeResponseCasesClient.ManualCaseId, "A case row did not read its detail.");
+            await FlushAsync();
+            Ensure(CaseControl<TextBlock>(view, "CaseDetailTitle").Text == NativeResponseCasesClient.ManualTitle,
+                "The case detail lost the title selected in the list.");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseBack"));
+
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseNew"));
+            var titleInput = CaseControl<TextBox>(view, "CaseTitle");
+            titleInput.BringIntoView();
+            await FlushAsync();
+            AssertInsideWindow(window, titleInput);
+            Ensure(titleInput.MaxLength == ResponseCaseContract.MaximumTitleLength &&
+                   UIElementAutomationPeer.CreatePeerForElement(titleInput)?.GetName() == Localizer.T("Case title"),
+                "The case title input did not expose its label or length limit.");
+            const string caseTitle = "Synthetic <supplier> response";
+            var caseDue = NativeResponseCasesClient.Today.AddDays(4);
+            SetCaseText(view, "CaseTitle", caseTitle);
+            SetCaseText(view, "CaseOwner", "Response team");
+            SetCaseDate(view, "CaseDueDate", caseDue);
+            SetCaseChoice(view, "CaseStatus", "inProgress");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseSave"));
+            await WaitForAsync(() => client.CreatedCase is not null, "The native case form did not write to Core.");
+            await FlushAsync();
+            var created = client.CreatedCase!;
+            Ensure(created.CaseId != Guid.Empty && created.Case == new ResponseCaseInput(caseTitle, "Response team", caseDue, "inProgress") &&
+                   CaseControl<TextBlock>(view, "CaseDetailTitle").Text == caseTitle,
+                "Saving the case lost its fields, generated ID, or rendered title.");
+
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseEdit"));
+            SetCaseText(view, "CaseOwner", "Incident coordinator");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseSave"));
+            await WaitForAsync(() => client.UpdatedCase is not null, "The native case edit did not write to Core.");
+            await FlushAsync();
+            Ensure(client.UpdatedCase is { ExpectedVersion: 1 } updated &&
+                   updated.Case == new ResponseCaseInput(caseTitle, "Incident coordinator", caseDue, "inProgress"),
+                "Updating the case lost its revision or existing fields.");
+
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "TaskNew"));
+            const string taskTitle = "Confirm <supplier> follow-up";
+            var taskDue = NativeResponseCasesClient.Today.AddDays(2);
+            SetCaseText(view, "TaskTitle", taskTitle);
+            SetCaseText(view, "TaskOwner", "Service desk");
+            SetCaseDate(view, "TaskDueDate", taskDue);
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "TaskSave"));
+            await WaitForAsync(() => client.CreatedTask is not null, "The native task form did not write to Core.");
+            await FlushAsync();
+            var taskRows = CaseControl<ItemsControl>(view, "TaskRows");
+            Ensure(client.CreatedTask is { ExpectedVersion: 2 } taskWrite &&
+                   taskWrite.Task == new ResponseTaskInput(taskTitle, "Service desk", taskDue, "todo") &&
+                   taskRows.Items.Count == 1 && Descendants<TextBlock>(taskRows).Any(text => text.Text == taskTitle),
+                "Adding a task lost its revision, fields, or rendered title.");
+
+            await InvokeCaseControlAsync(window, CaseControl<Button>(taskRows, "TaskOpen"));
+            SetCaseChoice(view, "TaskStatus", "done");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "TaskSave"));
+            await WaitForAsync(() => client.UpdatedTask is not null, "The native task edit did not write to Core.");
+            await FlushAsync();
+            Ensure(client.UpdatedTask is { ExpectedVersion: 3 } finishedTask &&
+                   finishedTask.Task == new ResponseTaskInput(taskTitle, "Service desk", taskDue, "done"),
+                "Completing the task lost its revision or existing fields.");
+
+            const string commentText = "Synthetic note with <markup>";
+            SetCaseText(view, "CaseComment", commentText);
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseCommentAdd"));
+            await WaitForAsync(() => client.AddedComment is not null, "The native comment form did not write to Core.");
+            await FlushAsync();
+            var comments = CaseControl<ItemsControl>(view, "CaseComments");
+            Ensure(client.AddedComment == new ResponseCommentWrite(4, commentText) && comments.Items.Count == 1 &&
+                   Descendants<TextBlock>(comments).Any(text => text.Text == commentText),
+                "Adding a comment lost its revision or literal text.");
+
+            SetCaseChoice(view, "CaseLinkKind", "alert");
+            SetCaseText(view, "CaseLinkTarget", NativeDefenderHistoryClient.AlertId.ToString("D"));
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseLinkAdd"));
+            await WaitForAsync(() => client.LinkedRecord is not null, "The native related-record form did not write to Core.");
+            await FlushAsync();
+            var links = CaseControl<ItemsControl>(view, "CaseLinks");
+            Ensure(client.LinkedRecord == new ResponseLinkWrite(5, "alert", NativeDefenderHistoryClient.AlertId, true) &&
+                   links.Items.Count == 1 && Descendants<TextBox>(links).Any(text => text.IsReadOnly &&
+                       text.Text.Equals(NativeDefenderHistoryClient.AlertId.ToString("D"), StringComparison.OrdinalIgnoreCase)),
+                "Linking an alert lost its revision or target.");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(links, "CaseLinkRemove"));
+            await WaitForAsync(() => client.LinkedRecord is { Linked: false }, "The native remove link action did not write to Core.");
+            await FlushAsync();
+            Ensure(client.LinkedRecord == new ResponseLinkWrite(6, "alert", NativeDefenderHistoryClient.AlertId, false) && links.Items.Count == 0,
+                "Removing an alert link lost its revision or targeted the wrong record.");
+
+            shell.CurrentPage = shell.Pages.Single(item => item.Id == PageId.Devices);
+            await WaitForAsync(() => devices.ListState == DeviceListState.Ready, "The device list did not load from Cases and tasks.");
+            await FlushAsync();
+            Ensure(!view.IsLoaded && cases.Detail is null && cases.Cases.Count == 0,
+                "Leaving Cases and tasks retained a case or its native view.");
+            await devices.OpenDetailAsync(devices.VisibleDevices[0].EndpointId);
+            await WaitForAsync(() => defender.State == DefenderHistoryState.Ready, "The device detail did not read Defender history.");
+            await FlushAsync();
+            var deviceView = Descendants<DevicesView>(window).Single();
+            var timeline = await OpenDefenderTimelineViewAsync(window, DefenderControl<Border>(deviceView, "DeviceDefenderHistory"), defender);
+            await InvokeCaseControlAsync(window, DefenderControl<Button>(timeline, "CreateDefenderCase"));
+            await WaitForAsync(() => HasDefenderCase(defender), "The Defender card did not show its case reference.");
+            await FlushAsync();
+            await InvokeCaseControlAsync(window, DefenderControl<Button>(timeline, "OpenDefenderResponseCase"));
+            await WaitForAsync(() => shell.CurrentPage.Id == PageId.ResponseCases && client.LastCaseRead == NativeDefenderHistoryClient.CaseId,
+                "The Defender card did not open its specific case.");
+            await FlushAsync();
+            var reopened = Descendants<ResponseCasesView>(window).Single();
+            var origin = CaseControl<StackPanel>(reopened, "DefenderCaseOrigin");
+            Ensure(CaseControl<TextBlock>(reopened, "CaseDetailTitle").Text == NativeResponseCasesClient.DefenderTitle &&
+                   Descendants<TextBlock>(origin).Any(text => text.Text.Contains(
+                       NativeDefenderHistoryClient.DetectionId.ToString("D"), StringComparison.OrdinalIgnoreCase)) &&
+                   defenderClient.CaseWrites == 1,
+                "Opening the existing Defender case lost its origin, displayed a different record, or created a duplicate.");
+
+            auth.SignOut();
+            await FlushAsync();
+            Ensure(!RequireControl<ContentControl>(window, "PageContent").IsVisible && !reopened.IsVisible &&
+                   cases.Detail is null && cases.Cases.Count == 0,
+                "Signing out retained the open case or its native view.");
+            Ensure(trace.Messages.Count == 0, "Native response cases bindings produced warnings/errors: " + string.Join(Environment.NewLine, trace.Messages));
+        }
+        finally
+        {
+            bindingSource.Listeners.Remove(trace);
+            bindingSource.Switch.Level = previousLevel;
+            if (window.IsVisible) window.Close();
+        }
+    }
+
+    private static T CaseControl<T>(DependencyObject view, string id) where T : FrameworkElement =>
+        Descendants<T>(view).Single(control => AutomationProperties.GetAutomationId(control) == id);
+
+    private static async Task InvokeCaseControlAsync(Window window, Button button)
+    {
+        button.BringIntoView();
+        await FlushAsync();
+        AssertInsideWindow(window, button);
+        Ensure(button.IsVisible && button.IsEnabled, "A case action was unavailable: " + AutomationProperties.GetAutomationId(button));
+        var peer = UIElementAutomationPeer.CreatePeerForElement(button);
+        Ensure(peer is not null && !string.IsNullOrWhiteSpace(peer.GetName()) && peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider,
+            "A case action had no accessible label or invoke pattern.");
+        ((IInvokeProvider)peer!.GetPattern(PatternInterface.Invoke)).Invoke();
+        await FlushAsync();
+    }
+
+    private static void SetCaseText(DependencyObject view, string id, string value)
+    {
+        var text = CaseControl<TextBox>(view, id);
+        text.SetCurrentValue(TextBox.TextProperty, value);
+        text.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+    }
+
+    private static void SetCaseDate(DependencyObject view, string id, DateOnly date)
+    {
+        var picker = CaseControl<DatePicker>(view, id);
+        picker.SetCurrentValue(DatePicker.SelectedDateProperty, date.ToDateTime(TimeOnly.MinValue));
+        picker.GetBindingExpression(DatePicker.SelectedDateProperty)?.UpdateSource();
+    }
+
+    private static void SetCaseChoice(DependencyObject view, string id, string value)
+    {
+        var combo = CaseControl<ComboBox>(view, id);
+        combo.SetCurrentValue(Selector.SelectedValueProperty, value);
+        combo.GetBindingExpression(Selector.SelectedValueProperty)?.UpdateSource();
+    }
+
+    private sealed class NativeResponseCasesClient : IResponseCasesClient
+    {
+        internal const string ManualTitle = "Synthetic existing case";
+        internal const string DefenderTitle = "Synthetic Defender response";
+        internal static readonly Guid ManualCaseId = Guid.Parse("032be94a-3862-418f-abab-a2f48bde1f55");
+        internal static readonly DateOnly Today = new(2099, 1, 5);
+        private static readonly DateTimeOffset Now = new(2099, 1, 5, 9, 0, 0, TimeSpan.Zero);
+        private static readonly Guid TaskId = Guid.Parse("61752de5-fc56-486a-9414-6718f642622a");
+        private const string Author = "native-cases-admin";
+        private readonly Dictionary<Guid, ResponseCaseDetail> _cases;
+
+        internal NativeResponseCasesClient(Guid defenderEndpointId)
+        {
+            var defenderCaseId = NativeDefenderHistoryClient.CaseId;
+            _cases = new()
+            {
+                [ManualCaseId] = Record(ManualCaseId, new(ManualTitle, "Service desk", Today.AddDays(-1), "open")),
+                [defenderCaseId] = Record(defenderCaseId, new(DefenderTitle, null, null, "open")) with
+                {
+                    Defender = new DefenderCaseOrigin(defenderEndpointId, NativeDefenderHistoryClient.DetectionId)
+                }
+            };
+        }
+
+        internal int ListReads { get; private set; }
+        internal Guid? LastCaseRead { get; private set; }
+        internal ResponseCaseCreate? CreatedCase { get; private set; }
+        internal ResponseCaseUpdate? UpdatedCase { get; private set; }
+        internal ResponseTaskWrite? CreatedTask { get; private set; }
+        internal ResponseTaskWrite? UpdatedTask { get; private set; }
+        internal ResponseCommentWrite? AddedComment { get; private set; }
+        internal ResponseLinkWrite? LinkedRecord { get; private set; }
+
+        public Task<ResponseCasesResult<ResponseCasePage>> GetResponseCasesAsync(ResponseCasesQuery query, CancellationToken token)
+        {
+            ListReads++;
+            var items = _cases.Values.Select(detail => detail.Case)
+                .OrderBy(item => item.CaseId).ToArray();
+            return Task.FromResult(new ResponseCasesResult<ResponseCasePage>(ResponseCasesOutcome.Success,
+                new ResponseCasePage(Today, query.Offset, query.Limit, items.Length, items.Skip(query.Offset).Take(query.Limit).ToArray())));
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> GetResponseCaseAsync(Guid caseId, CancellationToken token)
+        {
+            LastCaseRead = caseId;
+            return _cases.TryGetValue(caseId, out var record) ? Result(record) :
+                Task.FromResult(new ResponseCasesResult<ResponseCaseDetail>(ResponseCasesOutcome.NotFound));
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> CreateResponseCaseAsync(ResponseCaseCreate write, CancellationToken token)
+        {
+            CreatedCase = write;
+            return Save(Record(write.CaseId, write.Case!));
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> UpdateResponseCaseAsync(Guid caseId, ResponseCaseUpdate write, CancellationToken token)
+        {
+            UpdatedCase = write;
+            var record = _cases[caseId];
+            var input = write.Case!;
+            return Save(record with { Case = Summary(caseId, record.Case.Version + 1, input) });
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> CreateResponseTaskAsync(Guid caseId, ResponseTaskWrite write, CancellationToken token)
+        {
+            CreatedTask = write;
+            return WriteTask(caseId, write);
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> UpdateResponseTaskAsync(Guid caseId, Guid taskId, ResponseTaskWrite write, CancellationToken token)
+        {
+            Ensure(taskId == TaskId, "The task editor targeted a different task.");
+            UpdatedTask = write;
+            return WriteTask(caseId, write);
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> AddResponseCommentAsync(Guid caseId, ResponseCommentWrite write, CancellationToken token)
+        {
+            AddedComment = write;
+            var record = _cases[caseId];
+            var comment = new ResponseCaseComment(Guid.NewGuid(), write.Text!, Author, Now);
+            return Save(record with { Case = record.Case with { Version = record.Case.Version + 1 }, Comments = [comment] });
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseDetail>> SetResponseLinkAsync(Guid caseId, ResponseLinkWrite write, CancellationToken token)
+        {
+            LinkedRecord = write;
+            var record = _cases[caseId];
+            var link = new ResponseCaseLink(write.Kind!, write.TargetId, Now);
+            return Save(record with { Case = record.Case with { Version = record.Case.Version + 1 }, Links = write.Linked == true ? [link] : [] });
+        }
+
+        private Task<ResponseCasesResult<ResponseCaseDetail>> WriteTask(Guid caseId, ResponseTaskWrite write)
+        {
+            var record = _cases[caseId];
+            var input = write.Task!;
+            var task = new ResponseTask(TaskId, input.Title!, input.Owner, input.DueDate, input.Status!, Now, Now, false);
+            var summary = record.Case with { Version = record.Case.Version + 1, TaskCount = 1, OpenTaskCount = task.Status == "done" ? 0 : 1 };
+            return Save(record with { Case = summary, Tasks = [task] });
+        }
+
+        private Task<ResponseCasesResult<ResponseCaseDetail>> Save(ResponseCaseDetail record)
+        {
+            _cases[record.Case.CaseId] = record;
+            return Result(record);
+        }
+
+        private static ResponseCaseSummary Summary(Guid caseId, long version, ResponseCaseInput input) =>
+            new(caseId, version, input.Title!, input.Owner, input.DueDate, input.Status!, Now, Now, input.DueDate < Today, 0, 0);
+
+        private static ResponseCaseDetail Record(Guid caseId, ResponseCaseInput input) =>
+            new(Summary(caseId, 1, input), Author, Today, null, [], [], []);
+
+        private static Task<ResponseCasesResult<ResponseCaseDetail>> Result(ResponseCaseDetail record) =>
+            Task.FromResult(new ResponseCasesResult<ResponseCaseDetail>(ResponseCasesOutcome.Success, record));
+    }
+}

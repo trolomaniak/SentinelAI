@@ -6,7 +6,7 @@ The timeline shows the original event time and Core receipt time. A reported act
 
 The related alerts use the current evidence in `SA-EVT-DEF-001` and `SA-EVT-DEF-002`. A link appears when that evidence names this exact detection on this computer. Core keeps one tracked alert per device and rule. Newer evidence can move the current link to a later detection. The timeline continues to show retained events for the earlier detection.
 
-An administrator can create one local case for a detection with retained evidence. The case records the detection link, its own stable ID and the creation time. Retrying returns the same case. Core stores the authenticated creator for the case record. Retention removes expired events while preserving cases. Cases and their links are included in database backups. The next case-management stage will add ownership, deadlines, comments and related findings.
+An administrator can create one local case for a detection with retained evidence. The case records the detection link, its own stable ID and the creation time. Retrying returns the same case. Core stores the authenticated creator for the case record. Retention removes expired events while preserving cases. Cases and their links are included in database backups. Use the [Response cases workspace](RESPONSE-CASES.md) for ownership, deadlines, tasks, comments and related findings.
 
 ## Local API
 

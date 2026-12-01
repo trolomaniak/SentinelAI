@@ -29,6 +29,7 @@ public sealed partial class DefenderDetectionsViewModel
 
     public bool ShowCreateCase { get { lock (_gate) return _timeline is { TotalCount: > 0, Case: null }; } }
     public bool CanCreateCase { get { lock (_gate) return ShowCreateCase && _timelineOperation is null; } }
+    public Guid? ResponseCaseId { get { lock (_gate) return _timeline?.Case?.CaseId; } }
     public string CaseFeedback { get { lock (_gate) return _caseFeedback; } }
 
     public string CaseText
@@ -246,7 +247,8 @@ public sealed partial class DefenderDetectionsViewModel
     {
         foreach (var name in new[] { nameof(TimelineDetectionId), nameof(HasTimelineSelection), nameof(TimelineTitle), nameof(TimelineStatus),
                      nameof(TimelineEvents), nameof(TimelinePageText), nameof(CanPreviousTimelinePage), nameof(CanNextTimelinePage),
-                     nameof(RelatedAlerts), nameof(RelatedAlertsStatus), nameof(ShowCreateCase), nameof(CanCreateCase), nameof(CaseText), nameof(CaseFeedback) })
+                     nameof(RelatedAlerts), nameof(RelatedAlertsStatus), nameof(ShowCreateCase), nameof(CanCreateCase), nameof(ResponseCaseId),
+                     nameof(CaseText), nameof(CaseFeedback) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

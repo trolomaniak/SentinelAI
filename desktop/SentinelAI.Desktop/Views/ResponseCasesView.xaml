@@ -1,0 +1,313 @@
+<UserControl x:Class="SentinelAI.Desktop.Views.ResponseCasesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization"
+             xmlns:contracts="clr-namespace:SentinelAI.Contracts.ResponseCases;assembly=SentinelAI.Contracts"
+             AutomationProperties.AutomationId="ResponseCasesView">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+        <Style x:Key="Wrapped" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,4" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Margin" Value="0,8,0,4" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style x:Key="OptionalHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <Style x:Key="WhenIdle" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="IdleEditor" TargetType="StackPanel">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DetailActions" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="{Binding HasDetail, Converter={StaticResource VisibleWhen}}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsEditingCase}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditingTask}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      CanContentScroll="False" AutomationProperties.AutomationId="ResponseCasesScroll">
+            <StackPanel Margin="0,0,8,12">
+                <TextBlock Text="{loc:T 'Cases and tasks'}" FontSize="26" FontWeight="SemiBold" Style="{StaticResource Wrapped}"
+                           AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Cases and tasks'}" />
+                <StackPanel Visibility="{Binding ShowsList, Converter={StaticResource VisibleWhen}}">
+                    <Button x:Name="NewCaseButton" Content="{loc:T 'New case'}" Click="OnBeginCreate" IsEnabled="{Binding CanCreate}"
+                            HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.AutomationId="CaseNew" />
+                    <TextBlock Text="{loc:T 'Find by title, owner or case ID'}" Style="{StaticResource Field}" />
+                    <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnQueryKeyDown"
+                             MaxLength="{x:Static contracts:ResponseCaseContract.MaximumQueryLength}"
+                             AutomationProperties.Name="{loc:T 'Find by title, owner or case ID'}" AutomationProperties.AutomationId="CaseQuery" />
+                    <TextBlock Text="{loc:T 'Case status'}" Style="{StaticResource Field}" />
+                    <ComboBox ItemsSource="{Binding FilterStatuses}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                              SelectedValue="{Binding FilterStatus, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="130"
+                              AutomationProperties.Name="{loc:T 'Case status'}" AutomationProperties.AutomationId="CaseFilterStatus" />
+                    <CheckBox Content="{loc:T 'Overdue only'}" IsChecked="{Binding OverdueOnly}" Margin="0,8,0,0"
+                              AutomationProperties.AutomationId="CaseOverdueOnly" />
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Content="{loc:T 'Apply filters'}" Click="OnApplyFilters" Style="{StaticResource WhenIdle}"
+                                AutomationProperties.AutomationId="CaseApplyFilters" />
+                        <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource WhenIdle}"
+                                AutomationProperties.AutomationId="CaseRefresh" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding PageText}" Style="{StaticResource Hint}" AutomationProperties.AutomationId="CasePage" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="{loc:T 'Previous'}" Click="OnPrevious" IsEnabled="{Binding CanPrevious}" Style="{StaticResource Action}"
+                                AutomationProperties.Name="{loc:T 'Previous cases page'}" AutomationProperties.AutomationId="CasePrevious" />
+                        <Button Content="{loc:T 'Next'}" Click="OnNext" IsEnabled="{Binding CanNext}" Style="{StaticResource Action}"
+                                AutomationProperties.Name="{loc:T 'Next cases page'}" AutomationProperties.AutomationId="CaseNext" />
+                    </WrapPanel>
+                    <ItemsControl ItemsSource="{Binding Cases}" AutomationProperties.Name="{loc:T 'Case list'}"
+                                  AutomationProperties.AutomationId="CaseRows">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Case.Title}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" />
+                                        <TextBlock Text="{Binding DueText}" Style="{StaticResource OptionalHint}" />
+                                        <TextBlock Text="{Binding Case.Owner, TargetNullValue={loc:T 'No owner'}}" Style="{StaticResource Hint}" />
+                                        <TextBlock Text="{Binding TasksText}" Style="{StaticResource Hint}" />
+                                        <Button Content="{loc:T 'Open case'}" Click="OnOpenCase" Tag="{Binding Case.CaseId}"
+                                                Style="{StaticResource WhenIdle}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                AutomationProperties.AutomationId="CaseOpen" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding IsDetailOpen, Converter={StaticResource VisibleWhen}}">
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="BackButton" Content="{loc:T 'Back to cases'}" Click="OnBack" Style="{StaticResource WhenIdle}"
+                                AutomationProperties.AutomationId="CaseBack" />
+                        <Button Content="{loc:T 'Reload case'}" Click="OnReloadCase" IsEnabled="{Binding CanReload}"
+                                AutomationProperties.AutomationId="CaseReload">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCreating}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </WrapPanel>
+
+                    <StackPanel Visibility="{Binding HasDetail, Converter={StaticResource VisibleWhen}}">
+                        <TextBlock Text="{Binding Detail.Case.Title}" Style="{StaticResource Section}" AutomationProperties.AutomationId="CaseDetailTitle" />
+                        <TextBlock Text="{Binding CaseStatusText}" Style="{StaticResource Wrapped}" />
+                        <TextBlock Text="{Binding CaseDueText}" Style="{StaticResource OptionalHint}" />
+                        <TextBlock Text="{Binding Detail.Case.Owner, TargetNullValue={loc:T 'No owner'}}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding CaseMetadataText}" Style="{StaticResource Hint}" />
+                        <StackPanel Margin="0,8,0,0" AutomationProperties.AutomationId="DefenderCaseOrigin">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Detail.Defender}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="{loc:T 'Defender detection'}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                            <TextBlock Style="{StaticResource Hint}">
+                                <Run Text="{loc:T 'Endpoint ID'}" /><Run Text=" · " /><Run Text="{Binding Detail.Defender.EndpointId, Mode=OneWay}" />
+                            </TextBlock>
+                            <TextBlock Style="{StaticResource Hint}">
+                                <Run Text="{loc:T 'Detection ID'}" /><Run Text=" · " /><Run Text="{Binding Detail.Defender.DetectionId, Mode=OneWay}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsEditingCase, Converter={StaticResource VisibleWhen}}" Style="{StaticResource IdleEditor}">
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Section}">
+                                    <Setter Property="Text" Value="{loc:T 'Edit case'}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCreating}" Value="True">
+                                            <Setter Property="Text" Value="{loc:T 'New case'}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{loc:T 'Case title'}" Style="{StaticResource Field}" />
+                        <TextBox x:Name="CaseTitleBox" Text="{Binding CaseTitle, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="{x:Static contracts:ResponseCaseContract.MaximumTitleLength}" IsEnabled="{Binding CanEditCaseFields}"
+                                 AutomationProperties.Name="{loc:T 'Case title'}" AutomationProperties.AutomationId="CaseTitle" />
+                        <TextBlock Text="{loc:T 'Owner'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding CaseOwner, UpdateSourceTrigger=PropertyChanged}" MaxLength="{x:Static contracts:ResponseCaseContract.MaximumOwnerLength}"
+                                 IsEnabled="{Binding CanEditCaseFields}" AutomationProperties.Name="{loc:T 'Owner'}" AutomationProperties.AutomationId="CaseOwner" />
+                        <TextBlock Text="{loc:T 'Due date'}" Style="{StaticResource Field}" />
+                        <DatePicker x:Name="CaseDueDatePicker" SelectedDate="{Binding CaseDueDate, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="160"
+                                    IsEnabled="{Binding CanEditCaseFields}"
+                                    AutomationProperties.Name="{loc:T 'Due date'}" AutomationProperties.AutomationId="CaseDueDate" />
+                        <TextBlock Text="{loc:T 'Case status'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding CaseStatuses}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                                  SelectedValue="{Binding CaseStatus, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="130"
+                                  IsEnabled="{Binding CanEditCaseFields}"
+                                  AutomationProperties.Name="{loc:T 'Case status'}" AutomationProperties.AutomationId="CaseStatus" />
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="{loc:T 'Save case'}" Click="OnSaveCase" IsEnabled="{Binding CanSaveCase}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="CaseSave" />
+                            <Button Content="{loc:T 'Cancel'}" Click="OnCancelCaseEdit" Style="{StaticResource Action}" AutomationProperties.AutomationId="CaseCancel" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsEditingTask, Converter={StaticResource VisibleWhen}}" Style="{StaticResource IdleEditor}">
+                        <TextBlock Text="{loc:T 'Remediation task'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'Task title'}" Style="{StaticResource Field}" />
+                        <TextBox x:Name="TaskTitleBox" Text="{Binding TaskTitle, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="{x:Static contracts:ResponseCaseContract.MaximumTitleLength}"
+                                 AutomationProperties.Name="{loc:T 'Task title'}" AutomationProperties.AutomationId="TaskTitle" />
+                        <TextBlock Text="{loc:T 'Owner'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding TaskOwner, UpdateSourceTrigger=PropertyChanged}" MaxLength="{x:Static contracts:ResponseCaseContract.MaximumOwnerLength}"
+                                 AutomationProperties.Name="{loc:T 'Owner'}" AutomationProperties.AutomationId="TaskOwner" />
+                        <TextBlock Text="{loc:T 'Due date'}" Style="{StaticResource Field}" />
+                        <DatePicker x:Name="TaskDueDatePicker" SelectedDate="{Binding TaskDueDate, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="160"
+                                    AutomationProperties.Name="{loc:T 'Due date'}" AutomationProperties.AutomationId="TaskDueDate" />
+                        <TextBlock Text="{loc:T 'Task status'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding TaskStatuses}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                                  SelectedValue="{Binding TaskStatus, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="130"
+                                  AutomationProperties.Name="{loc:T 'Task status'}" AutomationProperties.AutomationId="TaskStatus" />
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="{loc:T 'Save task'}" Click="OnSaveTask" IsEnabled="{Binding CanSaveTask}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="TaskSave" />
+                            <Button Content="{loc:T 'Cancel'}" Click="OnCancelTaskEdit" Style="{StaticResource Action}" AutomationProperties.AutomationId="TaskCancel" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <StackPanel Style="{StaticResource DetailActions}">
+                        <Button x:Name="EditCaseButton" Content="{loc:T 'Edit case'}" Click="OnBeginEditCase" IsEnabled="{Binding CanWrite}"
+                                HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.AutomationId="CaseEdit" />
+                        <TextBlock Text="{loc:T 'Remediation tasks'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{Binding CaseTasksText}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
+                        <Button x:Name="NewTaskButton" Content="{loc:T 'New task'}" Click="OnBeginTask" IsEnabled="{Binding CanWrite}" Style="{StaticResource Action}"
+                                HorizontalAlignment="Left" AutomationProperties.AutomationId="TaskNew" />
+                        <ItemsControl ItemsSource="{Binding Tasks}" AutomationProperties.Name="{loc:T 'Remediation tasks'}"
+                                      AutomationProperties.AutomationId="TaskRows">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Task.Title}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                            <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" />
+                                            <TextBlock Text="{Binding DueText}" Style="{StaticResource OptionalHint}" />
+                                            <TextBlock Text="{Binding Task.Owner, TargetNullValue={loc:T 'No owner'}}" Style="{StaticResource Hint}" />
+                                            <Button Content="{loc:T 'Edit task'}" Click="OnOpenTask" Tag="{Binding Task.TaskId}"
+                                                    IsEnabled="{Binding DataContext.CanWrite, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.AutomationId="TaskOpen" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{loc:T 'Comments'}" Style="{StaticResource Section}" />
+                        <ItemsControl ItemsSource="{Binding Detail.Comments}" AutomationProperties.Name="{loc:T 'Comments'}"
+                                      AutomationProperties.AutomationId="CaseComments">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Text}" Style="{StaticResource Wrapped}" />
+                                            <TextBlock Style="{StaticResource Hint}">
+                                                <Run Text="{Binding Author, Mode=OneWay}" /><Run Text=" · " />
+                                                <Run Text="{Binding CreatedUtc.UtcDateTime, Mode=OneWay, StringFormat={}{0:u}}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{loc:T 'New comment'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding CommentText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                 MaxLength="{x:Static contracts:ResponseCaseContract.MaximumCommentLength}" IsEnabled="{Binding CanWrite}"
+                                 AutomationProperties.Name="{loc:T 'New comment'}" AutomationProperties.AutomationId="CaseComment" />
+                        <Button Content="{loc:T 'Add comment'}" Click="OnAddComment" IsEnabled="{Binding CanWrite}" HorizontalAlignment="Left"
+                                Margin="0,8,0,0" AutomationProperties.AutomationId="CaseCommentAdd" />
+
+                        <TextBlock Text="{loc:T 'Linked records'}" Style="{StaticResource Section}" />
+                        <ItemsControl ItemsSource="{Binding Links}" AutomationProperties.Name="{loc:T 'Linked records'}"
+                                      AutomationProperties.AutomationId="CaseLinks">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding KindText}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                            <TextBox Text="{Binding Link.TargetId, Mode=OneWay}" IsReadOnly="True" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                     AutomationProperties.Name="{loc:T 'Linked record ID'}" />
+                                            <Button Content="{loc:T 'Remove link'}" Click="OnRemoveLink" Tag="{Binding Link}"
+                                                    IsEnabled="{Binding DataContext.CanWrite, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.AutomationId="CaseLinkRemove" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{loc:T 'Record type'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding LinkKinds}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                                  SelectedValue="{Binding LinkKind, Mode=TwoWay}" IsEnabled="{Binding CanWrite}" HorizontalAlignment="Left" MinWidth="130"
+                                  AutomationProperties.Name="{loc:T 'Record type'}" AutomationProperties.AutomationId="CaseLinkKind" />
+                        <TextBlock Text="{loc:T 'Record ID'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding LinkTarget, UpdateSourceTrigger=PropertyChanged}" MaxLength="36" IsEnabled="{Binding CanWrite}"
+                                 AutomationProperties.Name="{loc:T 'Record ID'}" AutomationProperties.AutomationId="CaseLinkTarget" />
+                        <TextBlock Text="{loc:T 'Copy the ID from the computer, alert or risk details.'}" Style="{StaticResource Hint}" />
+                        <Button Content="{loc:T 'Add link'}" Click="OnAddLink" IsEnabled="{Binding CanWrite}" HorizontalAlignment="Left"
+                                Margin="0,8,0,0" AutomationProperties.AutomationId="CaseLinkAdd" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <TextBlock Grid.Row="1" Text="{Binding StatusText}" Style="{StaticResource OptionalHint}"
+                   AutomationProperties.AutomationId="CaseStatusMessage" AutomationProperties.LiveSetting="Polite" />
+    </Grid>
+</UserControl>

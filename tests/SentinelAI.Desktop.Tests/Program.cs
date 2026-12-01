@@ -37,6 +37,7 @@ assertions += await SoftwareCatalogTests.RunAsync();
 assertions += await VulnerabilityCenterTests.RunAsync();
 assertions += await OperationsOverviewTests.RunAsync();
 assertions += await RiskRegisterTests.RunAsync();
+assertions += await ResponseCasesTests.RunAsync();
 assertions += await LocalizationTests.RunAsync();
 Console.WriteLine($"Desktop foundation: {assertions} assertions passed.");
 
@@ -68,9 +69,10 @@ void NavigationTests()
     using var client = new ControlledCoreClient();
     using var shell = new ShellViewModel(client, "1.2.3-test");
     Ensure(shell.Title == "SentinelAI" && shell.Version == "1.2.3-test", "The shell lost the application title or supplied version.");
-    var navigationOrder = Enum.GetValues<PageId>().Where(id => id is not (PageId.SoftwareCatalog or PageId.VulnerabilityCenter)).ToList();
+    var navigationOrder = Enum.GetValues<PageId>().Where(id => id is not (PageId.SoftwareCatalog or PageId.VulnerabilityCenter or PageId.ResponseCases)).ToList();
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.Devices) + 1, PageId.SoftwareCatalog);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.SoftwareCatalog) + 1, PageId.VulnerabilityCenter);
+    navigationOrder.Insert(navigationOrder.IndexOf(PageId.Alerts) + 1, PageId.ResponseCases);
     Ensure(shell.Pages.Select(page => page.Id).SequenceEqual(navigationOrder), "Navigation must contain each assigned page exactly once in order.");
     Ensure(shell.CurrentPage.Id == PageId.Devices, "Startup must select the implemented Devices workspace.");
     Ensure(shell.Pages.All(page => !string.IsNullOrWhiteSpace(page.Title) && !string.IsNullOrWhiteSpace(page.Description)), "All navigation pages need a title and explanation.");
