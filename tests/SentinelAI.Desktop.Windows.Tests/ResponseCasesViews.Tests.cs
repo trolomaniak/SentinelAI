@@ -169,6 +169,14 @@ internal static partial class Program
             await WaitForAsync(() => defender.State == DefenderHistoryState.Ready, "The device detail did not read Defender history.");
             await FlushAsync();
             var deviceView = Descendants<DevicesView>(window).Single();
+            var endpointId = deviceClient.Inner.Items[0].EndpointId.ToString("D");
+            var endpointLabel = Localizer.T("Endpoint ID");
+            var copyableEndpoint = Descendants<TextBox>(deviceView).Single(box => box.IsVisible &&
+                AutomationProperties.GetAutomationId(box) == "DeviceFact_" + endpointLabel);
+            var endpointPeer = UIElementAutomationPeer.CreatePeerForElement(copyableEndpoint);
+            Ensure(endpointPeer?.GetName() == endpointId && endpointPeer.GetHelpText() == endpointLabel &&
+                   endpointPeer.GetPattern(PatternInterface.Value) is IValueProvider { IsReadOnly: true, Value: var copyableValue } &&
+                   copyableValue == endpointId, "The copyable endpoint ID lost its existing accessible value or localized label.");
             var timeline = await OpenDefenderTimelineViewAsync(window, DefenderControl<Border>(deviceView, "DeviceDefenderHistory"), defender);
             await InvokeCaseControlAsync(window, DefenderControl<Button>(timeline, "CreateDefenderCase"));
             await WaitForAsync(() => HasDefenderCase(defender), "The Defender card did not show its case reference.");
@@ -182,7 +190,6 @@ internal static partial class Program
             var origin = CaseControl<StackPanel>(reopened, "DefenderCaseOrigin");
             Ensure(CaseControl<TextBlock>(reopened, "CaseDetailTitle").Text == NativeResponseCasesClient.DefenderTitle,
                 "The case heading did not show the existing Defender case.");
-            var endpointId = deviceClient.Inner.Items[0].EndpointId.ToString("D");
             var detectionId = NativeDefenderHistoryClient.DetectionId.ToString("D");
             Ensure(origin.IsVisible && CaseControl<TextBlock>(origin, "DefenderCaseEndpoint").Text == Localizer.F("Endpoint ID · {0}", endpointId),
                 "The existing Defender case did not display its exact endpoint ID.");
