@@ -226,6 +226,48 @@
                     <StackPanel Style="{StaticResource DetailActions}">
                         <Button x:Name="EditCaseButton" Content="{loc:T 'Edit case'}" Click="OnBeginEditCase" IsEnabled="{Binding CanWrite}"
                                 HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.AutomationId="CaseEdit" />
+                        <TextBlock Text="{loc:T 'Remediation verification'}" Style="{StaticResource Section}"
+                                   AutomationProperties.Name="{loc:T 'Remediation verification'}" AutomationProperties.AutomationId="CaseVerificationHeading" />
+                        <TextBlock Text="{loc:T 'Verification shows the latest measurement for a linked alert. The case status records the operator’s decision.'}"
+                                   Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding VerificationStatusText}" Style="{StaticResource OptionalHint}"
+                                   AutomationProperties.AutomationId="CaseVerificationMessage" />
+                        <ItemsControl ItemsSource="{Binding VerificationChecks}" Margin="0,8,0,0"
+                                      AutomationProperties.Name="{loc:T 'Remediation verification'}" AutomationProperties.AutomationId="CaseVerificationRows">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                            <TextBlock Text="{Binding TargetText}" Style="{StaticResource OptionalHint}"
+                                                       AutomationProperties.AutomationId="CaseVerificationTarget" />
+                                            <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" Style="{StaticResource Wrapped}"
+                                                       Margin="0,6,0,0" AutomationProperties.AutomationId="CaseVerificationStatus" />
+                                            <TextBlock Text="{Binding RequestText}" Style="{StaticResource OptionalHint}"
+                                                       AutomationProperties.AutomationId="CaseVerificationRequest" />
+                                            <TextBlock Text="{Binding EvidenceText}" Style="{StaticResource OptionalHint}"
+                                                       AutomationProperties.AutomationId="CaseVerificationEvidence" />
+                                            <Button Click="OnRequestVerification" Tag="{Binding Check.AlertId}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                    Visibility="{Binding CanRequest, Converter={StaticResource VisibleWhen}}"
+                                                    IsEnabled="{Binding DataContext.CanWrite, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    AutomationProperties.AutomationId="CaseVerificationStart">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                                        <Setter Property="Content" Value="{loc:T 'Request verification again'}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Check.RequestedUtc}" Value="{x:Null}">
+                                                                <Setter Property="Content" Value="{loc:T 'Request verification'}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
                         <TextBlock Text="{loc:T 'Remediation tasks'}" Style="{StaticResource Section}" />
                         <TextBlock Text="{Binding CaseTasksText}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
                         <Button x:Name="NewTaskButton" Content="{loc:T 'New task'}" Click="OnBeginTask" IsEnabled="{Binding CanWrite}" Style="{StaticResource Action}"

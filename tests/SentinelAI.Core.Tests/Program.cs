@@ -183,6 +183,7 @@ try
     await DefenderDetectionApiTests.VerifyAsync(username, password);
     await DefenderDetectionApiTests.VerifyResponseAsync(username, password);
     await DefenderDetectionApiTests.VerifyCasesAsync(username, password);
+    await DefenderDetectionApiTests.VerifyRemediationAsync(username, password);
     await MonitoringCoverageApiTests.VerifyAsync(username, password);
     await OperationsOverviewApiTests.VerifyAsync(username, password);
     await BackupCryptographyTests.RunAsync();

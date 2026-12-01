@@ -8,7 +8,7 @@ internal enum ResponseCaseWriteOutcome { Saved, Conflict, NotFound, Capacity, Mi
 
 internal sealed record ResponseCaseWriteResult(ResponseCaseWriteOutcome Outcome, ResponseCaseDetail? Detail = null);
 
-internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider time)
+internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider time, RiskScoringOptions risk)
 {
     private const string DateFormat = "yyyy-MM-dd";
 
@@ -71,6 +71,16 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
                 TargetId TEXT NOT NULL,
                 LinkedUtcTicks INTEGER NOT NULL,
                 PRIMARY KEY (CaseId, Kind, TargetId)
+            );
+            CREATE TABLE IF NOT EXISTS ResponseCaseVerificationRequests (
+                CaseId TEXT NOT NULL,
+                Kind TEXT NOT NULL DEFAULT 'alert' CHECK (Kind = 'alert'),
+                AlertId TEXT NOT NULL,
+                RequestedUtcTicks INTEGER NOT NULL,
+                RequestedBy TEXT NOT NULL,
+                BaselineCollectedUtcTicks INTEGER,
+                PRIMARY KEY (CaseId, AlertId),
+                FOREIGN KEY (CaseId, Kind, AlertId) REFERENCES ResponseCaseLinks(CaseId, Kind, TargetId) ON DELETE CASCADE
             );
             """);
         await command.ExecuteNonQueryAsync(cancellationToken);

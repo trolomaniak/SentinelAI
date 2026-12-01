@@ -17,6 +17,9 @@ public interface IResponseCasesClient
 {
     Task<ResponseCasesResult<ResponseCasePage>> GetResponseCasesAsync(ResponseCasesQuery query, CancellationToken cancellationToken);
     Task<ResponseCasesResult<ResponseCaseDetail>> GetResponseCaseAsync(Guid caseId, CancellationToken cancellationToken);
+    Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> GetResponseCaseVerificationAsync(Guid caseId, CancellationToken cancellationToken);
+    Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> RequestResponseCaseVerificationAsync(Guid caseId,
+        ResponseCaseVerificationRequest write, CancellationToken cancellationToken);
     Task<ResponseCasesResult<ResponseCaseDetail>> CreateResponseCaseAsync(ResponseCaseCreate write, CancellationToken cancellationToken);
     Task<ResponseCasesResult<ResponseCaseDetail>> UpdateResponseCaseAsync(Guid caseId, ResponseCaseUpdate write, CancellationToken cancellationToken);
     Task<ResponseCasesResult<ResponseCaseDetail>> CreateResponseTaskAsync(Guid caseId, ResponseTaskWrite write, CancellationToken cancellationToken);

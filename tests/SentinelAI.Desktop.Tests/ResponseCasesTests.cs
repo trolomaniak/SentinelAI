@@ -13,6 +13,7 @@ internal static class ResponseCasesTests
     private static readonly Guid CaseId = Guid.Parse("e4e141e8-0ee1-40c0-83c5-80462dddfe1a");
     private static readonly Guid TaskId = Guid.Parse("b0b0aed6-1542-443c-ad5a-08af471568d8");
     private static readonly Guid EndpointId = Guid.Parse("af6e8fe4-a305-44fb-aa5c-f9d2a7f8955d");
+    private static readonly Guid VerificationAlertId = Guid.Parse("769d4a90-df80-426c-ad87-ae6e683ada36");
     private static readonly DateOnly Today = new(2099, 2, 15);
     private static readonly DateTimeOffset Now = new(2099, 2, 15, 13, 30, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
@@ -23,6 +24,8 @@ internal static class ResponseCasesTests
         _assertions = 0;
         await TransportAsync();
         await WorkspaceAsync();
+        await VerificationTransportAsync();
+        await VerificationWorkspaceAsync();
         await ScopeIsolationAsync();
         Console.WriteLine($"Desktop response cases: {_assertions} assertions passed.");
         return _assertions;
@@ -32,6 +35,15 @@ internal static class ResponseCasesTests
         new(caseId, version, "Review Defender evidence", "Local IT", Today.AddDays(1), "open", Now, Now, true, 1, 1), "admin", Today,
         new(EndpointId, TaskId), [new(TaskId, "Review the alert", null, Today.AddDays(-1), "todo", Now, Now, true)],
         [new(TaskId, "Checked the timeline.\nFollow up tomorrow.", "admin", Now)], [new("endpoint", EndpointId, Now)]);
+
+    private static ResponseCaseVerificationWorkspace Verification(Guid caseId, long version, string status)
+    {
+        var detail = Detail(caseId, version);
+        var check = new ResponseCaseRemediationCheck(VerificationAlertId, EndpointId, "SA-FW-001", "Synthetic firewall finding", status,
+            status != "notRequested" ? Now : null, status != "notRequested" ? "admin" : null,
+            status == "verified" ? Now.AddSeconds(1) : null, status == "verified" ? Now.AddSeconds(2) : null);
+        return new(detail with { Links = [.. detail.Links, new("alert", VerificationAlertId, Now)] }, Now.AddSeconds(3), [check]);
+    }
 
     private static async Task TransportAsync()
     {
@@ -215,6 +227,110 @@ internal static class ResponseCasesTests
         Ensure(vm.FilterStatus == string.Empty && fake.Query?.Status is null, "The All statuses option did not remove the status filter.");
     }
 
+    private static async Task VerificationTransportAsync()
+    {
+        var trust = new LocalTrust();
+        using var handler = new CaseHandler(trust);
+        using var client = new HttpAuthenticationClient(trust, handler);
+        var request = new ResponseCaseVerificationRequest(2, VerificationAlertId);
+        Ensure((await client.GetResponseCaseVerificationAsync(CaseId, default)).Outcome == ResponseCasesOutcome.Unauthenticated &&
+               (await client.RequestResponseCaseVerificationAsync(CaseId, request, default)).Outcome == ResponseCasesOutcome.Unauthenticated &&
+               handler.Requests.Count == 0, "A verification read or write escaped without an administrator session.");
+        Ensure((await client.SignInAsync("admin", "synthetic-case-password".AsMemory(), default)).Outcome == AuthenticationOutcome.Authenticated,
+            "The verification test administrator failed to sign in.");
+
+        var workspace = Verification(CaseId, 3, "verified");
+        handler.Reply = JsonSerializer.Serialize(workspace, Wire);
+        var read = await client.GetResponseCaseVerificationAsync(CaseId, default);
+        var path = $"{Route}/{CaseId:D}/verification";
+        Ensure(read is { Outcome: ResponseCasesOutcome.Success, Value.Checks.Count: 1 } && read.Value.Checks[0] == workspace.Checks[0] &&
+               handler.Requests.Last() is { Path: var readPath, Method: var readMethod, Trusted: true, Bearer: Token } &&
+               readPath == path && readMethod == HttpMethod.Get, "The verification read lost evidence, routing or trust.");
+
+        var written = await client.RequestResponseCaseVerificationAsync(CaseId, request, default);
+        var post = handler.Requests.Last();
+        using (var body = JsonDocument.Parse(post.Body!))
+            Ensure(written is { Outcome: ResponseCasesOutcome.Success, Value.Detail.Case.Version: 3 } && post.Path == path &&
+                   post.Method == HttpMethod.Post && post.Trusted && post.Bearer == Token && body.RootElement.EnumerateObject().Count() == 2 &&
+                   body.RootElement.GetProperty("expectedVersion").GetInt64() == 2 &&
+                   body.RootElement.GetProperty("alertId").GetGuid() == VerificationAlertId,
+                "A verification write did not carry exactly the case version and linked alert.");
+
+        foreach (var corrupt in new Action<JsonObject>[]
+                 {
+                     record => record["detail"]!["case"]!["caseId"] = EndpointId,
+                     record => record["checks"]![0]!["alertId"] = EndpointId,
+                     record => record["checks"]![0]!["endpointId"] = null,
+                     record => record["checks"]![0]!["collectedUtc"] = Now,
+                     record => record["checks"]![0]!["receivedUtc"] = Now.AddSeconds(4),
+                     record => record["checks"]![0]!["requestedBy"] = null,
+                     record => record["checks"]![0]!["status"] = "waiting",
+                     record => record["checks"] = new JsonArray()
+                 })
+        {
+            var record = JsonSerializer.SerializeToNode(workspace, Wire)!.AsObject();
+            corrupt(record);
+            handler.Reply = record.ToJsonString();
+            Ensure((await client.GetResponseCaseVerificationAsync(CaseId, default)).Outcome == ResponseCasesOutcome.InvalidResponse,
+                "Desktop accepted unrelated or inconsistent verification evidence.");
+        }
+
+        handler.Reply = JsonSerializer.Serialize(Verification(CaseId, 2, "waiting"), Wire);
+        Ensure((await client.RequestResponseCaseVerificationAsync(CaseId, request, default)).Outcome == ResponseCasesOutcome.InvalidResponse,
+            "Desktop accepted a verification write response with an unchanged version.");
+        handler.Reply = JsonSerializer.Serialize(Verification(CaseId, 3, "notRequested"), Wire);
+        Ensure((await client.RequestResponseCaseVerificationAsync(CaseId, request, default)).Outcome == ResponseCasesOutcome.InvalidResponse,
+            "Desktop accepted a receipt that omitted the requested verification.");
+    }
+
+    private static async Task VerificationWorkspaceAsync()
+    {
+        var fake = new CaseClient();
+        using var vm = new ResponseCasesViewModel(fake);
+        await vm.OpenCaseAsync(CaseId);
+        Ensure(vm.Detail?.Case.CaseId == CaseId && !vm.HasVerification && vm.VerificationChecks.Count == 0,
+            "Desktop could not fall back to a case on Core without the verification route.");
+        fake.VerificationRead = Verification(CaseId, 2, "notRequested");
+        await vm.ReloadCaseAsync();
+        var row = vm.VerificationChecks.Single();
+        Ensure(vm.HasVerification && row is { Check.Status: "notRequested", CanRequest: true } && row.EvidenceText.Length == 0,
+            "The unrequested result was not visibly distinct from observed evidence.");
+
+        await vm.RequestVerificationAsync(EndpointId);
+        Ensure(fake.VerificationWrites.Count == 0, "Desktop sent a request for an unrelated record.");
+        fake.VerificationWrite = Verification(CaseId, 3, "waiting");
+        await vm.RequestVerificationAsync(VerificationAlertId);
+        Ensure(fake.VerificationWrites.Single() == (CaseId, new ResponseCaseVerificationRequest(2, VerificationAlertId)) &&
+               vm.Detail?.Case is { Version: 3, Status: "open" } && vm.VerificationChecks.Single().Check.Status == "waiting",
+            "The request lost the case version, changed completion status or failed to display the waiting result.");
+
+        fake.VerificationRead = Verification(CaseId, 3, "verified");
+        await vm.ReloadCaseAsync();
+        row = vm.VerificationChecks.Single();
+        Ensure(row.Check.Status == "verified" && row.EvidenceText.Contains("UTC", StringComparison.Ordinal) && row.RequestText.Length > 0,
+            "The verified result did not expose both evidence and request information.");
+
+        fake.VerificationRead = Verification(CaseId, 5, "verified");
+        vm.CommentText = "Review the next observation.";
+        await vm.AddCommentAsync();
+        Ensure(vm.Detail?.Case.Version == 4 && !vm.HasVerification && vm.VerificationChecks.Count == 0,
+            "An ordinary case edit ignored its receipt or attached a concurrent verification result to it.");
+
+        fake.VerificationRead = Verification(CaseId, 4, "verified");
+        await vm.ReloadCaseAsync();
+        var delayed = new TaskCompletionSource<ResponseCasesResult<ResponseCaseVerificationWorkspace>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.HeldVerificationWrite = delayed;
+        var pending = vm.RequestVerificationAsync(VerificationAlertId);
+        var token = fake.WriteToken;
+        vm.Clear();
+        fake.VerificationRead = null;
+        await vm.OpenCaseAsync(EndpointId);
+        delayed.SetResult(new(ResponseCasesOutcome.Success, Verification(CaseId, 5, "waiting")));
+        await pending;
+        Ensure(token.IsCancellationRequested && vm.Detail?.Case.CaseId == EndpointId && vm.VerificationChecks.Count == 0,
+            "A cancelled verification request published results across a case or session change.");
+    }
+
     private static async Task ScopeIsolationAsync()
     {
         var fake = new CaseClient();
@@ -304,6 +420,10 @@ internal static class ResponseCasesTests
         internal CancellationToken WriteToken { get; private set; }
         internal TaskCompletionSource<ResponseCasesResult<ResponseCaseDetail>>? HeldRead { get; set; }
         internal TaskCompletionSource<ResponseCasesResult<ResponseCaseDetail>>? HeldWrite { get; set; }
+        internal TaskCompletionSource<ResponseCasesResult<ResponseCaseVerificationWorkspace>>? HeldVerificationWrite { get; set; }
+        internal ResponseCaseVerificationWorkspace? VerificationRead { get; set; }
+        internal ResponseCaseVerificationWorkspace? VerificationWrite { get; set; }
+        internal List<(Guid CaseId, ResponseCaseVerificationRequest Write)> VerificationWrites { get; } = [];
         internal ResponseCasesOutcome WriteAnswer { get; set; } = ResponseCasesOutcome.Success;
         internal List<ResponseCaseCreate> Created { get; } = [];
         internal List<ResponseCaseUpdate> Updates { get; } = [];
@@ -322,6 +442,19 @@ internal static class ResponseCasesTests
         {
             ReadToken = cancellationToken;
             return HeldRead?.Task ?? Task.FromResult(new ResponseCasesResult<ResponseCaseDetail>(ResponseCasesOutcome.Success, Detail(caseId, ReadVersion)));
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> GetResponseCaseVerificationAsync(Guid caseId, CancellationToken cancellationToken) =>
+            Task.FromResult(new ResponseCasesResult<ResponseCaseVerificationWorkspace>(
+                VerificationRead is null ? ResponseCasesOutcome.NotFound : ResponseCasesOutcome.Success, VerificationRead));
+
+        public Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> RequestResponseCaseVerificationAsync(Guid caseId,
+            ResponseCaseVerificationRequest write, CancellationToken cancellationToken)
+        {
+            VerificationWrites.Add((caseId, write));
+            WriteToken = cancellationToken;
+            return HeldVerificationWrite?.Task ?? Task.FromResult(new ResponseCasesResult<ResponseCaseVerificationWorkspace>(
+                VerificationWrite is null ? ResponseCasesOutcome.Rejected : ResponseCasesOutcome.Success, VerificationWrite));
         }
 
         public Task<ResponseCasesResult<ResponseCaseDetail>> CreateResponseCaseAsync(ResponseCaseCreate write, CancellationToken cancellationToken)

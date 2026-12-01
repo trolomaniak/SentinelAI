@@ -2,7 +2,7 @@
 
 Open **Cases and tasks** in Desktop. You can create a case or select one linked from a [Defender detection](DEFENDER-RESPONSE.md). Existing cases keep their IDs, creation records and detection references. The case list also keeps those records after the incident events expire or the device is retired.
 
-Set a title, optional owner and due date, and choose **Open**, **In progress** or **Closed**. Add individual tasks with their own owner, due date and state. An owner's label records responsibility in the case. Administrator identities come from the authenticated session and appear on case creation and comments. Case and task states describe the work recorded by an operator. Verification of a change uses separate evidence.
+Set a title, optional owner and due date, and choose **Open**, **In progress** or **Closed**. Add individual tasks with their own owner, due date and state. An owner's label records responsibility in the case. Administrator identities come from the authenticated session and appear on case creation and comments. Case and task states describe the work recorded by an operator. For direct evidence from an enrolled device, request [remediation verification](REMEDIATION-VERIFICATION.md) for a linked alert.
 
 Search by title, owner or case ID. The list sorts overdue work first, then most recently updated cases. An active case is overdue when its own due date or an unfinished task's due date is before today's UTC date. A due date of today remains on time. Closed cases remain in the list and can be reopened.
 

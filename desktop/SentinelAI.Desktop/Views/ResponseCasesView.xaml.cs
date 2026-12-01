@@ -70,6 +70,11 @@ public partial class ResponseCasesView : UserControl
         if (Model is { } model) await model.ReloadCaseAsync();
     }
 
+    private async void OnRequestVerification(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model && sender is Button { Tag: Guid alertId }) await model.RequestVerificationAsync(alertId);
+    }
+
     private void OnBeginCreate(object sender, RoutedEventArgs e)
     {
         if (Model is not { } model) return;

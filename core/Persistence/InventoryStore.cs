@@ -5,21 +5,32 @@ using SentinelAI.Rules;
 
 namespace SentinelAI.Core.Persistence;
 
-public sealed class InventoryStore(AdminStore admins, AlertStore alerts, RuleEngine rules)
+public sealed class InventoryStore(AdminStore admins, AlertStore alerts, RuleEngine rules, TimeProvider? time = null)
 {
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = CreateConnection();
         await connection.OpenAsync(cancellationToken);
-        await using var create = connection.CreateCommand();
-        create.CommandText = """
+        using var transaction = connection.BeginTransaction(deferred: false);
+        await using var schema = connection.CreateCommand();
+        schema.Transaction = transaction;
+        schema.CommandText = """
             CREATE TABLE IF NOT EXISTS EndpointInventories (
                 EndpointId TEXT NOT NULL PRIMARY KEY,
                 CollectedUtcTicks INTEGER NOT NULL,
-                ReportJson TEXT NOT NULL
+                ReportJson TEXT NOT NULL,
+                ReceivedUtcTicks INTEGER
             );
             """;
-        await create.ExecuteNonQueryAsync(cancellationToken);
+        await schema.ExecuteNonQueryAsync(cancellationToken);
+        // Existing snapshots have an observation time but no recorded Core receipt.
+        schema.CommandText = "SELECT COUNT(*) FROM pragma_table_info('EndpointInventories') WHERE name = 'ReceivedUtcTicks';";
+        if (await schema.ExecuteScalarAsync(cancellationToken) is 0L)
+        {
+            schema.CommandText = "ALTER TABLE EndpointInventories ADD COLUMN ReceivedUtcTicks INTEGER;";
+            await schema.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task RecordLatestAsync(
@@ -32,19 +43,21 @@ public sealed class InventoryStore(AdminStore admins, AlertStore alerts, RuleEng
         await using var upsert = connection.CreateCommand();
         upsert.Transaction = transaction;
         upsert.CommandText = """
-            INSERT INTO EndpointInventories (EndpointId, CollectedUtcTicks, ReportJson)
-            SELECT $endpointId, $collectedUtcTicks, $reportJson
+            INSERT INTO EndpointInventories (EndpointId, CollectedUtcTicks, ReportJson, ReceivedUtcTicks)
+            SELECT $endpointId, $collectedUtcTicks, $reportJson, $receivedUtcTicks
             WHERE EXISTS (
                 SELECT 1 FROM EndpointEnrollments WHERE EndpointId = $endpointId
             )
             ON CONFLICT (EndpointId) DO UPDATE SET
                 CollectedUtcTicks = excluded.CollectedUtcTicks,
-                ReportJson = excluded.ReportJson
+                ReportJson = excluded.ReportJson,
+                ReceivedUtcTicks = excluded.ReceivedUtcTicks
             WHERE excluded.CollectedUtcTicks > EndpointInventories.CollectedUtcTicks;
             """;
         upsert.Parameters.AddWithValue("$endpointId", report.EndpointId.ToString("D"));
         upsert.Parameters.AddWithValue("$collectedUtcTicks", report.CollectedUtc.UtcDateTime.Ticks);
         upsert.Parameters.AddWithValue("$reportJson", JsonSerializer.Serialize(report));
+        upsert.Parameters.AddWithValue("$receivedUtcTicks", (time ?? TimeProvider.System).GetUtcNow().UtcTicks);
         if (await upsert.ExecuteNonQueryAsync(cancellationToken) == 1)
         {
             if (report.Hostname is { Length: > 0 })
