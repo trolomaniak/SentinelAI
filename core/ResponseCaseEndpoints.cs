@@ -63,6 +63,19 @@ internal static class ResponseCaseEndpoints
                 ResponseCaseContract.IsLinkKind(input.Kind) && input.TargetId != Guid.Empty && input.Linked is { } linked
                 ? cases.SetLinkAsync(caseId, input.ExpectedVersion, input.Kind!, input.TargetId, linked, actor, cancellationToken)
                 : null, cancellationToken)).WithMetadata(requestLimit);
+
+        group.MapGet("/{caseId:guid}/verification", async (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
+        {
+            if (caseId == Guid.Empty || context.Request.Query.Count != 0) return Results.BadRequest();
+            return await ReadAsync(app.Logger, () => cases.FindVerificationAsync(caseId, cancellationToken));
+        });
+        group.MapPost("/{caseId:guid}/verification", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
+            WriteResponseAsync<ResponseCaseVerificationRequest>(context, app.Logger, async (input, actor) =>
+            {
+                if (!ValidVersion(caseId, input.ExpectedVersion) || input.AlertId == Guid.Empty) return Results.BadRequest();
+                var result = await cases.RequestVerificationAsync(caseId, input.ExpectedVersion, input.AlertId, actor, cancellationToken);
+                return WriteResult(result.Outcome, result.Workspace);
+            }, cancellationToken)).WithMetadata(requestLimit);
     }
 
     private static Task<IResult> WriteTaskAsync(Guid caseId, Guid? taskId, HttpContext context, ResponseCaseStore cases,
@@ -84,8 +97,17 @@ internal static class ResponseCaseEndpoints
         }
     }
 
-    private static async Task<IResult> WriteAsync<T>(HttpContext context, ILogger logger,
+    private static Task<IResult> WriteAsync<T>(HttpContext context, ILogger logger,
         Func<T, string, Task<ResponseCaseWriteResult>?> write, CancellationToken cancellationToken) where T : class
+        => WriteResponseAsync<T>(context, logger, async (input, actor) =>
+        {
+            if (write(input, actor) is not { } operation) return Results.BadRequest();
+            var result = await operation;
+            return WriteResult(result.Outcome, result.Detail);
+        }, cancellationToken);
+
+    private static async Task<IResult> WriteResponseAsync<T>(HttpContext context, ILogger logger,
+        Func<T, string, Task<IResult>> write, CancellationToken cancellationToken) where T : class
     {
         if (context.Request.Query.Count != 0) return Results.BadRequest();
         var actor = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -95,16 +117,7 @@ internal static class ResponseCaseEndpoints
         if (errorStatus is { } status) return Results.StatusCode(status);
         try
         {
-            if (write(input!, actor) is not { } operation) return Results.BadRequest();
-            var result = await operation;
-            return result.Outcome switch
-            {
-                ResponseCaseWriteOutcome.Saved when result.Detail is not null => Results.Ok(result.Detail),
-                ResponseCaseWriteOutcome.NotFound => Results.NotFound(),
-                ResponseCaseWriteOutcome.Conflict => Results.Conflict(),
-                ResponseCaseWriteOutcome.Capacity or ResponseCaseWriteOutcome.MissingLink => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
-                _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
-            };
+            return await write(input!, actor);
         }
         catch (Exception error) when (IsStoreError(error))
         {
@@ -112,6 +125,15 @@ internal static class ResponseCaseEndpoints
             return Results.StatusCode(StatusCodes.Status500InternalServerError);
         }
     }
+
+    private static IResult WriteResult<T>(ResponseCaseWriteOutcome outcome, T? value) where T : class => outcome switch
+    {
+        ResponseCaseWriteOutcome.Saved when value is not null => Results.Ok(value),
+        ResponseCaseWriteOutcome.NotFound => Results.NotFound(),
+        ResponseCaseWriteOutcome.Conflict => Results.Conflict(),
+        ResponseCaseWriteOutcome.Capacity or ResponseCaseWriteOutcome.MissingLink => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
+        _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+    };
 
     private static bool IsStoreError(Exception error) => error is SqliteException or InvalidDataException or FormatException or OverflowException;
     private static bool ValidVersion(Guid id, long version) => id != Guid.Empty && version is > 0 and < long.MaxValue;

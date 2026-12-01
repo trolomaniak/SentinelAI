@@ -63,3 +63,12 @@ public sealed record ResponseTaskWrite(long ExpectedVersion, ResponseTaskInput? 
 public sealed record ResponseCommentWrite(long ExpectedVersion, string? Text);
 
 public sealed record ResponseLinkWrite(long ExpectedVersion, string? Kind, Guid TargetId, bool? Linked);
+
+public sealed record ResponseCaseVerificationRequest(long ExpectedVersion, Guid AlertId);
+
+public sealed record ResponseCaseVerificationWorkspace(ResponseCaseDetail Detail, DateTimeOffset EvaluatedUtc,
+    IReadOnlyList<ResponseCaseRemediationCheck> Checks);
+
+// Request and observation timestamps are independent of case and alert workflow status.
+public sealed record ResponseCaseRemediationCheck(Guid AlertId, Guid? EndpointId, string? RuleId, string? Title, string Status,
+    DateTimeOffset? RequestedUtc, string? RequestedBy, DateTimeOffset? CollectedUtc, DateTimeOffset? ReceivedUtc);

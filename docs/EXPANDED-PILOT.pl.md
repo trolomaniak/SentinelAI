@@ -12,8 +12,8 @@ Zakres zatwierdzony przez właściciela: realizacja kolejno, od backupu i odzysk
 | 6 | Katalog oprogramowania | Wyszukiwanie aplikacji w firmie, wersje i historia zmian | Scalone w PR #62 |
 | 7 | Centrum podatności | CVE i produkty w skali firmy, dotknięte urządzenia i priorytety aktualizacji | Scalone w PR #63 |
 | 8 | Obsługa zagrożeń Defendera | Chronologia jednego wykrycia oraz powiązanie z alertem i sprawą | Scalone w PR #64 |
-| 9 | Sprawy i zadania naprawcze | Właściciel, terminy, komentarze i powiązane ustalenia | W weryfikacji |
-| 10 | Weryfikacja napraw | Oddzielenie deklaracji operatora od potwierdzenia świeżymi danymi | Zaplanowane |
+| 9 | Sprawy i zadania naprawcze | Właściciel, terminy, komentarze i powiązane ustalenia | Scalone w PR #65 |
+| 10 | Weryfikacja napraw | Oddzielenie deklaracji operatora od potwierdzenia świeżymi danymi | W weryfikacji |
 | 11 | Profile i wyjątki | Wymagania dla grup urządzeń, uzasadnienie i wygaśnięcie odstępstw | Zaplanowane |
 | 12 | Aktualizacje i restarty | Faktycznie brakujące poprawki, błędy, wiek restartu i plan prac | Zaplanowane |
 | 13 | Konta, role i MFA | Osobne tożsamości techników, uprawnienia i bezpieczeństwo sesji | Zaplanowane |

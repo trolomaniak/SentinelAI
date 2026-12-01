@@ -77,6 +77,12 @@ internal static partial class Program
             await FlushAsync();
             Ensure(CaseControl<TextBlock>(view, "CaseDetailTitle").Text == NativeResponseCasesClient.ManualTitle,
                 "The case detail lost the title selected in the list.");
+            var verificationHeading = CaseControl<TextBlock>(view, "CaseVerificationHeading");
+            var verificationTitle = language == UiLanguage.Polish ? "Weryfikacja napraw" : "Remediation verification";
+            Ensure(verificationHeading.Text == verificationTitle &&
+                   UIElementAutomationPeer.CreatePeerForElement(verificationHeading)?.GetName() == verificationTitle &&
+                   CaseControl<TextBlock>(view, "CaseVerificationMessage").Text == Localizer.T("Link an alert to verify the remediation on its computer."),
+                "A case without linked alerts did not expose a localized and accessible verification section.");
             await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseBack"));
 
             await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseNew"));
@@ -145,20 +151,52 @@ internal static partial class Program
                 "Adding a comment lost its revision or literal text.");
 
             SetCaseChoice(view, "CaseLinkKind", "alert");
-            SetCaseText(view, "CaseLinkTarget", NativeDefenderHistoryClient.AlertId.ToString("D"));
+            var verifiableAlertId = NativeResponseCasesClient.VerifiableAlertId;
+            SetCaseText(view, "CaseLinkTarget", verifiableAlertId.ToString("D"));
             await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseLinkAdd"));
             await WaitForAsync(() => client.LinkedRecord is not null, "The native related-record form did not write to Core.");
             await FlushAsync();
             var links = CaseControl<ItemsControl>(view, "CaseLinks");
-            Ensure(client.LinkedRecord == new ResponseLinkWrite(5, "alert", NativeDefenderHistoryClient.AlertId, true) &&
+            Ensure(client.LinkedRecord == new ResponseLinkWrite(5, "alert", verifiableAlertId, true) &&
                    links.Items.Count == 1 && Descendants<TextBox>(links).Any(text => text.IsReadOnly &&
-                       text.Text.Equals(NativeDefenderHistoryClient.AlertId.ToString("D"), StringComparison.OrdinalIgnoreCase)),
+                       text.Text.Equals(verifiableAlertId.ToString("D"), StringComparison.OrdinalIgnoreCase)),
                 "Linking an alert lost its revision or target.");
+            var verificationRows = CaseControl<ItemsControl>(view, "CaseVerificationRows");
+            Ensure(verificationRows.Items.Count == 1 &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationTarget").Text == Localizer.F("Rule {0} · computer {1} · alert {2}",
+                       "SA-FW-002", deviceClient.Inner.Items[0].EndpointId.ToString("D"), verifiableAlertId.ToString("D")) &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationStatus").Text == Localizer.T("Verification not requested"),
+                "The verification section lost its exact linked alert and computer or implied completion before a request.");
+            var verifyButton = CaseControl<Button>(verificationRows, "CaseVerificationStart");
+            Ensure(UIElementAutomationPeer.CreatePeerForElement(verifyButton)?.GetName() == Localizer.T("Request verification"),
+                "The verification action lost its localized accessible name.");
+            await InvokeCaseControlAsync(window, verifyButton);
+            Ensure(client.VerificationWrite == new ResponseCaseVerificationRequest(6, verifiableAlertId) &&
+                   cases.Detail is { Case.Status: "inProgress", Tasks: var currentTasks } && currentTasks.Single().Status == "done" &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationStatus").Text == Localizer.T("Waiting for a new observation") &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationRequest").Text.Contains(NativeResponseCasesClient.Author, StringComparison.Ordinal) &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationEvidence").Text.Length == 0,
+                "Requesting verification lost its version, changed administrative work, or showed evidence before collection.");
+
+            client.HasVerificationObservation = true;
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseReload"));
+            Ensure(CaseControl<TextBlock>(verificationRows, "CaseVerificationStatus").Text == Localizer.T("The repair was verified") &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationEvidence").Text.Contains("09:01:01", StringComparison.Ordinal) &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationEvidence").Text.Contains("09:01:02", StringComparison.Ordinal),
+                "Reloading the case did not display fresh telemetry or both evidence times.");
+            verifyButton = CaseControl<Button>(verificationRows, "CaseVerificationStart");
+            Ensure(UIElementAutomationPeer.CreatePeerForElement(verifyButton)?.GetName() == Localizer.T("Request verification again"),
+                "A completed check did not expose the localized re-request action.");
+            await InvokeCaseControlAsync(window, verifyButton);
+            Ensure(client.VerificationWrite == new ResponseCaseVerificationRequest(7, verifiableAlertId) &&
+                   CaseControl<TextBlock>(verificationRows, "CaseVerificationStatus").Text == Localizer.T("Waiting for a new observation"),
+                "A new request reused old evidence or failed to advance the owning version.");
             await InvokeCaseControlAsync(window, CaseControl<Button>(links, "CaseLinkRemove"));
             await WaitForAsync(() => client.LinkedRecord is { Linked: false }, "The native remove link action did not write to Core.");
             await FlushAsync();
-            Ensure(client.LinkedRecord == new ResponseLinkWrite(6, "alert", NativeDefenderHistoryClient.AlertId, false) && links.Items.Count == 0,
-                "Removing an alert link lost its revision or targeted the wrong record.");
+            Ensure(client.LinkedRecord == new ResponseLinkWrite(8, "alert", verifiableAlertId, false) &&
+                   links.Items.Count == 0 && verificationRows.Items.Count == 0,
+                "Removing an alert link lost its revision or retained a verification outside its scope.");
 
             shell.CurrentPage = shell.Pages.Single(item => item.Id == PageId.Devices);
             await WaitForAsync(() => devices.ListState == DeviceListState.Ready, "The device list did not load from Cases and tasks.");
@@ -196,11 +234,26 @@ internal static partial class Program
             Ensure(CaseControl<TextBlock>(origin, "DefenderCaseDetection").Text == Localizer.F("Detection ID · {0}", detectionId),
                 "The existing Defender case did not display its exact detection ID.");
             Ensure(defenderClient.CaseWrites == 1, "Opening an existing Defender case issued another create request.");
+            var defenderVerification = CaseControl<ItemsControl>(reopened, "CaseVerificationRows");
+            Ensure(defenderVerification.Items.Count == 1 &&
+                   CaseControl<TextBlock>(defenderVerification, "CaseVerificationStatus").Text == Localizer.T("Verification unavailable for this alert type") &&
+                   !Descendants<Button>(defenderVerification).Any(button => button.IsVisible),
+                "A linked Defender event implied a confirmed remediation or offered an unsupported verification request.");
 
+            client.SupportsVerification = false;
+            await InvokeCaseControlAsync(window, CaseControl<Button>(reopened, "CaseReload"));
+            Ensure(CaseControl<TextBlock>(reopened, "CaseDetailTitle").Text == NativeResponseCasesClient.DefenderTitle &&
+                   CaseControl<TextBlock>(reopened, "CaseVerificationMessage").Text == Localizer.T("Verification is unavailable. Reload the case to check again.") &&
+                   defenderVerification.Items.Count == 0,
+                "An older Core did not preserve the case detail or clear the unavailable verification result.");
+
+            client.SupportsVerification = true;
+            await InvokeCaseControlAsync(window, CaseControl<Button>(reopened, "CaseReload"));
+            Ensure(defenderVerification.Items.Count == 1, "Verification checks did not return after Core became available.");
             auth.SignOut();
             await FlushAsync();
             Ensure(!RequireControl<ContentControl>(window, "PageContent").IsVisible && !reopened.IsVisible &&
-                   cases.Detail is null && cases.Cases.Count == 0,
+                   cases.Detail is null && cases.Cases.Count == 0 && cases.VerificationChecks.Count == 0,
                 "Signing out retained the open case or its native view.");
             Ensure(trace.Messages.Count == 0, "Native response cases bindings produced warnings/errors: " + string.Join(Environment.NewLine, trace.Messages));
         }
@@ -253,22 +306,28 @@ internal static partial class Program
     {
         internal const string ManualTitle = "Synthetic existing case";
         internal const string DefenderTitle = "Synthetic Defender response";
+        internal const string Author = "native-cases-admin";
         internal static readonly Guid ManualCaseId = Guid.Parse("032be94a-3862-418f-abab-a2f48bde1f55");
+        internal static readonly Guid VerifiableAlertId = Guid.Parse("da0e40b0-77ea-4655-a084-d43db3f3c7b6");
         internal static readonly DateOnly Today = new(2099, 1, 5);
         private static readonly DateTimeOffset Now = new(2099, 1, 5, 9, 0, 0, TimeSpan.Zero);
         private static readonly Guid TaskId = Guid.Parse("61752de5-fc56-486a-9414-6718f642622a");
-        private const string Author = "native-cases-admin";
+        private readonly Guid _endpointId;
         private readonly Dictionary<Guid, ResponseCaseDetail> _cases;
+        private readonly Dictionary<(Guid CaseId, Guid AlertId), DateTimeOffset> _verificationRequests = [];
+        private DateTimeOffset _verificationClock = Now;
 
         internal NativeResponseCasesClient(Guid defenderEndpointId)
         {
+            _endpointId = defenderEndpointId;
             var defenderCaseId = NativeDefenderHistoryClient.CaseId;
             _cases = new()
             {
                 [ManualCaseId] = Record(ManualCaseId, new(ManualTitle, "Service desk", Today.AddDays(-1), "open")),
                 [defenderCaseId] = Record(defenderCaseId, new(DefenderTitle, null, null, "open")) with
                 {
-                    Defender = new DefenderCaseOrigin(defenderEndpointId, NativeDefenderHistoryClient.DetectionId)
+                    Defender = new DefenderCaseOrigin(defenderEndpointId, NativeDefenderHistoryClient.DetectionId),
+                    Links = [new ResponseCaseLink("alert", NativeDefenderHistoryClient.AlertId, Now)]
                 }
             };
         }
@@ -281,6 +340,9 @@ internal static partial class Program
         internal ResponseTaskWrite? UpdatedTask { get; private set; }
         internal ResponseCommentWrite? AddedComment { get; private set; }
         internal ResponseLinkWrite? LinkedRecord { get; private set; }
+        internal ResponseCaseVerificationRequest? VerificationWrite { get; private set; }
+        internal bool HasVerificationObservation { get; set; }
+        internal bool SupportsVerification { get; set; } = true;
 
         public Task<ResponseCasesResult<ResponseCasePage>> GetResponseCasesAsync(ResponseCasesQuery query, CancellationToken token)
         {
@@ -296,6 +358,49 @@ internal static partial class Program
             LastCaseRead = caseId;
             return _cases.TryGetValue(caseId, out var record) ? Result(record) :
                 Task.FromResult(new ResponseCasesResult<ResponseCaseDetail>(ResponseCasesOutcome.NotFound));
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> GetResponseCaseVerificationAsync(Guid caseId, CancellationToken token)
+        {
+            LastCaseRead = caseId;
+            return SupportsVerification && _cases.TryGetValue(caseId, out var record)
+                ? Verification(record) : Task.FromResult(new ResponseCasesResult<ResponseCaseVerificationWorkspace>(ResponseCasesOutcome.NotFound));
+        }
+
+        public Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> RequestResponseCaseVerificationAsync(Guid caseId,
+            ResponseCaseVerificationRequest write, CancellationToken token)
+        {
+            VerificationWrite = write;
+            var record = _cases[caseId];
+            Ensure(record.Case.Version == write.ExpectedVersion && write.AlertId == VerifiableAlertId &&
+                   record.Links.Any(link => link.Kind == "alert" && link.TargetId == write.AlertId),
+                "A verification request did not target the exact current linked alert.");
+            _verificationClock = _verificationClock.AddMinutes(1);
+            _verificationRequests[(caseId, write.AlertId)] = _verificationClock;
+            HasVerificationObservation = false;
+            record = record with { Case = record.Case with { Version = record.Case.Version + 1, UpdatedUtc = _verificationClock } };
+            _cases[caseId] = record;
+            return Verification(record);
+        }
+
+        private Task<ResponseCasesResult<ResponseCaseVerificationWorkspace>> Verification(ResponseCaseDetail record)
+        {
+            var checks = record.Links.Where(link => link.Kind == "alert").Select(link => VerificationCheck(record.Case.CaseId, link.TargetId)).ToArray();
+            return Task.FromResult(new ResponseCasesResult<ResponseCaseVerificationWorkspace>(ResponseCasesOutcome.Success,
+                new ResponseCaseVerificationWorkspace(record, _verificationClock.AddSeconds(3), checks)));
+        }
+
+        private ResponseCaseRemediationCheck VerificationCheck(Guid caseId, Guid alertId)
+        {
+            if (alertId != VerifiableAlertId)
+                return new(alertId, _endpointId, "SA-EVT-DEF-002", "Synthetic Defender action", "unsupported", null, null, null, null);
+
+            const string title = "Private firewall profile configured disabled";
+            if (!_verificationRequests.TryGetValue((caseId, alertId), out var requestedUtc))
+                return new(alertId, _endpointId, "SA-FW-002", title, "notRequested", null, null, null, null);
+
+            return new(alertId, _endpointId, "SA-FW-002", title, HasVerificationObservation ? "verified" : "waiting", requestedUtc, Author,
+                HasVerificationObservation ? requestedUtc.AddSeconds(1) : null, HasVerificationObservation ? requestedUtc.AddSeconds(2) : null);
         }
 
         public Task<ResponseCasesResult<ResponseCaseDetail>> CreateResponseCaseAsync(ResponseCaseCreate write, CancellationToken token)
@@ -338,6 +443,7 @@ internal static partial class Program
             LinkedRecord = write;
             var record = _cases[caseId];
             var link = new ResponseCaseLink(write.Kind!, write.TargetId, Now);
+            if (write is { Kind: "alert", Linked: false }) _verificationRequests.Remove((caseId, write.TargetId));
             return Save(record with { Case = record.Case with { Version = record.Case.Version + 1 }, Links = write.Linked == true ? [link] : [] });
         }
 

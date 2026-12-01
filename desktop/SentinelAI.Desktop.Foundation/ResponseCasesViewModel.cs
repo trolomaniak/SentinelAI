@@ -12,8 +12,9 @@ public sealed record ResponseCaseRow(ResponseCaseSummary Case, string StatusText
 public sealed record ResponseTaskRow(ResponseTask Task, string StatusText, string DueText);
 public sealed record ResponseLinkRow(ResponseCaseLink Link, string KindText);
 
-public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotifyPropertyChanged, IDisposable
+public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) : INotifyPropertyChanged, IDisposable
 {
+    private readonly IResponseCasesClient _client = client;
     private readonly object _gate = new();
     private bool _active;
     private bool _disposed;
@@ -260,10 +261,10 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
             if (_createId is { } id)
             {
                 var write = _pendingCreate ?? new(id, input);
-                return WriteCaseAsync(id, token => client.CreateResponseCaseAsync(write, token), ResetCaseEditor, retryCreate: write);
+                return WriteCaseAsync(id, token => _client.CreateResponseCaseAsync(write, token), ResetCaseEditor, retryCreate: write);
             }
             var current = _detail!.Case;
-            return WriteCaseAsync(current.CaseId, token => client.UpdateResponseCaseAsync(current.CaseId, new(current.Version, input), token), ResetCaseEditor,
+            return WriteCaseAsync(current.CaseId, token => _client.UpdateResponseCaseAsync(current.CaseId, new(current.Version, input), token), ResetCaseEditor,
                 expectedVersion: current.Version);
         }
     }
@@ -316,8 +317,8 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
             var input = new ResponseTaskWrite(current.Version, new(title, owner, Day(_taskDueDate), _taskStatus));
             var taskId = _taskId;
             return WriteCaseAsync(current.CaseId, token => taskId is { } id
-                ? client.UpdateResponseTaskAsync(current.CaseId, id, input, token)
-                : client.CreateResponseTaskAsync(current.CaseId, input, token), ResetTaskEditor, expectedVersion: current.Version);
+                ? _client.UpdateResponseTaskAsync(current.CaseId, id, input, token)
+                : _client.CreateResponseTaskAsync(current.CaseId, input, token), ResetTaskEditor, expectedVersion: current.Version);
         }
     }
 
@@ -333,7 +334,7 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
                 return Task.CompletedTask;
             }
             var current = _detail!.Case;
-            return WriteCaseAsync(current.CaseId, token => client.AddResponseCommentAsync(current.CaseId, new(current.Version, text), token),
+            return WriteCaseAsync(current.CaseId, token => _client.AddResponseCommentAsync(current.CaseId, new(current.Version, text), token),
                 () => _commentText = string.Empty, expectedVersion: current.Version);
         }
     }
@@ -361,7 +362,7 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
     private Task WriteLinkAsync(string kind, Guid targetId, bool linked, Action complete)
     {
         var current = _detail!.Case;
-        return WriteCaseAsync(current.CaseId, token => client.SetResponseLinkAsync(current.CaseId, new(current.Version, kind, targetId, linked), token), complete,
+        return WriteCaseAsync(current.CaseId, token => _client.SetResponseLinkAsync(current.CaseId, new(current.Version, kind, targetId, linked), token), complete,
             expectedVersion: current.Version);
     }
 
@@ -370,7 +371,7 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
         _appliedQuery = query;
         _page = null;
         _cases = [];
-        return RunAsync(T("Reading response cases…"), false, token => client.GetResponseCasesAsync(query, token), result =>
+        return RunAsync(T("Reading response cases…"), false, token => _client.GetResponseCasesAsync(query, token), result =>
         {
             if (result is { Outcome: ResponseCasesOutcome.Success, Value: { } page } && page.Offset == query.Offset && page.Limit == query.Limit)
             {
@@ -384,11 +385,12 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
     }
 
     private Task ReadCaseAsync(Guid id, bool preserveDrafts) => RunAsync(T("Reading response case…"), false,
-        token => client.GetResponseCaseAsync(id, token), result =>
+        token => ReadCaseWorkspaceAsync(id, token), result =>
         {
-            if (result is { Outcome: ResponseCasesOutcome.Success, Value: { } detail } && detail.Case.CaseId == id)
+            if (result is { Outcome: ResponseCasesOutcome.Success, Value: { } workspace } && workspace.Detail.Case.CaseId == id)
             {
-                PublishDetail(detail);
+                PublishDetail(workspace.Detail);
+                PublishVerification(workspace.Verification);
                 _needsReload = false;
                 if (preserveDrafts && (_editingCase || _editingTask || _commentText.Length > 0 || _linkTarget.Length > 0))
                     _statusText = T("Reloaded. Review your draft against the current case before saving.");
@@ -396,22 +398,28 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
             else
             {
                 _needsReload = true;
+                PublishVerification(null);
                 _statusText = ReadProblem(result.Outcome);
             }
         });
 
     private Task WriteCaseAsync(Guid id, Func<CancellationToken, Task<ResponseCasesResult<ResponseCaseDetail>>> request, Action complete,
-        long? expectedVersion = null, ResponseCaseCreate? retryCreate = null) => RunAsync(T("Saving response case…"), true, request, result =>
-    {
-        if (result is { Outcome: ResponseCasesOutcome.Success, Value: { } detail } && detail.Case.CaseId == id &&
-            (expectedVersion is not { } version || detail.Case.Version >= version && detail.Case.Version - version <= 1))
+        long? expectedVersion = null, ResponseCaseCreate? retryCreate = null) => RunAsync(T("Saving response case…"), true,
+        token => WriteCaseWorkspaceAsync(id, request, expectedVersion, token), result =>
         {
-            _caseId = id;
-            PublishDetail(detail);
-            complete();
-            return;
-        }
-        _statusText = result.Outcome switch
+            if (result is { Outcome: ResponseCasesOutcome.Success, Value: { } workspace })
+            {
+                _caseId = id;
+                PublishDetail(workspace.Detail);
+                PublishVerification(workspace.Verification);
+                complete();
+            }
+            else ReportCaseWriteFailure(result.Outcome, retryCreate);
+        });
+
+    private void ReportCaseWriteFailure(ResponseCasesOutcome outcome, ResponseCaseCreate? retryCreate = null)
+    {
+        _statusText = outcome switch
         {
             ResponseCasesOutcome.Conflict when retryCreate is null => T("The response case changed. Reload it before saving again."),
             ResponseCasesOutcome.Rejected or ResponseCasesOutcome.Conflict => T("The response case could not be saved. Check the fields, linked record and case limits."),
@@ -419,10 +427,14 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
             _ when retryCreate is not null => T("Core did not confirm creation. Retry with the same case ID."),
             _ => T("Core did not confirm the save. Reload the case before trying again.")
         };
-        if (retryCreate is null) _needsReload = result.Outcome != ResponseCasesOutcome.Rejected;
-        else if (result.Outcome is ResponseCasesOutcome.Success or ResponseCasesOutcome.Unavailable or ResponseCasesOutcome.InvalidResponse)
+        if (retryCreate is null)
+        {
+            _needsReload = outcome != ResponseCasesOutcome.Rejected;
+            if (_needsReload) PublishVerification(null);
+        }
+        else if (outcome is ResponseCasesOutcome.Success or ResponseCasesOutcome.Unavailable or ResponseCasesOutcome.InvalidResponse)
             _pendingCreate = retryCreate;
-    });
+    }
 
     private async Task RunAsync<TValue>(string activity, bool writing, Func<CancellationToken, Task<ResponseCasesResult<TValue>>> request,
         Action<ResponseCasesResult<TValue>> publish) where TValue : class
@@ -514,6 +526,7 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
         _detail = null;
         _tasks = [];
         _links = [];
+        PublishVerification(null);
         _needsReload = false;
         _commentText = _linkTarget = string.Empty;
         _linkKind = "endpoint";
