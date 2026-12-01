@@ -225,6 +225,8 @@ The Desktop monitoring coverage page brings channel availability and retained ga
 
 ## Microsoft Defender detection history
 
+The [Defender response view](DEFENDER-RESPONSE.md) opens the retained chronology of one detection and shows current exact alert links and its local response case.
+
 Desktop **Devices → select a computer → Microsoft Defender** shows the retained events for detections (1116), reported actions (1117) and failed actions (1118/1119). Each row shows its original event time, threat name/ID when reported, Defender severity/category IDs, and the reported action/error IDs where available. These are historical reports from Defender. A reported action does not establish that the endpoint is currently clean, and multiple rows can describe the same detection. SentinelAI does not start scans or change quarantine through this view.
 
 `GET /api/admin/devices/{endpointId}/defender-detections?offset=0&limit=50` uses the same administrator authentication, local administration listener and `Cache-Control: no-store` as device detail. The page size is 1–100; invalid paging returns `400`, an unknown endpoint `404`. Filtering by endpoint and Defender malware event kind happens before paging. The response contains `endpointId`, `generatedUtc`, `sourceState`, `sourceReportedUtc`, `lastReadUtc`, `retentionDays`, `offset`, `limit`, `totalCount` and `detections`. Each detection contains only the event ID/kind, event and receipt times and the typed `MalwareEvent` metadata listed above. It includes no paths, users, raw XML, arbitrary evidence or event payload. The Agent's collection scope and permissions are unchanged.

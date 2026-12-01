@@ -155,6 +155,31 @@ public partial class DevicesView : UserControl
         if (DefenderDetections is { } defender) await defender.NextPageAsync();
     }
 
+    private async void OnOpenDefenderTimeline(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || DefenderDetections is not { } defender ||
+            sender is not Button { DataContext: DefenderDetectionRow { CanOpenTimeline: true, DetectionId: { } detectionId } }) return;
+        await defender.OpenTimelineAsync(detectionId);
+        if (IsLoaded && defender.TimelineDetectionId == detectionId) DefenderTimelineHeading.BringIntoView();
+    }
+
+    private void OnCloseDefenderTimeline(object sender, RoutedEventArgs e) => DefenderDetections?.CloseTimeline();
+
+    private async void OnCreateDefenderCase(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded && DefenderDetections is { } defender) await defender.CreateResponseCaseAsync();
+    }
+
+    private async void OnPreviousDefenderTimelinePage(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded && DefenderDetections is { } defender) await defender.PreviousTimelinePageAsync();
+    }
+
+    private async void OnNextDefenderTimelinePage(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded && DefenderDetections is { } defender) await defender.NextTimelinePageAsync();
+    }
+
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
         if (Model is { } model) await model.RefreshAsync();

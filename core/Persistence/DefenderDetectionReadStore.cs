@@ -8,6 +8,11 @@ namespace SentinelAI.Core.Persistence;
 /// <summary>Administrator-only projection of the existing retained Defender malware events.</summary>
 public sealed class DefenderDetectionReadStore(AdminStore admins, SecurityEventRetention retention, TimeProvider time)
 {
+    internal const string RetainedEventsPredicate = """
+        WHERE EndpointId = $endpoint AND Channel = $channel AND ReceivedUtcTicks >= $cutoff
+            AND Kind IN ($detected, $taken, $failed)
+        """;
+
     public async Task<DefenderDetectionsView> ReadAsync(Guid endpointId, int offset, int limit,
         CancellationToken cancellationToken = default)
     {
@@ -48,16 +53,12 @@ public sealed class DefenderDetectionReadStore(AdminStore admins, SecurityEventR
 
         // Filter in SQLite before LIMIT, so unrelated high-volume Security events cannot
         // displace Defender history. Receipt-time age also excludes rows awaiting a sweep.
-        const string predicate = """
-            WHERE EndpointId = $endpoint AND Channel = $channel AND ReceivedUtcTicks >= $cutoff
-                AND Kind IN ($detected, $taken, $failed)
-            """;
         int total;
         await using (var count = connection.CreateCommand())
         {
             count.Transaction = transaction;
-            count.CommandText = "SELECT COUNT(*) FROM SecurityEventObservations " + predicate;
-            Bind(count, endpointId, cutoff);
+            count.CommandText = "SELECT COUNT(*) FROM SecurityEventObservations " + RetainedEventsPredicate;
+            BindRetainedEvents(count, endpointId, cutoff);
             total = checked(Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken)));
         }
 
@@ -65,20 +66,15 @@ public sealed class DefenderDetectionReadStore(AdminStore admins, SecurityEventR
         await using (var page = connection.CreateCommand())
         {
             page.Transaction = transaction;
-            page.CommandText = "SELECT ObservationJson, ReceivedUtcTicks FROM SecurityEventObservations " + predicate +
+            page.CommandText = "SELECT ObservationJson, ReceivedUtcTicks FROM SecurityEventObservations " + RetainedEventsPredicate +
                 " ORDER BY TimeCreatedUtcTicks DESC, Id DESC LIMIT $limit OFFSET $offset;";
-            Bind(page, endpointId, cutoff);
+            BindRetainedEvents(page, endpointId, cutoff);
             page.Parameters.AddWithValue("$limit", limit);
             page.Parameters.AddWithValue("$offset", offset);
             await using var reader = await page.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
-                var observation = JsonSerializer.Deserialize<SecurityEventObservation>(reader.GetString(0))!;
-                var malware = observation.Malware;
-                detections.Add(new DefenderDetection(observation.TimeCreatedUtc,
-                    new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero), observation.EventId, observation.Kind,
-                    malware?.DetectionId, malware?.ThreatId, malware?.ThreatName, malware?.SeverityId,
-                    malware?.CategoryId, malware?.ActionId, malware?.ErrorCode));
+                detections.Add(ProjectEvent(reader));
             }
         }
 
@@ -87,7 +83,17 @@ public sealed class DefenderDetectionReadStore(AdminStore admins, SecurityEventR
             checked((int)Math.Ceiling(retention.MaxAge.TotalDays)), offset, limit, total, detections);
     }
 
-    private static void Bind(SqliteCommand command, Guid endpointId, long cutoff)
+    internal static DefenderDetection ProjectEvent(SqliteDataReader reader)
+    {
+        var observation = JsonSerializer.Deserialize<SecurityEventObservation>(reader.GetString(0))!;
+        var malware = observation.Malware;
+        return new DefenderDetection(observation.TimeCreatedUtc,
+            new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero), observation.EventId, observation.Kind,
+            malware?.DetectionId, malware?.ThreatId, malware?.ThreatName, malware?.SeverityId,
+            malware?.CategoryId, malware?.ActionId, malware?.ErrorCode);
+    }
+
+    internal static void BindRetainedEvents(SqliteCommand command, Guid endpointId, long cutoff)
     {
         command.Parameters.AddWithValue("$endpoint", endpointId.ToString("D"));
         command.Parameters.AddWithValue("$channel", SecurityEventChannels.Defender);

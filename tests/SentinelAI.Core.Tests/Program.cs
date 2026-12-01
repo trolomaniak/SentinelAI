@@ -181,6 +181,7 @@ try
     await RiskHistoryApiTests.VerifyAsync(username, password);
     await SecurityEventApiTests.VerifyAsync(username, password);
     await DefenderDetectionApiTests.VerifyAsync(username, password);
+    await DefenderDetectionApiTests.VerifyResponseAsync(username, password);
     await MonitoringCoverageApiTests.VerifyAsync(username, password);
     await OperationsOverviewApiTests.VerifyAsync(username, password);
     await BackupCryptographyTests.RunAsync();

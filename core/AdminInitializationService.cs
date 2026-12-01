@@ -12,6 +12,7 @@ internal sealed class AdminInitializationService(
     InventoryStore inventories,
     SecurityEventStore securityEvents,
     AlertStore alerts,
+    DefenderCaseStore defenderCases,
     EndpointTelemetryStore telemetry,
     LicenseStateStore licenses,
     CentralUpdateStore centralUpdates,
@@ -31,6 +32,7 @@ internal sealed class AdminInitializationService(
         await inventories.InitializeAsync(cancellationToken);
         await securityEvents.InitializeAsync(cancellationToken);
         await alerts.InitializeAsync(cancellationToken);
+        await defenderCases.InitializeAsync(cancellationToken);
         await telemetry.InitializeAsync(cancellationToken);
         await inventories.BackfillAlertsAsync(cancellationToken);
         await notifications.InitializeAsync(cancellationToken);
