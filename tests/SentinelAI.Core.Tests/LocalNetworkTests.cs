@@ -289,6 +289,10 @@ internal static partial class LocalNetworkTests
                          "?assessment=00000000-0000-4000-8000-000000000001", true),
                      (HttpMethod.Get, "/api/admin/defender-response/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002", true),
                      (HttpMethod.Post, "/api/admin/defender-response/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/case", true),
+                     (HttpMethod.Get, "/api/admin/response-cases", true),
+                     (HttpMethod.Post, "/api/admin/response-cases", true),
+                     (HttpMethod.Get, "/api/admin/response-cases/00000000-0000-4000-8000-000000000001", true),
+                     (HttpMethod.Put, "/api/admin/response-cases/00000000-0000-4000-8000-000000000001/links", true),
                      (HttpMethod.Get, "/api/agent/heartbeat", false)
                  })
         {

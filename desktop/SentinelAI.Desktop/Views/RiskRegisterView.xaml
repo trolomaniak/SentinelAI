@@ -83,6 +83,20 @@
                     <TextBlock Text="{Binding FlagsText, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"
                                AutomationProperties.AutomationId="RiskRegisterFlags" />
                     <TextBlock Text="{Binding RecordText, Mode=OneWay}" Style="{StaticResource Hint}" Margin="0,4,0,0" AutomationProperties.AutomationId="RiskRegisterRecord" />
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding RiskRecordId}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="{loc:T 'Risk record ID'}" Style="{StaticResource FieldLabel}" />
+                        <TextBox Text="{Binding RiskRecordId, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                 AutomationProperties.Name="{loc:T 'Risk record ID'}" AutomationProperties.AutomationId="RiskRegisterRecordId" />
+                    </StackPanel>
 
                     <TextBlock Text="{loc:T 'Title'}" Style="{StaticResource FieldLabel}" />
                     <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" IsEnabled="{Binding CanEdit, Mode=OneWay}"

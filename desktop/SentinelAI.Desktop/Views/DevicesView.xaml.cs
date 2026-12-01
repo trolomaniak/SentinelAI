@@ -170,6 +170,12 @@ public partial class DevicesView : UserControl
         if (IsLoaded && DefenderDetections is { } defender) await defender.CreateResponseCaseAsync();
     }
 
+    private void OnOpenDefenderResponseCase(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded && Window.GetWindow(this) is MainWindow window && DefenderDetections?.ResponseCaseId is { } caseId)
+            window.OpenDefenderResponseCase(caseId);
+    }
+
     private async void OnPreviousDefenderTimelinePage(object sender, RoutedEventArgs e)
     {
         if (IsLoaded && DefenderDetections is { } defender) await defender.PreviousTimelinePageAsync();

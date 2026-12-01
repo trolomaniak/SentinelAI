@@ -22,6 +22,9 @@
         <DataTemplate x:Key="AlertsTemplate">
             <views:AlertsView DataContext="{Binding Alerts, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>
+        <DataTemplate x:Key="ResponseCasesTemplate">
+            <views:ResponseCasesView DataContext="{Binding ResponseCases, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </DataTemplate>
         <DataTemplate x:Key="RiskTemplate">
             <views:RiskView DataContext="{Binding Risk, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>

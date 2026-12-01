@@ -46,9 +46,20 @@
             <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="140" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,16,0" Foreground="{DynamicResource SecondaryTextBrush}" />
-                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"
+                <TextBlock x:Name="FactValue" Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="{Binding Label, StringFormat='AlertFact_{0}'}" />
+                <TextBox x:Name="CopyableAlertId" Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True"
+                         TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.Name="{Binding Value}"
+                         AutomationProperties.HelpText="{Binding Label}"
+                         AutomationProperties.AutomationId="{Binding Label, StringFormat='AlertFact_{0}'}" />
             </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Label}" Value="{loc:T 'Alert ID'}">
+                    <Setter TargetName="FactValue" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="FactValue" Property="AutomationProperties.AutomationId" Value="" />
+                    <Setter TargetName="CopyableAlertId" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
     </UserControl.Resources>
     <Grid>

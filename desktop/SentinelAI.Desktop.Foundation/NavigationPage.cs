@@ -12,7 +12,8 @@ public enum PageId
     MonitoringCoverage,
     Settings,
     SoftwareCatalog,
-    VulnerabilityCenter
+    VulnerabilityCenter,
+    ResponseCases
 }
 
 public sealed record NavigationPage(PageId Id, string Title, string Description);

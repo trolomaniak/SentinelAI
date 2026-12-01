@@ -172,6 +172,8 @@ public sealed class RiskRegisterViewModel : INotifyPropertyChanged, IDisposable
     public string ReviewNote { get => _reviewNote; set => Set(ref _reviewNote, value ?? string.Empty); }
 
     // Record facts, flags and history.
+    public string RiskRecordId => _mode == RiskRegisterEditorMode.Edit ? _detail?.RiskId.ToString("D") ?? string.Empty : string.Empty;
+
     public string FlagsText
     {
         get
