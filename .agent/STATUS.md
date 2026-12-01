@@ -162,6 +162,7 @@
 - [EXPANDED-09](tasks/EXPANDED-09-response-cases.md) starts from merged Defender response (`6e960f2`). Case management keeps existing case IDs and typed Defender origins and adds owners, due dates, administrative states, tasks, attributed comments and links to enrolled devices, alerts and risks.
 - Core checks the aggregate version for edits and serves the case through bounded local administrator APIs. Desktop provides Polish and English case search, overdue filtering, detail editing and navigation from the Defender case card. See [Response cases](../docs/RESPONSE-CASES.md) and the [Polish guide](../docs/pilot/SPRAWY-I-ZADANIA.pl.md).
 - The Core case and Defender API suites passed, including legacy cases, UTC deadlines, concurrent writes, link scope and restart. Recovery passed 92 assertions, including preservation of case data in the current and previous archive schemas. The portable Desktop case suite passed 42 assertions. Core and the native Windows test project built with zero warnings and errors.
+- The first Windows runs reached the case opened from Defender and failed its display assertion. The origin now uses direct localized text bindings. The native test checks the exact endpoint and detection IDs, the loaded case title, and the number of create requests independently.
 
 ## 2026-11-29 — Expanded pilot 08: Defender detection response (merged)
 

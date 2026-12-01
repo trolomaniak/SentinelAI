@@ -174,16 +174,21 @@ internal static partial class Program
             await WaitForAsync(() => HasDefenderCase(defender), "The Defender card did not show its case reference.");
             await FlushAsync();
             await InvokeCaseControlAsync(window, DefenderControl<Button>(timeline, "OpenDefenderResponseCase"));
-            await WaitForAsync(() => shell.CurrentPage.Id == PageId.ResponseCases && client.LastCaseRead == NativeDefenderHistoryClient.CaseId,
+            await WaitForAsync(() => shell.CurrentPage.Id == PageId.ResponseCases && client.LastCaseRead == NativeDefenderHistoryClient.CaseId &&
+                cases.Detail?.Case.CaseId == NativeDefenderHistoryClient.CaseId,
                 "The Defender card did not open its specific case.");
             await FlushAsync();
             var reopened = Descendants<ResponseCasesView>(window).Single();
             var origin = CaseControl<StackPanel>(reopened, "DefenderCaseOrigin");
-            Ensure(CaseControl<TextBlock>(reopened, "CaseDetailTitle").Text == NativeResponseCasesClient.DefenderTitle &&
-                   Descendants<TextBlock>(origin).Any(text => text.Text.Contains(
-                       NativeDefenderHistoryClient.DetectionId.ToString("D"), StringComparison.OrdinalIgnoreCase)) &&
-                   defenderClient.CaseWrites == 1,
-                "Opening the existing Defender case lost its origin, displayed a different record, or created a duplicate.");
+            Ensure(CaseControl<TextBlock>(reopened, "CaseDetailTitle").Text == NativeResponseCasesClient.DefenderTitle,
+                "The case heading did not show the existing Defender case.");
+            var endpointId = deviceClient.Inner.Items[0].EndpointId.ToString("D");
+            var detectionId = NativeDefenderHistoryClient.DetectionId.ToString("D");
+            Ensure(origin.IsVisible && CaseControl<TextBlock>(origin, "DefenderCaseEndpoint").Text == Localizer.F("Endpoint ID · {0}", endpointId),
+                "The existing Defender case did not display its exact endpoint ID.");
+            Ensure(CaseControl<TextBlock>(origin, "DefenderCaseDetection").Text == Localizer.F("Detection ID · {0}", detectionId),
+                "The existing Defender case did not display its exact detection ID.");
+            Ensure(defenderClient.CaseWrites == 1, "Opening an existing Defender case issued another create request.");
 
             auth.SignOut();
             await FlushAsync();

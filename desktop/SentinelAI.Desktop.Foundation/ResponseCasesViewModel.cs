@@ -140,6 +140,10 @@ public sealed class ResponseCasesViewModel(IResponseCasesClient client) : INotif
     public string CaseMetadataText => Detail is { } detail
         ? F("ID {0} · created {1} by {2} · updated {3} · version {4}", detail.Case.CaseId.ToString("D"), Timestamp(detail.Case.CreatedUtc),
             detail.CreatedBy, Timestamp(detail.Case.UpdatedUtc), detail.Case.Version) : string.Empty;
+    public string DefenderEndpointText => Detail?.Defender is { } origin
+        ? F("Endpoint ID · {0}", origin.EndpointId.ToString("D")) : string.Empty;
+    public string DefenderDetectionText => Detail?.Defender is { } origin
+        ? F("Detection ID · {0}", origin.DetectionId.ToString("D")) : string.Empty;
 
     public Task RefreshAsync()
     {

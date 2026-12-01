@@ -157,12 +157,10 @@
                                 </Style>
                             </StackPanel.Style>
                             <TextBlock Text="{loc:T 'Defender detection'}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
-                            <TextBlock Style="{StaticResource Hint}">
-                                <Run Text="{loc:T 'Endpoint ID'}" /><Run Text=" · " /><Run Text="{Binding Detail.Defender.EndpointId, Mode=OneWay}" />
-                            </TextBlock>
-                            <TextBlock Style="{StaticResource Hint}">
-                                <Run Text="{loc:T 'Detection ID'}" /><Run Text=" · " /><Run Text="{Binding Detail.Defender.DetectionId, Mode=OneWay}" />
-                            </TextBlock>
+                            <TextBlock Text="{Binding DefenderEndpointText}" Style="{StaticResource Hint}"
+                                       AutomationProperties.AutomationId="DefenderCaseEndpoint" />
+                            <TextBlock Text="{Binding DefenderDetectionText}" Style="{StaticResource Hint}"
+                                       AutomationProperties.AutomationId="DefenderCaseDetection" />
                         </StackPanel>
                     </StackPanel>
 
