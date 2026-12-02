@@ -106,6 +106,7 @@ public static class CoreHost
         builder.Services.AddSingleton<DefenderResponseReadStore>();
         builder.Services.AddSingleton<DefenderCaseStore>();
         builder.Services.AddSingleton<ResponseCaseStore>();
+        builder.Services.AddSingleton<SecurityProfileStore>();
         builder.Services.AddSingleton<MonitoringCoverageReadStore>();
         builder.Services.AddSingleton<OperationsOverviewReadStore>();
         builder.Services.AddSingleton<SoftwareCatalogReadStore>();
@@ -292,7 +293,8 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(SoftwareCatalogEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(VulnerabilityCenterEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(DefenderResponseEndpoints.Route) ||
-                context.Request.Path.StartsWithSegments(ResponseCaseEndpoints.Route))
+                context.Request.Path.StartsWithSegments(ResponseCaseEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(SecurityProfileEndpoints.Route))
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (!NotificationEndpoints.IsLocal(context))
@@ -331,6 +333,7 @@ public static class CoreHost
         app.MapVulnerabilityCenterEndpoints();
         app.MapDefenderResponseEndpoints();
         app.MapResponseCaseEndpoints();
+        app.MapSecurityProfileEndpoints();
 
         app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" }))
             .AllowAnonymous();

@@ -1,0 +1,340 @@
+<UserControl x:Class="SentinelAI.Desktop.Views.SecurityProfilesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization"
+             xmlns:views="clr-namespace:SentinelAI.Desktop.Views"
+             xmlns:contracts="clr-namespace:SentinelAI.Contracts.SecurityProfiles;assembly=SentinelAI.Contracts"
+             AutomationProperties.AutomationId="SecurityProfilesView">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+        <Style x:Key="Wrapped" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,4" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Margin" Value="0,8,0,4" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style x:Key="OptionalHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <Style x:Key="IdleAction" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=views:SecurityProfilesView}}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="EditorFields" TargetType="StackPanel">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DetailPanel" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="{Binding HasDetail, Converter={StaticResource VisibleWhen}}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsEditingProfile}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditingException}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      CanContentScroll="False" AutomationProperties.AutomationId="SecurityProfilesScroll">
+            <StackPanel Margin="0,0,8,12">
+                <TextBlock Text="{loc:T 'Security profiles'}" FontSize="26" FontWeight="SemiBold" Style="{StaticResource Wrapped}"
+                           AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Security profiles'}" />
+                <StackPanel Visibility="{Binding ShowsList, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+                    <WrapPanel>
+                        <Button x:Name="NewProfileButton" Content="{loc:T 'New profile'}" Click="OnBeginCreate" IsEnabled="{Binding CanCreate}"
+                                Style="{StaticResource Action}" AutomationProperties.AutomationId="SecurityProfileNew" />
+                        <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource IdleAction}"
+                                AutomationProperties.AutomationId="SecurityProfilesRefresh" />
+                    </WrapPanel>
+                    <ItemsControl ItemsSource="{Binding Profiles}" AutomationProperties.AutomationId="SecurityProfileRows"
+                                  AutomationProperties.Name="{loc:T 'Security profiles'}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Profile.Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                        <TextBlock Text="{Binding Profile.Description, TargetNullValue=''}" Style="{StaticResource OptionalHint}" />
+                                        <TextBlock Text="{Binding StateText}" Style="{StaticResource Hint}" />
+                                        <TextBlock Text="{Binding DeviceCountText}" Style="{StaticResource Hint}" />
+                                        <Button Content="{loc:T 'Open profile'}" Click="OnOpenProfile" Tag="{Binding Profile.ProfileId}"
+                                                Style="{StaticResource IdleAction}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                AutomationProperties.AutomationId="SecurityProfileOpen" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <WrapPanel Margin="0,8,0,0">
+                    <WrapPanel.Style>
+                        <Style TargetType="WrapPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowsList}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsCreating}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </WrapPanel.Style>
+                    <Button x:Name="BackButton" Content="{loc:T 'Back to profiles'}" Click="OnBack" Style="{StaticResource IdleAction}"
+                            AutomationProperties.AutomationId="SecurityProfileBack" />
+                    <Button Content="{loc:T 'Reload profile'}" Click="OnRefresh" Style="{StaticResource IdleAction}"
+                            AutomationProperties.AutomationId="SecurityProfileRefresh" />
+                </WrapPanel>
+                <StackPanel Style="{StaticResource DetailPanel}">
+                    <TextBlock Text="{Binding Detail.Profile.Name}" Style="{StaticResource Section}" AutomationProperties.AutomationId="SecurityProfileTitle" />
+                    <TextBlock Text="{Binding Detail.Profile.Description, TargetNullValue=''}" Style="{StaticResource OptionalHint}" />
+                    <TextBlock Text="{loc:T 'Archived profile'}" Margin="0,4,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Detail.Profile.Archived}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button x:Name="EditProfileButton" Content="{loc:T 'Edit profile'}" Click="OnBeginEdit"
+                            IsEnabled="{Binding CanEditProfile}" Style="{StaticResource Action}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            AutomationProperties.AutomationId="SecurityProfileEdit" />
+                    <TextBlock Text="{loc:T 'Requirements'}" Style="{StaticResource Section}" />
+                    <ItemsControl ItemsSource="{Binding RequirementTitles}" AutomationProperties.Name="{loc:T 'Requirements'}"
+                                  AutomationProperties.AutomationId="SecurityProfileRequirements">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{StaticResource Wrapped}" Margin="0,0,0,4" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="{loc:T 'Assigned computers'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding EvaluatedText}" Style="{StaticResource OptionalHint}" AutomationProperties.AutomationId="SecurityProfileEvaluated" />
+                    <TextBlock Text="{Binding AssignmentPageText}" Style="{StaticResource OptionalHint}" AutomationProperties.AutomationId="SecurityProfilePage" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="{loc:T 'Previous'}" Click="OnPrevious" IsEnabled="{Binding CanPagePrevious}" Style="{StaticResource Action}"
+                                AutomationProperties.Name="{loc:T 'Previous assigned computers'}" AutomationProperties.AutomationId="SecurityProfilePrevious" />
+                        <Button Content="{loc:T 'Next'}" Click="OnNext" IsEnabled="{Binding CanPageNext}" Style="{StaticResource Action}"
+                                AutomationProperties.Name="{loc:T 'Next assigned computers'}" AutomationProperties.AutomationId="SecurityProfileNext" />
+                    </WrapPanel>
+                    <ItemsControl ItemsSource="{Binding Devices}" AutomationProperties.Name="{loc:T 'Assigned computers'}"
+                                  AutomationProperties.AutomationId="SecurityProfileDeviceRows">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}">
+                                    <Expander AutomationProperties.Name="{Binding Device.Name}" AutomationProperties.AutomationId="SecurityProfileDevice">
+                                        <Expander.Header>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Device.Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                                <TextBlock Text="{Binding StateText}" Style="{StaticResource OptionalHint}" />
+                                            </StackPanel>
+                                        </Expander.Header>
+                                        <StackPanel Margin="0,8,0,0">
+                                            <TextBlock Text="{Binding Device.EndpointId}" Style="{StaticResource Hint}" />
+                                            <ItemsControl ItemsSource="{Binding Requirements}" Margin="0,8,0,0"
+                                                          AutomationProperties.Name="{loc:T 'Requirement results'}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,0,0,8">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                                            <TextBlock Text="{Binding AssessmentText}" Style="{StaticResource Wrapped}"
+                                                                       AutomationProperties.AutomationId="SecurityProfileAssessment" />
+                                                            <TextBlock Text="{Binding EvidenceText}" Style="{StaticResource OptionalHint}"
+                                                                       AutomationProperties.AutomationId="SecurityProfileEvidence" />
+                                                            <TextBlock Text="{Binding ExceptionText}" Style="{StaticResource OptionalHint}"
+                                                                       AutomationProperties.AutomationId="SecurityProfileException" />
+                                                            <WrapPanel Margin="0,8,0,0">
+                                                                <Button Content="{loc:T 'Grant or renew exception'}" Click="OnBeginException"
+                                                                        Tag="{Binding}" Style="{StaticResource IdleAction}"
+                                                                        Visibility="{Binding CanEditException, Converter={StaticResource VisibleWhen}}"
+                                                                        AutomationProperties.AutomationId="SecurityProfileGrantException" />
+                                                                <Button Content="{loc:T 'Revoke exception'}" Click="OnRevokeException"
+                                                                        Tag="{Binding}" Style="{StaticResource IdleAction}"
+                                                                        Visibility="{Binding CanRevokeException, Converter={StaticResource VisibleWhen}}"
+                                                                        AutomationProperties.AutomationId="SecurityProfileRevokeException" />
+                                                            </WrapPanel>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <Button Content="{loc:T 'Unassign computer'}" Click="OnUnassign" Tag="{Binding Device.EndpointId}"
+                                                    IsEnabled="{Binding DataContext.CanManageAssignments, RelativeSource={RelativeSource AncestorType=views:SecurityProfilesView}}"
+                                                    Style="{StaticResource Action}" HorizontalAlignment="Left"
+                                                    AutomationProperties.AutomationId="SecurityProfileUnassign" />
+                                        </StackPanel>
+                                    </Expander>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Detail.Profile.Archived}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="{loc:T 'Assign a computer'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'Find an unassigned computer by name or ID'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding CandidateQuery, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnCandidateQueryKeyDown"
+                                 IsEnabled="{Binding CanManageAssignments}" MaxLength="{x:Static contracts:SecurityProfileContract.MaximumSearchLength}"
+                                 AutomationProperties.Name="{loc:T 'Find an unassigned computer by name or ID'}"
+                                 AutomationProperties.AutomationId="SecurityProfileCandidateQuery" />
+                        <Button Content="{loc:T 'Search computers'}" Click="OnSearchCandidates" IsEnabled="{Binding CanSearchCandidates}"
+                                Style="{StaticResource Action}" HorizontalAlignment="Left" Margin="0,8,8,8"
+                                AutomationProperties.AutomationId="SecurityProfileSearchCandidates" />
+                        <TextBlock Text="{loc:T 'More computers match. Refine the search to find a specific computer.'}"
+                                   Style="{StaticResource Hint}" Visibility="{Binding CandidatesHaveMore, Converter={StaticResource VisibleWhen}}" />
+                        <ItemsControl ItemsSource="{Binding Candidates}" AutomationProperties.Name="{loc:T 'Unassigned computers'}"
+                                      AutomationProperties.AutomationId="SecurityProfileCandidateRows">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                            <TextBlock Text="{Binding EndpointId}" Style="{StaticResource Hint}" />
+                                            <Button Content="{loc:T 'Assign computer'}" Click="OnAssign" Tag="{Binding EndpointId}"
+                                                    Style="{StaticResource Action}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                    IsEnabled="{Binding DataContext.CanManageAssignments, RelativeSource={RelativeSource AncestorType=views:SecurityProfilesView}}"
+                                                    AutomationProperties.AutomationId="SecurityProfileAssign" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding IsEditingProfile, Converter={StaticResource VisibleWhen}}" Style="{StaticResource EditorFields}">
+                    <TextBlock>
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Section}">
+                                <Setter Property="Text" Value="{loc:T 'Edit profile'}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCreating}" Value="True">
+                                        <Setter Property="Text" Value="{loc:T 'New profile'}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{loc:T 'Profile name'}" Style="{StaticResource Field}" />
+                    <TextBox x:Name="ProfileNameBox" Text="{Binding ProfileName, UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding CanEditProfileFields}"
+                             MaxLength="{x:Static contracts:SecurityProfileContract.MaximumNameLength}"
+                             AutomationProperties.Name="{loc:T 'Profile name'}" AutomationProperties.AutomationId="SecurityProfileName" />
+                    <TextBlock Text="{loc:T 'Description'}" Style="{StaticResource Field}" />
+                    <TextBox Text="{Binding ProfileDescription, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MinHeight="44"
+                             IsEnabled="{Binding CanEditProfileFields}"
+                             MaxLength="{x:Static contracts:SecurityProfileContract.MaximumDescriptionLength}"
+                             AutomationProperties.Name="{loc:T 'Description'}" AutomationProperties.AutomationId="SecurityProfileDescription" />
+                    <TextBlock Text="{loc:T 'Requirements'}" Style="{StaticResource Section}" />
+                    <ItemsControl ItemsSource="{Binding RuleOptions}" IsEnabled="{Binding CanEditProfileFields}" AutomationProperties.AutomationId="SecurityProfileRuleOptions"
+                                  AutomationProperties.Name="{loc:T 'Requirements'}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,0,4"
+                                          AutomationProperties.Name="{Binding Title}" AutomationProperties.AutomationId="SecurityProfileRuleOption">
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Wrapped}" />
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <CheckBox Content="{loc:T 'Archive profile'}" IsChecked="{Binding ProfileArchived, Mode=TwoWay}"
+                              IsEnabled="{Binding CanSetArchived}" Margin="0,8,0,0"
+                              AutomationProperties.AutomationId="SecurityProfileArchive" />
+                    <TextBlock Text="{loc:T 'Unassign all computers before archiving.'}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCreating}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding CanSetArchived}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Content="{loc:T 'Save profile'}" Click="OnSaveProfile" IsEnabled="{Binding CanSaveProfile}"
+                                Style="{StaticResource Action}" AutomationProperties.AutomationId="SecurityProfileSave" />
+                        <Button Content="{loc:T 'Cancel'}" Click="OnCancelProfileEdit" Style="{StaticResource IdleAction}"
+                                AutomationProperties.AutomationId="SecurityProfileCancel" />
+                    </WrapPanel>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding IsEditingException, Converter={StaticResource VisibleWhen}}" Style="{StaticResource EditorFields}">
+                    <TextBlock Text="{loc:T 'Grant or renew exception'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding ExceptionScopeText}" Style="{StaticResource Hint}"
+                               AutomationProperties.AutomationId="SecurityProfileExceptionScope" />
+                    <TextBlock Text="{loc:T 'Exception reason'}" Style="{StaticResource Field}" />
+                    <TextBox x:Name="ExceptionReasonBox" Text="{Binding ExceptionReason, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
+                             MinHeight="56" MaxLength="{x:Static contracts:SecurityProfileContract.MaximumReasonLength}"
+                             AutomationProperties.Name="{loc:T 'Exception reason'}" AutomationProperties.AutomationId="SecurityProfileExceptionReason" />
+                    <TextBlock Text="{loc:T 'Expiry date (UTC)'}" Style="{StaticResource Field}" />
+                    <DatePicker x:Name="ExceptionExpiryPicker" SelectedDate="{Binding ExceptionExpiresOn, Mode=TwoWay}" HorizontalAlignment="Left"
+                                AutomationProperties.Name="{loc:T 'Expiry date (UTC)'}" AutomationProperties.AutomationId="SecurityProfileExceptionExpiry" />
+                    <TextBlock Text="{loc:T 'The exception expires at the start of this date in UTC.'}" Style="{StaticResource Hint}" />
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Content="{loc:T 'Save exception'}" Click="OnSaveException" IsEnabled="{Binding CanSaveException}"
+                                Style="{StaticResource Action}" AutomationProperties.AutomationId="SecurityProfileSaveException" />
+                        <Button Content="{loc:T 'Cancel'}" Click="OnCancelException" Style="{StaticResource IdleAction}"
+                                AutomationProperties.AutomationId="SecurityProfileCancelException" />
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <TextBlock Grid.Row="1" Text="{Binding StatusText}" Style="{StaticResource OptionalHint}"
+                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="SecurityProfileStatus" />
+    </Grid>
+</UserControl>
