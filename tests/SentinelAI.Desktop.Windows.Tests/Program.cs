@@ -199,6 +199,7 @@ internal static partial class Program
         await OperationsOverviewViewsAsync();
         await RiskRegisterViewsAsync();
         await ResponseCasesViewsAsync();
+        await SecurityProfilesViewsAsync();
         await PolishViewsAsync();
         await BrowserlessViewsAsync();
         await LocalServiceStatusAsync();

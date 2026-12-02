@@ -265,6 +265,7 @@ internal static class EndpointTelemetryApiTests
                       !html.Contains(Marker, StringComparison.Ordinal),
                     "The report did not present telemetry findings with their own wording.");
             }
+            await app.StopAsync();
         }
 
         // T7: a restart keeps the newest report and its alerts; initialization is idempotent.
@@ -274,6 +275,7 @@ internal static class EndpointTelemetryApiTests
             var stored = await app.Services.GetRequiredService<EndpointTelemetryStore>().FindLatestAsync(agent.EndpointId);
             Check(stored?.Report.CollectedUtc == newest && (await AlertsAsync(app, agent.EndpointId)).Count == 4,
                 "The newest telemetry report or its alerts did not survive a restart.");
+            await app.StopAsync();
         }
     }
 
@@ -382,6 +384,7 @@ internal static class EndpointTelemetryApiTests
         Check(await PostStatusAsync(client, b, Wire(Benign(b.EndpointId, collected))) == HttpStatusCode.NoContent &&
               (await store.FindLatestAsync(b.EndpointId))?.Report.EndpointId == b.EndpointId,
             "A second enrolled endpoint could not report telemetry.");
+        await app.StopAsync();
     }
 
     // T9: the per-address ingest rate limit applies before authentication.
@@ -399,6 +402,7 @@ internal static class EndpointTelemetryApiTests
 
         Check(statuses.Take(30).All(status => status == HttpStatusCode.Unauthorized) &&
               statuses[30] == HttpStatusCode.TooManyRequests, "Telemetry ingest must be rate limited per address.");
+        await app.StopAsync();
     }
 
     internal static EndpointTelemetryReport Benign(Guid endpointId, DateTimeOffset collectedUtc) => new(

@@ -12,6 +12,7 @@ using SentinelAI.Contracts.Backups;
 using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.ResponseCases;
+using SentinelAI.Contracts.SecurityProfiles;
 using SentinelAI.Core;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
@@ -26,6 +27,7 @@ internal static class BackupRestoreTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Guid ArchivedDefenderCaseId = Guid.Parse("d39e0757-caa0-476d-afac-5a1d679590cb");
     private static readonly Guid ArchivedDefenderDetectionId = Guid.Parse("5e99ff3c-841d-4fd7-be68-f66ca2982628");
+    private static readonly Guid ArchivedSecurityProfileId = Guid.Parse("254a5a31-4c1a-46c1-8e27-97f0069cfb8a");
 
     internal static async Task RunAsync()
     {
@@ -43,6 +45,7 @@ internal static class BackupRestoreTests
             var source = await CreateDatabaseAsync(Path.Combine(root, "source"), endpoints: 2, captureHistory: true, clock: clock);
             clock.Advance(TimeSpan.FromSeconds(10));
             var archivedVerification = await SeedArchivedResponseCaseAsync(source, clock);
+            var archivedProfile = await SeedArchivedSecurityProfileAsync(source, clock);
             SqliteConnection.ClearAllPools();
             var snapshot = Path.Combine(root, "snapshot.db");
             File.Copy(source.Database, snapshot); Private(snapshot);
@@ -50,7 +53,7 @@ internal static class BackupRestoreTests
             var keyFile = Path.Combine(root, "recovery.sak");
             await File.WriteAllBytesAsync(keyFile, RecoveryKeyFile.Create(key, Password)); Private(keyFile);
             await VerifyProtocolAsync();
-            await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source, archivedVerification);
+            await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source, archivedVerification, archivedProfile);
             await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source);
             foreach (var phase in new[] { "capturing", "captured", "prepared", "databaseReplaced", "applied" })
                 await VerifyInterruptedAsync(root, snapshot, archive, keyFile, key, phase);
@@ -58,7 +61,7 @@ internal static class BackupRestoreTests
             await VerifyCorruptAndMissingAsync(root, snapshot, archive, keyFile, key);
             await VerifyPartialCorruptionAsync(root, snapshot, archive, keyFile, key, source);
             VerifyGenericAclRights();
-            await VerifyMigrationAsync(root, snapshot, archive, keyFile, key, archivedVerification.Checks.Single());
+            await VerifyMigrationAsync(root, snapshot, archive, keyFile, key, archivedVerification.Checks.Single(), archivedProfile);
             await VerifyRejectionsAsync(root, snapshot, archive, keyFile, key);
             Console.WriteLine($"Backup restore tests passed ({_checks} assertions: verified point, rollback/commit, durable crash phases, revocations/clock floor, migration, corrupt/missing DB, secret and input guards).");
         }
@@ -111,13 +114,46 @@ internal static class BackupRestoreTests
 
         clock.Advance(TimeSpan.FromSeconds(2));
         var collectedUtc = clock.GetUtcNow().AddSeconds(-1);
-        await inventories.RecordLatestAsync(report with { CollectedUtc = collectedUtc, SecurityPosture = new(true, null, null) });
+        await inventories.RecordLatestAsync(report with { CollectedUtc = collectedUtc, SecurityPosture = new(true, false, null) });
         var verified = await cases.FindVerificationAsync(caseId, default);
         Check(verified?.Checks.SingleOrDefault() is { Status: "verified" } check && check.AlertId == alert.AlertId &&
               check.EndpointId == endpointId && check.RuleId == alert.RuleId && check.RequestedBy == Administrator &&
               check.RequestedUtc == requestedUtc && check.CollectedUtc == collectedUtc && check.ReceivedUtc == clock.GetUtcNow(),
             "The archived case did not verify the linked alert from the exact post-request inventory observation.");
         return verified!;
+    }
+
+    private static async Task<SecurityProfileDetail> SeedArchivedSecurityProfileAsync(Fixture source, FixtureTimeProvider clock)
+    {
+        await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + Path.GetDirectoryName(source.Database)],
+            configureBuilder: builder => builder.Services.AddSingleton<TimeProvider>(clock));
+        var profiles = app.Services.GetRequiredService<SecurityProfileStore>();
+        var profileId = ArchivedSecurityProfileId;
+        var endpointId = source.Endpoints[0].EndpointId;
+        string[] rules = ["SA-FW-001", "SA-FW-002"];
+        var created = await profiles.CreateAsync(profileId, new("Operator workstations", "Firewall requirements", rules, false),
+            Administrator, default);
+        Check(created is { Outcome: SecurityProfileWriteOutcome.Saved, Profile: { Version: 1, DeviceCount: 0 } },
+            "Could not create the archived security profile.");
+        var assigned = await profiles.AssignAsync(profileId, new(created.Profile!.Version, endpointId, true), Administrator, default);
+        Check(assigned is { Outcome: SecurityProfileWriteOutcome.Saved, Profile: { Version: 2, DeviceCount: 1 } },
+            "Could not assign a device to the archived security profile.");
+        var now = clock.GetUtcNow();
+        const string reason = "Synthetic firewall policy change window";
+        var expiry = DateOnly.FromDateTime(now.UtcDateTime).AddDays(30);
+        var grant = await profiles.SetExceptionAsync(profileId, new(assigned.Profile!.Version, endpointId, rules[1], new(reason, expiry)),
+            Administrator, default);
+        Check(grant is { Outcome: SecurityProfileWriteOutcome.Saved, Profile: { Version: 3 } },
+            "Could not grant an exception to the archived security profile.");
+
+        var profile = await profiles.FindAsync(profileId, 0, SecurityProfileContract.DefaultLimit, default);
+        Check(profile is { Total: 1, Devices: [var device] } && profile.Profile == grant.Profile &&
+              profile.RuleIds.SequenceEqual(rules) && device.EndpointId == endpointId && device.Active &&
+              device.Requirements.Single(requirement => requirement.RuleId == rules[0]) is { Status: "met", Exception: null } &&
+              device.Requirements.Single(requirement => requirement.RuleId == rules[1]) is { Status: "unmet" } unmet &&
+              unmet.Exception == new SecurityProfileException(reason, expiry, now, Administrator, null, null, "active"),
+            "The archived profile did not retain the exact requirements, assignment, or attributed exception beside the measurement.");
+        return profile!;
     }
 
     private static async Task VerifyProtocolAsync()
@@ -138,7 +174,7 @@ internal static class BackupRestoreTests
     }
 
     private static async Task VerifyRestoreRollbackAndCommitAsync(string root, string snapshot, Archive archive,
-        string keyFile, byte[] key, Fixture source, ResponseCaseVerificationWorkspace archivedVerification)
+        string keyFile, byte[] key, Fixture source, ResponseCaseVerificationWorkspace archivedVerification, SecurityProfileDetail archivedProfile)
     {
         var data = Clone(root, "same", snapshot, source.Identity, key);
         await SqlAsync(data, $"""
@@ -150,6 +186,10 @@ internal static class BackupRestoreTests
             DELETE FROM ResponseCaseDetails WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM DefenderCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCases WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM SecurityProfileExceptions WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
+            DELETE FROM SecurityProfileAssignments WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
+            DELETE FROM SecurityProfileRequirements WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
+            DELETE FROM SecurityProfiles WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
             """);
         var future = DateTimeOffset.UtcNow.AddDays(3).UtcTicks;
         await SqlAsync(data, "INSERT OR IGNORE INTO LicenseState(Singleton,HighWaterUtcTicks,LastAttemptSucceeded,ClockRollbackDetected) VALUES(1,1,0,0);" +
@@ -198,6 +238,8 @@ internal static class BackupRestoreTests
         await BackupRestoreCommand.ExecuteAsync(new("rollback", ConfirmedArchiveId: archive.Id, Confirmation: "RESTORE"), environment);
         Check(await CountAsync(data, "Administrators") == 2 && !File.Exists(Path.Combine(environment.DataDirectory, "backups", "restore-journal.json")),
             "Rollback lost the original database or journal cleanup.");
+        Check(await CountAsync(data, "SecurityProfiles") == 0 && await CountAsync(data, "SecurityProfileAssignments") == 0 &&
+              await CountAsync(data, "SecurityProfileExceptions") == 0, "Rollback retained profile data from the restored archive.");
 
         var second = await BackupRestoreCommand.ExecuteAsync(apply, environment);
         Check(second.Outcome == "restored", "Restore could not run after a successful rollback.");
@@ -215,6 +257,14 @@ internal static class BackupRestoreTests
               restoredCase.Links.SequenceEqual(archivedCase.Links), "Restore changed the archived case task, comment, or manual link.");
         Check(restoredVerification!.Checks.SequenceEqual(archivedVerification.Checks),
             "Restore changed the archived verification request, its actor, or the inventory evidence for its exact linked alert.");
+        var restoredProfile = await app.Services.GetRequiredService<SecurityProfileStore>()
+            .FindAsync(ArchivedSecurityProfileId, 0, SecurityProfileContract.DefaultLimit, default);
+        var archivedDevice = archivedProfile.Devices.Single();
+        Check(restoredProfile is { Total: 1, Devices: [var restoredDevice] } && restoredProfile.Profile == archivedProfile.Profile &&
+              restoredProfile.RuleIds.SequenceEqual(archivedProfile.RuleIds) && restoredDevice.EndpointId == archivedDevice.EndpointId &&
+              restoredDevice.Name == archivedDevice.Name && restoredDevice.Active &&
+              restoredDevice.Requirements.SequenceEqual(archivedDevice.Requirements),
+            "Restore changed the archived profile, assignment, measurements, or time-limited exception.");
         var committed = await BackupRestoreCommand.ExecuteAsync(new("commit", ConfirmedArchiveId: archive.Id, Confirmation: "RESTORE"), environment);
         Check(committed.Outcome == "committed", "Healthy live Core identity could not commit restored data.");
         var backups = app.Services.GetRequiredService<BackupService>();
@@ -340,7 +390,7 @@ internal static class BackupRestoreTests
     }
 
     private static async Task VerifyMigrationAsync(string root, string snapshot, Archive archive, string keyFile, byte[] key,
-        ResponseCaseRemediationCheck archivedCheck)
+        ResponseCaseRemediationCheck archivedCheck, SecurityProfileDetail archivedProfile)
     {
         var target = await CreateDatabaseAsync(Path.Combine(root, "migration"), endpoints: 1);
         var environment = new BackupRestoreEnvironment(Path.GetDirectoryName(target.Database)!, () => RecoveryServiceState.Stopped, new TestProtection());
@@ -369,6 +419,18 @@ internal static class BackupRestoreTests
             var unavailable = archivedCheck with { Status = "unavailable", CollectedUtc = null, ReceivedUtc = null };
             Check(migrated?.Checks is [var check] && check == unavailable,
                 "Migration attributed archived verification evidence to an active endpoint after retiring its original endpoint.");
+            var profiles = app.Services.GetRequiredService<SecurityProfileStore>();
+            var migratedProfile = await profiles.FindAsync(ArchivedSecurityProfileId, 0, SecurityProfileContract.DefaultLimit, default);
+            var archivedDevice = archivedProfile.Devices.Single();
+            var inactiveRequirements = archivedDevice.Requirements.Select(requirement => requirement with
+            {
+                Status = "unknown", CollectedUtc = null, ReceivedUtc = null,
+                Exception = requirement.Exception is { } exception ? exception with { State = "inactive" } : null
+            });
+            Check(migratedProfile is { Total: 1, Devices: [var migratedDevice] } && migratedProfile.Profile == archivedProfile.Profile &&
+                  migratedProfile.RuleIds.SequenceEqual(archivedProfile.RuleIds) && migratedDevice.EndpointId == archivedDevice.EndpointId &&
+                  !migratedDevice.Active && migratedDevice.Requirements.SequenceEqual(inactiveRequirements),
+                "Migration changed the profile scope or presented archived measurements and exceptions as active for the retired endpoint.");
         }
         await BackupRestoreCommand.ExecuteAsync(new("rollback", ConfirmedArchiveId: archive.Id, Confirmation: "MIGRATE"), environment);
         Check((await IdentityAsync(target.Database)) == target.Identity && !File.Exists(Path.Combine(environment.DataDirectory, "backups", "backup-identity.json")),
@@ -382,9 +444,25 @@ internal static class BackupRestoreTests
         await BackupRestoreCommand.ExecuteAsync(new("rollback", ConfirmedArchiveId: archive.Id, Confirmation: "MIGRATE"), environment);
         Check(!File.Exists(Path.Combine(environment.DataDirectory, "backups", "backup-identity.json")), "Interrupted migration left a foreign identity anchor after rollback.");
         // A one-device business installation is not necessarily a fresh destination.
-        await SqlAsync(target.Database, $"INSERT INTO TrackedAlerts(AlertId,EndpointId,EndpointName,RuleId,Title,Severity,Status,FirstObservedUtcTicks,LastObservedUtcTicks,CreatedUtcTicks,UpdatedUtcTicks,StatusChangedUtcTicks,Version,Reason,EvidenceJson,RecommendedAction) VALUES('{Guid.NewGuid():D}','{target.Endpoints[0].EndpointId:D}','synthetic','test','synthetic','low','open',1,1,1,1,1,1,'test','[]','test');");
+        var oldAlert = Guid.NewGuid();
+        await SqlAsync(target.Database, $"INSERT INTO TrackedAlerts(AlertId,EndpointId,EndpointName,RuleId,Title,Severity,Status,FirstObservedUtcTicks,LastObservedUtcTicks,CreatedUtcTicks,UpdatedUtcTicks,StatusChangedUtcTicks,Version,Reason,EvidenceJson,RecommendedAction) VALUES('{oldAlert:D}','{target.Endpoints[0].EndpointId:D}','synthetic','test','synthetic','low','open',1,1,1,1,1,1,'test','[]','test');");
         Check((await BackupRestoreCommand.ExecuteAsync(request, environment)).Outcome == "identityMismatch",
             "Migration treated an established one-device database as a fresh destination.");
+        await SqlAsync(target.Database, $"DELETE FROM TrackedAlerts WHERE AlertId = '{oldAlert:D}';");
+        Check((await BackupRestoreCommand.ExecuteAsync(request, environment)).Outcome == "verified",
+            "The migration fixture did not return to a fresh destination before testing a configured profile.");
+
+        await using (var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + environment.DataDirectory]))
+        {
+            var profileId = Guid.NewGuid();
+            var profiles = app.Services.GetRequiredService<SecurityProfileStore>();
+            var created = await profiles.CreateAsync(profileId, new("Destination firewall policy", null, ["SA-FW-002"], false),
+                Administrator, default);
+            Check(created.Outcome == SecurityProfileWriteOutcome.Saved, "Could not configure a profile on the migration destination.");
+            Check((await BackupRestoreCommand.ExecuteAsync(request, environment)).Outcome == "identityMismatch" &&
+                  await profiles.FindAsync(profileId, 0, SecurityProfileContract.DefaultLimit, default) is not null,
+                "Migration accepted a destination with a configured security profile.");
+        }
     }
 
     private static async Task VerifyRejectionsAsync(string root, string snapshot, Archive archive, string keyFile, byte[] key)
@@ -436,6 +514,10 @@ internal static class BackupRestoreTests
         File.Copy(snapshot, legacy); Private(legacy);
         await SqlAsync(legacy, DropResponseCaseWork + """
             ALTER TABLE EndpointInventories DROP COLUMN ReceivedUtcTicks;
+            DROP TABLE SecurityProfileExceptions;
+            DROP TABLE SecurityProfileAssignments;
+            DROP TABLE SecurityProfileRequirements;
+            DROP TABLE SecurityProfiles;
             DROP TABLE RiskHistoryBaselines;
             DROP TABLE RiskHistoryEndpointPoints;
             DROP TABLE RiskHistoryCaptures;
@@ -447,12 +529,19 @@ internal static class BackupRestoreTests
         var environment = new BackupRestoreEnvironment(directory, () => RecoveryServiceState.Stopped, new TestProtection());
         var request = Preview(archive, keyFile);
         var preview = await BackupRestoreCommand.ExecuteAsync(request, environment);
-        Check(preview is { Outcome: "verified", Preview: not null }, "An archive without risk history or response workflow data was rejected.");
+        Check(preview is { Outcome: "verified", Preview: not null }, "An archive without risk history, response workflow, or profiles was rejected.");
         var restored = await BackupRestoreCommand.ExecuteAsync(Apply(request, preview.Preview!), environment);
-        Check(restored.Outcome == "restored", "An archive without risk history or response workflow data could not be applied.");
+        Check(restored.Outcome == "restored", "An archive without risk history, response workflow, or profiles could not be applied.");
         await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + directory]);
         await app.Services.GetRequiredService<InventoryStore>().InitializeAsync();
         await app.Services.GetRequiredService<RiskHistoryStore>().InitializeAsync(default);
+        var profiles = app.Services.GetRequiredService<SecurityProfileStore>();
+        await profiles.InitializeAsync(default);
+        Check((await profiles.ListAsync(default)).Profiles.Count == 0 &&
+              await profiles.FindAsync(ArchivedSecurityProfileId, 0, SecurityProfileContract.DefaultLimit, default) is null &&
+              await CountAsync(data, "SecurityProfileRequirements") == 0 && await CountAsync(data, "SecurityProfileAssignments") == 0 &&
+              await CountAsync(data, "SecurityProfileExceptions") == 0,
+            "Initializing profiles after restoring a legacy archive invented requirements, assignments, or exceptions.");
         var defenderCases = app.Services.GetRequiredService<DefenderCaseStore>();
         var cases = app.Services.GetRequiredService<ResponseCaseStore>();
         await defenderCases.InitializeAsync(default);

@@ -15,6 +15,7 @@ public partial class App : Application
     private AuthenticationViewModel? _authentication;
     private OperationsOverviewViewModel? _overview;
     private DevicesViewModel? _devices;
+    private SecurityProfilesViewModel? _securityProfiles;
     private AlertsViewModel? _alerts;
     private RiskViewModel? _risk;
     private ReportsViewModel? _reports;
@@ -83,6 +84,7 @@ public partial class App : Application
             _authentication = new AuthenticationViewModel(authenticationClient, coreServices.CreateAdministratorSetupClient());
             _overview = new OperationsOverviewViewModel((IOperationsOverviewClient)authenticationClient);
             _devices = new DevicesViewModel((IDevicesClient)authenticationClient);
+            _securityProfiles = new SecurityProfilesViewModel((ISecurityProfilesClient)authenticationClient);
             _alerts = new AlertsViewModel((IAlertsClient)authenticationClient, (IDevicesClient)authenticationClient);
             _risk = new RiskViewModel((IRiskClient)authenticationClient, (IRiskHistoryClient)authenticationClient);
             _reports = new ReportsViewModel((IReportsClient)authenticationClient, new WindowsReportSaveService(() => MainWindow));
@@ -121,7 +123,7 @@ public partial class App : Application
             var window = new MainWindow(_shell, _authentication, _devices, _alerts, _risk, _reports, _license, _aiExplanation,
                 integration, _serviceStatus, _localNetwork, _computerEnrollment, _pilot, _centralUpdate, _vulnerabilityFeed, _deviceVulnerabilities,
                 _riskRegister, _language, _defenderDetections, _backups, _notifications, _monitoringCoverage, _overview, _softwareCatalog,
-                _vulnerabilityCenter, _responseCases);
+                _vulnerabilityCenter, _responseCases, _securityProfiles);
             MainWindow = window;
             _tray = new WindowsDesktopTray(window, integration, _serviceStatus, OpenSentinelAi, () => Shutdown());
             window.DesktopTray = _tray;
@@ -162,6 +164,7 @@ public partial class App : Application
         _shell?.Dispose();
         _overview?.Dispose();
         _devices?.Dispose();
+        _securityProfiles?.Dispose();
         _alerts?.Dispose();
         _risk?.Dispose();
         _reports?.Dispose();

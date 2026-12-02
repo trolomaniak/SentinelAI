@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _pilotTimer = new() { Interval = TimeSpan.FromHours(1) };
     public OperationsOverviewViewModel? Overview { get; }
     public DevicesViewModel? Devices { get; }
+    public SecurityProfilesViewModel? SecurityProfiles { get; }
     public AlertsViewModel? Alerts { get; }
     public RiskViewModel? Risk { get; }
     public RiskRegisterViewModel? RiskRegister { get; }
@@ -73,7 +74,8 @@ public partial class MainWindow : Window
         DefenderDetectionsViewModel? defenderDetections = null, BackupViewModel? backups = null,
         NotificationsViewModel? notifications = null, MonitoringCoverageViewModel? monitoringCoverage = null,
         OperationsOverviewViewModel? overview = null, SoftwareCatalogViewModel? softwareCatalog = null,
-        VulnerabilityCenterViewModel? vulnerabilityCenter = null, ResponseCasesViewModel? responseCases = null)
+        VulnerabilityCenterViewModel? vulnerabilityCenter = null, ResponseCasesViewModel? responseCases = null,
+        SecurityProfilesViewModel? securityProfiles = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
@@ -81,6 +83,7 @@ public partial class MainWindow : Window
         _authentication = authentication;
         Overview = overview;
         Devices = devices;
+        SecurityProfiles = securityProfiles;
         Alerts = alerts;
         Risk = risk;
         RiskRegister = riskRegister;
@@ -106,6 +109,7 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged += OnShellPageChanged;
         if (overview is not null) overview.SessionExpired += OnWorkspaceSessionExpired;
         if (devices is not null) devices.SessionExpired += OnWorkspaceSessionExpired;
+        if (securityProfiles is not null) securityProfiles.SessionExpired += OnWorkspaceSessionExpired;
         if (alerts is not null) alerts.SessionExpired += OnWorkspaceSessionExpired;
         if (risk is not null) risk.SessionExpired += OnWorkspaceSessionExpired;
         if (riskRegister is not null) riskRegister.SessionExpired += OnWorkspaceSessionExpired;
@@ -195,6 +199,7 @@ public partial class MainWindow : Window
             VulnerabilityCenter?.Clear();
             _pendingResponseCaseId = null;
             ResponseCases?.Clear();
+            SecurityProfiles?.Clear();
             Devices?.Clear(); Alerts?.Clear(); Risk?.Clear(); RiskRegister?.Clear(); Reports?.Clear();
         }
         else if (authorizationChanged)
@@ -221,6 +226,7 @@ public partial class MainWindow : Window
                 ResponseCases?.Clear();
             }
             if (_viewModel.CurrentPage.Id != PageId.Reports) Reports?.Clear();
+            if (_viewModel.CurrentPage.Id != PageId.SecurityProfiles) SecurityProfiles?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.Risk) Risk?.LeaveHistory();
             if (_viewModel.CurrentPage.Id != PageId.Devices) DefenderDetections?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.Alerts) AiExplanation?.SetAlert(null);
@@ -232,6 +238,7 @@ public partial class MainWindow : Window
     private void SetPagePresentation() => PageContent.ContentTemplate = (DataTemplate)FindResource(
         _viewModel.CurrentPage.Id == PageId.Overview ? "OverviewTemplate" :
         Devices is not null && _viewModel.CurrentPage.Id == PageId.Devices ? "DevicesTemplate" :
+        SecurityProfiles is not null && _viewModel.CurrentPage.Id == PageId.SecurityProfiles ? "SecurityProfilesTemplate" :
         SoftwareCatalog is not null && _viewModel.CurrentPage.Id == PageId.SoftwareCatalog ? "SoftwareCatalogTemplate" :
         VulnerabilityCenter is not null && _viewModel.CurrentPage.Id == PageId.VulnerabilityCenter ? "VulnerabilityCenterTemplate" :
         Alerts is not null && _viewModel.CurrentPage.Id == PageId.Alerts ? "AlertsTemplate" :
@@ -257,6 +264,7 @@ public partial class MainWindow : Window
         if (Pilot is not null) _ = Pilot.RefreshAsync();
         if (Overview is not null && _viewModel.CurrentPage.Id == PageId.Overview) await Overview.RefreshAsync();
         else if (Devices is not null && _viewModel.CurrentPage.Id == PageId.Devices) await Devices.RefreshAsync();
+        else if (SecurityProfiles is not null && _viewModel.CurrentPage.Id == PageId.SecurityProfiles) await SecurityProfiles.RefreshAsync();
         else if (SoftwareCatalog is not null && _viewModel.CurrentPage.Id == PageId.SoftwareCatalog) await SoftwareCatalog.RefreshAsync();
         else if (VulnerabilityCenter is not null && _viewModel.CurrentPage.Id == PageId.VulnerabilityCenter) await VulnerabilityCenter.RefreshAsync();
         else if (Alerts is not null && _viewModel.CurrentPage.Id == PageId.Alerts) await Alerts.RefreshAsync();
@@ -341,6 +349,7 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged -= OnShellPageChanged;
         if (Overview is not null) { Overview.SessionExpired -= OnWorkspaceSessionExpired; Overview.Dispose(); }
         if (Devices is not null) { Devices.SessionExpired -= OnWorkspaceSessionExpired; Devices.Dispose(); }
+        if (SecurityProfiles is not null) { SecurityProfiles.SessionExpired -= OnWorkspaceSessionExpired; SecurityProfiles.Dispose(); }
         if (Alerts is not null)
         {
             Alerts.PropertyChanged -= OnAlertsChanged;

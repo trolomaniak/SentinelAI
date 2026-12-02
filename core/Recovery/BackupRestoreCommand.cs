@@ -428,7 +428,9 @@ internal static class BackupRestoreCommand
         var created = File.GetCreationTimeUtc(database);
         if (created < now.UtcDateTime.AddHours(-24) || created > now.UtcDateTime.AddMinutes(5)) return false;
         await using var connection = OpenDatabase(database, writable: false); await connection.OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction(deferred: true);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT (SELECT COUNT(*) FROM Administrators)=1
                 AND (SELECT COUNT(*) FROM EndpointEnrollments)<=1
@@ -440,6 +442,13 @@ internal static class BackupRestoreCommand
                 AND NOT EXISTS(SELECT 1 FROM SecurityEventObservations WHERE ReceivedUtcTicks<$cutoff);
             """;
         command.Parameters.AddWithValue("$cutoff", now.AddHours(-24).UtcTicks);
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) != 1) return false;
+
+        // A pre-profile database is still a valid migration target. A configured profile is operator data.
+        command.Parameters.Clear();
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='SecurityProfiles');";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) == 0) return true;
+        command.CommandText = "SELECT NOT EXISTS(SELECT 1 FROM SecurityProfiles);";
         return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) == 1;
     }
     private static async Task<IReadOnlyList<MigrationRow>> ReadMigrationRowsAsync(string database, CancellationToken cancellationToken)
