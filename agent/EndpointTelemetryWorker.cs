@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SentinelAI.Contracts.EndpointTelemetry;
@@ -27,12 +28,20 @@ public interface IEndpointTelemetryUploader
 /// <summary>Posts one report. Core answers 204 whether it stored the report or already holds a newer one.</summary>
 public sealed class HttpEndpointTelemetryUploader(HttpClient httpClient, AgentOptions options) : IEndpointTelemetryUploader
 {
-    public async Task<TelemetryUploadOutcome> SendAsync(EndpointTelemetryReport report, EnrollmentState enrollment,
-        CancellationToken cancellationToken)
+    public Task<TelemetryUploadOutcome> SendAsync(EndpointTelemetryReport report, EnrollmentState enrollment,
+        CancellationToken cancellationToken) =>
+        TelemetryReportUpload.SendAsync(httpClient, options.SecurityTelemetryUrl, report, EndpointTelemetryContract.Json,
+            enrollment, cancellationToken);
+}
+
+internal static class TelemetryReportUpload
+{
+    public static async Task<TelemetryUploadOutcome> SendAsync<T>(HttpClient httpClient, Uri url, T report,
+        JsonSerializerOptions json, EnrollmentState enrollment, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, options.SecurityTelemetryUrl)
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = JsonContent.Create(report, options: EndpointTelemetryContract.Json)
+            Content = JsonContent.Create(report, options: json)
         };
         request.Headers.Authorization = new AuthenticationHeaderValue(
             "SentinelAgent", $"{enrollment.EndpointId:D}.{enrollment.AgentCredential}");

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SentinelAI.Contracts.ResponseCases;
+using SentinelAI.Contracts.WindowsMaintenance;
 
 namespace SentinelAI.Core.Persistence;
 
@@ -72,6 +73,7 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
                 LinkedUtcTicks INTEGER NOT NULL,
                 PRIMARY KEY (CaseId, Kind, TargetId)
             );
+            CREATE INDEX IF NOT EXISTS IX_ResponseCaseLinks_Target ON ResponseCaseLinks (Kind, TargetId, CaseId);
             CREATE TABLE IF NOT EXISTS ResponseCaseVerificationRequests (
                 CaseId TEXT NOT NULL,
                 Kind TEXT NOT NULL DEFAULT 'alert' CHECK (Kind = 'alert'),
@@ -194,6 +196,30 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
         => new(new ResponseCaseSummary(ReadId(reader, 0), reader.GetInt64(7), reader.GetString(3),
             ReadOptionalText(reader, 4), ReadDate(reader, 5), reader.GetString(6), ReadUtc(reader, 2),
             ReadUtc(reader, 8), reader.GetBoolean(11), reader.GetInt32(9), reader.GetInt32(10)), reader.GetString(1));
+
+    internal static async Task<(IReadOnlyList<WindowsMaintenancePlanCase> Cases, bool More)> ReadMaintenanceCasesAsync(
+        SqliteConnection connection, SqliteTransaction transaction, Guid endpointId, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        const int maximum = WindowsMaintenanceReadContract.MaximumRelatedCases;
+        await using var query = Command(connection, transaction, CaseSelect + """
+
+            JOIN ResponseCaseLinks l ON l.CaseId = c.CaseId AND l.Kind = 'endpoint' AND l.TargetId = $endpoint
+            WHERE COALESCE(d.Status, 'open') <> 'closed'
+            ORDER BY IsOverdue DESC, d.DueDate IS NULL, d.DueDate, UpdatedUtcTicks DESC, c.CaseId
+            LIMIT $limit;
+            """, ("$endpoint", endpointId.ToString("D")), ("$today", FormatDate(Today(now))), ("$limit", maximum + 1));
+        var cases = new List<WindowsMaintenancePlanCase>(maximum);
+        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (cases.Count == maximum) return (cases, true);
+            var item = ReadCase(reader).Summary;
+            cases.Add(new(item.CaseId, item.Title, item.Owner, item.DueDate, item.Status, item.OpenTaskCount));
+        }
+
+        return (cases, false);
+    }
 
     private static ResponseTask ReadTask(SqliteDataReader reader, DateOnly today)
     {

@@ -69,6 +69,14 @@ public static class AgentHost
             provider.GetRequiredService<EndpointTelemetryCollector>(), provider.GetRequiredService<IEndpointTelemetryUploader>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EndpointTelemetryWorker>>()));
+        if (OperatingSystem.IsWindows())
+        {
+            var maintenance = new WindowsMaintenanceSource(new WindowsEndpointTelemetrySource());
+            builder.Services.AddSingleton(provider => new WindowsMaintenanceCollector(
+                maintenance, provider.GetRequiredService<TimeProvider>()));
+            builder.Services.AddSingleton<IWindowsMaintenanceUploader, HttpWindowsMaintenanceUploader>();
+            builder.Services.AddHostedService<WindowsMaintenanceWorker>();
+        }
         // MVP-7: newer signed Agent packages offered by Core are fetched for the computer's SYSTEM updater.
         builder.Services.AddSingleton<AgentUpdateStager>();
         builder.Services.AddHostedService<AgentUpdateWorker>();

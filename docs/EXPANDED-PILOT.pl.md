@@ -14,8 +14,8 @@ Zakres zatwierdzony przez właściciela: realizacja kolejno, od backupu i odzysk
 | 8 | Obsługa zagrożeń Defendera | Chronologia jednego wykrycia oraz powiązanie z alertem i sprawą | Scalone w PR #64 |
 | 9 | Sprawy i zadania naprawcze | Właściciel, terminy, komentarze i powiązane ustalenia | Scalone w PR #65 |
 | 10 | Weryfikacja napraw | Oddzielenie deklaracji operatora od potwierdzenia świeżymi danymi | Scalone w PR #66 |
-| 11 | Profile i wyjątki | Wymagania dla grup urządzeń, uzasadnienie i wygaśnięcie odstępstw | W weryfikacji |
-| 12 | Aktualizacje i restarty | Faktycznie brakujące poprawki, błędy, wiek restartu i plan prac | Zaplanowane |
+| 11 | Profile i wyjątki | Wymagania dla grup urządzeń, uzasadnienie i wygaśnięcie odstępstw | Scalone w PR #67 |
+| 12 | Aktualizacje i restarty | Brakujące aktualizacje zgłoszone przez Windows, błędy instalacji, oczekiwanie na restart, czas od ostatniego uruchomienia systemu i plan prac | W weryfikacji. [Instrukcja pilota](pilot/AKTUALIZACJE-I-RESTARTY.pl.md) |
 | 13 | Konta, role i MFA | Osobne tożsamości techników, uprawnienia i bezpieczeństwo sesji | Zaplanowane |
 | 14 | Audyt i diagnostyka | Historia operacji oraz kontrolowany pakiet dla wsparcia | Zaplanowane |
 | 15 | Zarządzanie flotą | Grupy, właściciele, krytyczność, wdrożenia i utrzymanie całego Agenta | Zaplanowane |

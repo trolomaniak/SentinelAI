@@ -752,6 +752,25 @@ function Get-AgentTelemetry([Guid]$EndpointId) {
     $detail = Invoke-SetupCoreRequest ('/api/admin/devices/' + $EndpointId.ToString('D')) 'GET' $null $script:accessToken | ConvertFrom-Json
     return $detail.securityTelemetry
 }
+function Wait-AgentWindowsMaintenance([Guid]$EndpointId) {
+    $devicePath = '/api/windows-maintenance/' + $EndpointId.ToString('D')
+    $availability = @('collected', 'unsupported', 'accessDenied', 'unavailable')
+    Wait-SetupAcceptance {
+        $detail = Invoke-SetupCoreRequest $devicePath 'GET' $null $script:accessToken | ConvertFrom-Json
+        $null -ne $detail.report -and [int]$detail.report.schemaVersion -eq 1 -and
+            [string]$detail.report.endpointId -ceq $EndpointId.ToString('D') -and
+            [string]$detail.endpoint.reportFreshness -ceq 'fresh' -and
+            [string]$detail.report.restart.bootAvailability -ceq 'collected' -and
+            $null -ne $detail.report.restart.lastBootUtc -and
+            $availability -ccontains [string]$detail.report.missingUpdates.availability -and
+            $availability -ccontains [string]$detail.report.failures.availability
+    } 'The enrolled Agent did not deliver a fresh Windows maintenance observation with the machine start time.' $script:TimeoutSeconds
+    $detail = Invoke-SetupCoreRequest $devicePath 'GET' $null $script:accessToken | ConvertFrom-Json
+    # Print only availability. The runner's actual update titles and error history are not test inputs.
+    Write-Output ('Installed Agent Windows maintenance: catalog=' + [string]$detail.report.missingUpdates.availability +
+        ', failures=' + [string]$detail.report.failures.availability + ', restart=' + [string]$detail.report.restart.availability +
+        ', boot=' + [string]$detail.report.restart.bootAvailability)
+}
 function Get-AgentEventSources([Guid]$EndpointId) {
     # Status only: channel states, counters and record numbers, never event content.
     $view = Invoke-SetupCoreRequest ('/api/admin/devices/' + $EndpointId.ToString('D') + '/event-sources') 'GET' $null $script:accessToken | ConvertFrom-Json
@@ -948,6 +967,7 @@ function Test-SetupLocalNetwork {
         $networkEndpoint = [Guid]::ParseExact([IO.File]::ReadAllText($endpointFile).Trim(), 'D')
         Wait-ExactEndpoint $networkEndpoint $since
         Wait-SetupAcceptance { $null -ne (Get-AgentTelemetry $networkEndpoint) } 'The pinned Agent did not deliver endpoint telemetry over the local-network listener.' $script:TimeoutSeconds
+        Wait-AgentWindowsMaintenance $networkEndpoint
         Wait-SetupAcceptance { @(Get-AgentEventSources $networkEndpoint).Count -gt 0 } 'The pinned Agent did not deliver security events over the local-network listener.' $script:TimeoutSeconds
         Assert-SetupAcceptance ((Get-SetupDeviceCount) -eq $before + 1) 'The local-network Agent did not appear as one more endpoint.'
         Write-Output ('Local-network Agent enrolled and reported through ' + $address + ':' + $script:localNetworkPort)
@@ -1313,6 +1333,7 @@ try {
     Write-Output ('Installed Agent telemetry sources: ' + ((@('bitLocker', 'antivirus', 'defender', 'localAdministrators', 'pendingReboot', 'services', 'software') |
         ForEach-Object { $_ + '=' + [string]$telemetry.$_.availability }) -join ', ') + ', updatePolicy=' + [string]$telemetry.windowsUpdate.policyAvailability +
         ', updateResults=' + [string]$telemetry.windowsUpdate.resultsAvailability)
+    Wait-AgentWindowsMaintenance $endpointId
     Test-SetupLocalNetwork
 
     Use-SetupWindow $setup

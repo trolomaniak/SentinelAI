@@ -736,7 +736,7 @@ internal static class EndpointTelemetryTests
     }
 
     [SupportedOSPlatform("windows")]
-    private static JsonElement PowerShellJson(string script)
+    internal static JsonElement PowerShellJson(string script)
     {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
         {

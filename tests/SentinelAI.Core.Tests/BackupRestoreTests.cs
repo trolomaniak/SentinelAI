@@ -13,6 +13,7 @@ using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.ResponseCases;
 using SentinelAI.Contracts.SecurityProfiles;
+using SentinelAI.Contracts.WindowsMaintenance;
 using SentinelAI.Core;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
@@ -46,6 +47,7 @@ internal static class BackupRestoreTests
             clock.Advance(TimeSpan.FromSeconds(10));
             var archivedVerification = await SeedArchivedResponseCaseAsync(source, clock);
             var archivedProfile = await SeedArchivedSecurityProfileAsync(source, clock);
+            var archivedMaintenance = await SeedArchivedWindowsMaintenanceAsync(source, clock);
             SqliteConnection.ClearAllPools();
             var snapshot = Path.Combine(root, "snapshot.db");
             File.Copy(source.Database, snapshot); Private(snapshot);
@@ -53,7 +55,8 @@ internal static class BackupRestoreTests
             var keyFile = Path.Combine(root, "recovery.sak");
             await File.WriteAllBytesAsync(keyFile, RecoveryKeyFile.Create(key, Password)); Private(keyFile);
             await VerifyProtocolAsync();
-            await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source, archivedVerification, archivedProfile);
+            await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source, archivedVerification, archivedProfile,
+                archivedMaintenance);
             await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source);
             foreach (var phase in new[] { "capturing", "captured", "prepared", "databaseReplaced", "applied" })
                 await VerifyInterruptedAsync(root, snapshot, archive, keyFile, key, phase);
@@ -156,6 +159,17 @@ internal static class BackupRestoreTests
         return profile!;
     }
 
+    private static async Task<WindowsMaintenanceReport> SeedArchivedWindowsMaintenanceAsync(Fixture source, FixtureTimeProvider clock)
+    {
+        await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + Path.GetDirectoryName(source.Database)],
+            configureBuilder: builder => builder.Services.AddSingleton<TimeProvider>(clock));
+        var maintenance = app.Services.GetRequiredService<WindowsMaintenanceStore>();
+        var now = clock.GetUtcNow();
+        var report = WindowsMaintenanceApiTests.SampleReport(source.Endpoints[0].EndpointId, now.AddMinutes(-1), now.AddMinutes(-2));
+        await maintenance.RecordLatestAsync(report, now, default);
+        return report;
+    }
+
     private static async Task VerifyProtocolAsync()
     {
         Check(!new BackupRecoveryRequest("preview", Passphrase: Password).ToString().Contains(Password, StringComparison.Ordinal),
@@ -174,7 +188,8 @@ internal static class BackupRestoreTests
     }
 
     private static async Task VerifyRestoreRollbackAndCommitAsync(string root, string snapshot, Archive archive,
-        string keyFile, byte[] key, Fixture source, ResponseCaseVerificationWorkspace archivedVerification, SecurityProfileDetail archivedProfile)
+        string keyFile, byte[] key, Fixture source, ResponseCaseVerificationWorkspace archivedVerification,
+        SecurityProfileDetail archivedProfile, WindowsMaintenanceReport archivedMaintenance)
     {
         var data = Clone(root, "same", snapshot, source.Identity, key);
         await SqlAsync(data, $"""
@@ -190,6 +205,7 @@ internal static class BackupRestoreTests
             DELETE FROM SecurityProfileAssignments WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
             DELETE FROM SecurityProfileRequirements WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
             DELETE FROM SecurityProfiles WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
+            DELETE FROM EndpointWindowsMaintenance WHERE EndpointId = '{archivedMaintenance.EndpointId:D}';
             """);
         var future = DateTimeOffset.UtcNow.AddDays(3).UtcTicks;
         await SqlAsync(data, "INSERT OR IGNORE INTO LicenseState(Singleton,HighWaterUtcTicks,LastAttemptSucceeded,ClockRollbackDetected) VALUES(1,1,0,0);" +
@@ -240,6 +256,7 @@ internal static class BackupRestoreTests
             "Rollback lost the original database or journal cleanup.");
         Check(await CountAsync(data, "SecurityProfiles") == 0 && await CountAsync(data, "SecurityProfileAssignments") == 0 &&
               await CountAsync(data, "SecurityProfileExceptions") == 0, "Rollback retained profile data from the restored archive.");
+        Check(await CountAsync(data, "EndpointWindowsMaintenance") == 0, "Rollback retained Windows maintenance data from the restored archive.");
 
         var second = await BackupRestoreCommand.ExecuteAsync(apply, environment);
         Check(second.Outcome == "restored", "Restore could not run after a successful rollback.");
@@ -265,6 +282,12 @@ internal static class BackupRestoreTests
               restoredDevice.Name == archivedDevice.Name && restoredDevice.Active &&
               restoredDevice.Requirements.SequenceEqual(archivedDevice.Requirements),
             "Restore changed the archived profile, assignment, measurements, or time-limited exception.");
+        var maintenance = await app.Services.GetRequiredService<WindowsMaintenanceStore>().FindAsync(archivedMaintenance.EndpointId, default);
+        Check(maintenance?.Report is { } restoredMaintenance &&
+              JsonSerializer.Serialize(restoredMaintenance, WindowsMaintenanceContract.Json) ==
+                  JsonSerializer.Serialize(archivedMaintenance, WindowsMaintenanceContract.Json) &&
+              maintenance.Endpoint.ReceivedUtc == archivedMaintenance.CollectedUtc.AddMinutes(1),
+            "Restore changed the archived Windows maintenance observation or its Core receipt time.");
         var committed = await BackupRestoreCommand.ExecuteAsync(new("commit", ConfirmedArchiveId: archive.Id, Confirmation: "RESTORE"), environment);
         Check(committed.Outcome == "committed", "Healthy live Core identity could not commit restored data.");
         var backups = app.Services.GetRequiredService<BackupService>();
@@ -518,6 +541,7 @@ internal static class BackupRestoreTests
             DROP TABLE SecurityProfileAssignments;
             DROP TABLE SecurityProfileRequirements;
             DROP TABLE SecurityProfiles;
+            DROP TABLE EndpointWindowsMaintenance;
             DROP TABLE RiskHistoryBaselines;
             DROP TABLE RiskHistoryEndpointPoints;
             DROP TABLE RiskHistoryCaptures;
@@ -546,6 +570,11 @@ internal static class BackupRestoreTests
         var cases = app.Services.GetRequiredService<ResponseCaseStore>();
         await defenderCases.InitializeAsync(default);
         await cases.InitializeAsync();
+        var maintenance = app.Services.GetRequiredService<WindowsMaintenanceStore>();
+        await maintenance.InitializeAsync(default);
+        Check(await maintenance.FindAsync(source.Endpoints[0].EndpointId, default) is { Report: null, Endpoint.ReportFreshness: "missing" } &&
+              await CountAsync(data, "EndpointWindowsMaintenance") == 0,
+            "Initializing Windows maintenance after restoring a legacy archive invented prior observations.");
         Check(await CountAsync(data, "RiskHistoryCaptures") == 0 && await CountAsync(data, "RiskHistoryEndpointPoints") == 0,
             "Initializing history after restoring a legacy archive invented past measurements.");
         var legacyCase = await cases.FindAsync(ArchivedDefenderCaseId);
