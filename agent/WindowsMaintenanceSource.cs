@@ -172,11 +172,10 @@ public sealed class WindowsMaintenanceSource(WindowsEndpointTelemetrySource tele
         }
     }
 
-    private static object OpenSearcher(ComScope scope)
-    {
-        var session = scope.Take(ComAutomation.Create("Microsoft.Update.Session"));
-        return scope.Take(ComAutomation.Call(session, "CreateUpdateSearcher"));
-    }
+    // The WUA searcher supports standalone activation with the configured default source.
+    // Collection does not need a session for update downloads or installations.
+    private static object OpenSearcher(ComScope scope) =>
+        scope.Take(ComAutomation.Create("Microsoft.Update.Searcher"));
 
     private static string? ReadTitle(object source)
     {
