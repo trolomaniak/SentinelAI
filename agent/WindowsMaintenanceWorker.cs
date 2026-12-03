@@ -18,24 +18,29 @@ public sealed class HttpWindowsMaintenanceUploader(HttpClient httpClient, AgentO
             enrollment, cancellationToken);
 }
 
+public sealed record WindowsMaintenanceTimings(TimeSpan CollectionInterval, TimeSpan RetryInterval, TimeSpan SnapshotPollInterval);
+
 /// <summary>Independently collects Windows maintenance observations for an acknowledged Agent link.</summary>
 public sealed class WindowsMaintenanceWorker(
     AgentLink link,
     WindowsMaintenanceCollector collector,
     IWindowsMaintenanceUploader uploader,
     TimeProvider time,
-    ILogger<WindowsMaintenanceWorker> logger) : BackgroundService
+    ILogger<WindowsMaintenanceWorker> logger,
+    WindowsMaintenanceTimings? timings = null) : BackgroundService
 {
-    private static readonly TimeSpan CollectionInterval = TimeSpan.FromHours(6);
-    private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(5);
+    private readonly WindowsMaintenanceTimings _timings =
+        timings ?? new(TimeSpan.FromHours(6), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(30));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         Guid? endpointId = null;
         WindowsMaintenanceReport? report = null;
+        WindowsMaintenanceUpdateSnapshot? snapshot = null;
         long collectedAt = 0;
         long? attemptedAt = null;
-        var delay = TimeSpan.Zero;
+        long? polledAt = null;
+        UploadResult? lastResult = null;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -51,14 +56,34 @@ public sealed class WindowsMaintenanceWorker(
             {
                 endpointId = enrollment.EndpointId;
                 attemptedAt = null;
+                polledAt = null;
+                lastResult = null;
                 report = null;
+                snapshot = null;
             }
 
-            var remaining = attemptedAt is { } last ? delay - time.GetElapsedTime(last) : TimeSpan.Zero;
-            if (remaining > TimeSpan.Zero)
+            var delay = lastResult == UploadResult.Failed ? _timings.RetryInterval : _timings.CollectionInterval;
+            var remaining = Remaining(attemptedAt, delay);
+            // After a successful upload, a changed protected snapshot can advance the next report. Keep
+            // the normal backoff for transport failures and Core versions without maintenance support.
+            var canPoll = collector.UsesProtectedSnapshot &&
+                (remaining <= TimeSpan.Zero || lastResult == UploadResult.Accepted);
+            if (canPoll && Remaining(polledAt, _timings.SnapshotPollInterval) <= TimeSpan.Zero)
             {
+                snapshot = await collector.ReadProtectedSnapshotAsync(stoppingToken).ConfigureAwait(false);
+                polledAt = time.GetTimestamp();
+                remaining = Remaining(attemptedAt, delay);
+            }
+
+            var snapshotChanged = collector.UsesProtectedSnapshot && report is not null &&
+                snapshot?.CollectedUtc != report.UpdatesCollectedUtc;
+            if (remaining > TimeSpan.Zero && !(lastResult == UploadResult.Accepted && snapshotChanged))
+            {
+                var untilPoll = Remaining(polledAt, _timings.SnapshotPollInterval);
+                if (canPoll && untilPoll < remaining)
+                    remaining = untilPoll;
                 using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                await Task.WhenAny(Task.Delay(remaining, time, wait.Token),
+                await Task.WhenAny(Task.Delay(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, time, wait.Token),
                     changed.WaitAsync(wait.Token)).ConfigureAwait(false);
                 await wait.CancelAsync().ConfigureAwait(false);
                 continue;
@@ -66,12 +91,13 @@ public sealed class WindowsMaintenanceWorker(
 
             try
             {
-                // Retry the existing observation on transient delivery errors. Avoid repeating a catalog query
-                // on each failed HTTP attempt, and replace the observation when the next collection is due.
-                if (report is null || time.GetElapsedTime(collectedAt) >= CollectionInterval)
+                // Retry existing evidence unless a newer reading or the periodic refresh is due.
+                if (report is null || snapshotChanged || time.GetElapsedTime(collectedAt) >= _timings.CollectionInterval)
                 {
                     collectedAt = time.GetTimestamp();
-                    report = await collector.CollectAsync(enrollment.EndpointId, stoppingToken).ConfigureAwait(false);
+                    report = await collector.CollectAsync(enrollment.EndpointId, snapshot, stoppingToken).ConfigureAwait(false);
+                    // A wall-clock correction can invalidate a previously read snapshot.
+                    if (report.UpdatesCollectedUtc is null) snapshot = null;
                 }
 
                 if (link.Current is not { } current || current.EndpointId != enrollment.EndpointId)
@@ -80,7 +106,7 @@ public sealed class WindowsMaintenanceWorker(
                 }
 
                 var outcome = await uploader.SendAsync(report, current, stoppingToken).ConfigureAwait(false);
-                delay = outcome.Result == UploadResult.Failed ? RetryInterval : CollectionInterval;
+                lastResult = outcome.Result;
                 if (outcome.Result == UploadResult.Failed)
                 {
                     logger.LogWarning("Windows maintenance delivery failed with HTTP {StatusCode}", outcome.StatusCode);
@@ -93,10 +119,13 @@ public sealed class WindowsMaintenanceWorker(
             catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning("Windows maintenance observation or delivery failed");
-                delay = RetryInterval;
+                lastResult = UploadResult.Failed;
             }
 
             attemptedAt = time.GetTimestamp();
         }
     }
+
+    private TimeSpan Remaining(long? last, TimeSpan interval) =>
+        last is { } timestamp ? interval - time.GetElapsedTime(timestamp) : TimeSpan.Zero;
 }

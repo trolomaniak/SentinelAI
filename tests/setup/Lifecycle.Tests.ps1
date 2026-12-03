@@ -46,6 +46,7 @@ Import-LifecycleTestFunctions (Join-Path $repo 'installer/pilot/PilotInstaller.p
 Import-LifecycleTestFunctions (Join-Path $repo 'installer/pilot/CoreServiceInstaller.psm1') @('Assert-CoreServiceOwned','Assert-CoreServiceDatabase',
     'Get-CoreServiceLocalNetwork','Get-CoreServiceLocalNetworkPort','Read-CoreServiceReceipt',
     'Get-CoreServiceBackupEntries','Assert-CoreServiceBackupStorage','Initialize-CoreServiceBackupStorage')
+. (Join-Path $repo 'installer/setup/SetupWorker.ps1')
 . (Join-Path $repo 'installer/setup/SetupLifecycle.ps1')
 
 function Assert-PilotPath {
@@ -96,6 +97,21 @@ function Unregister-SetupFullApps { param($Locations); $script:events.Add('apps-
 function Remove-SetupCentralUpdateTask { $script:events.Add('update-task-remove') }
 function Remove-SetupCentralUpdateDownloads { param($Locations); $script:events.Add('update-downloads-remove') }
 function Sync-SetupCentralUpdateTask { param($Locations); $script:events.Add('update-task') }
+$script:maintenanceFolder = $null
+function Get-SetupMaintenanceFolder { return $script:maintenanceFolder }
+function Sync-SetupMaintenanceTask {
+    param($Locations,$Layout,[switch]$Start)
+    $paths = Get-SetupMaintenancePaths $Locations $Layout
+    Assert-LifecycleTest ($Start -and $Layout -ceq 'central' -and (Test-Path -LiteralPath $paths.Updater -PathType Leaf)) 'start maintenance only with an active installed Updater'
+    $script:events.Add('maintenance-task-start')
+}
+function Remove-SetupMaintenanceTask {
+    param($Locations,$Layout)
+    Assert-LifecycleTest ($Layout -ceq 'central') 'remove only the central maintenance layout'
+    $state = Get-SetupMaintenanceState $Locations $Layout
+    if ($state.Proof) { Remove-Item -LiteralPath $state.Paths.Receipt -Force }
+    $script:events.Add('maintenance-task-remove')
+}
 # The account running maintenance; the nightly upgrade runs as SYSTEM and then accepts the recorded Start Menu account.
 $script:currentSid = 'S-1-5-21-1000-1000-1000-500'
 $script:programsWriter = 'not-set'
@@ -272,6 +288,8 @@ try {
     Assert-LifecycleTest ($owned.Setup.updaterSha256 -ceq (Get-FileHash (Join-Path $locations.UpdaterCode 'SentinelAI.Updater.exe')).Hash) 'Updater receipt binds active code'
     Assert-LifecycleTest ($script:events.Count -eq 0) 'receipt reconciliation performs no service control'
     Assert-LifecycleTestDataUnchanged $hashes
+    Clear-SetupLifecycleContext $locations
+    Assert-LifecycleTest (($script:events -join ',') -ceq 'maintenance-task-start') 'signed healthy commit starts maintenance after the transaction'
 
     # Both legacy no-marker rollback and an explicit old marker restore the
     # original raw snapshot, including partially updated receipt files.
@@ -289,7 +307,24 @@ try {
             Assert-LifecycleTest ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $pair[1] $pair[2]))) -ceq $context.($pair[0])) 'rollback restores exact ownership snapshot'
         }
         Assert-LifecycleTestDataUnchanged $hashes
+        Clear-SetupLifecycleContext $locations
+        Assert-LifecycleTest ($script:events.Count -eq 0) 'rollback to a legacy Updater leaves maintenance absent'
     }
+
+    $fixture = New-LifecycleTestFixture; $locations = $fixture.Locations
+    $paths = Get-SetupMaintenancePaths $locations 'central'
+    [void][IO.Directory]::CreateDirectory($paths.Cache)
+    Reject-LifecycleTest { Get-SetupMaintenanceState $locations 'central' } 'a same-named foreign cache is never adopted'
+    [IO.Directory]::Delete($paths.Cache)
+    $script:maintenanceFolder = [pscustomobject]@{ Name = 'SentinelAI Maintenance' }
+    try { Reject-LifecycleTest { Get-SetupMaintenanceState $locations 'central' } 'a same-named foreign task folder is never adopted' }
+    finally { $script:maintenanceFolder = $null }
+    Write-LifecycleTestDocument $paths.Receipt @{ format = 'sentinelai-windows-maintenance-v1'; layout = 'agent' }
+    Reject-LifecycleTest { Get-SetupMaintenanceState $locations 'central' } 'the other layout never owns the central cache'
+    Write-LifecycleTestDocument $paths.Receipt @{ format = 'sentinelai-windows-maintenance-v1'; layout = 'central' }
+    New-SetupLifecycleContext $locations (New-LifecycleTestRequest $fixture '1.1.0')
+    Clear-SetupLifecycleContext $locations
+    Assert-LifecycleTest (($script:events -join ',') -ceq 'maintenance-task-start') 'rollback to a collector-capable deployment resumes its owned task'
 
     $fixture = New-LifecycleTestFixture; $locations = $fixture.Locations
     $hashes = Get-LifecycleTestDataHashes $locations
@@ -328,7 +363,7 @@ try {
         Invoke-SetupLifecycleWorker $request | Out-Null
         Assert-LifecycleTest (-not (Test-Path -LiteralPath $locations.CodeRoot) -and -not (Test-Path -LiteralPath $locations.Menu)) 'uninstall removes only owned code and shortcut'
         Assert-LifecycleTest ($null -eq $fixture.CoreService -and $null -eq $fixture.AgentService) 'uninstall removes both owned services'
-        Assert-LifecycleTest (($script:events -join ',') -ceq 'update-task-remove,stop-agent,stop-core,update-downloads-remove,remove-agent,remove-core,firewall-remove,apps-remove') 'ownership precedes ordered service removal, then the Windows Apps entry'
+        Assert-LifecycleTest (($script:events -join ',') -ceq 'maintenance-task-remove,update-task-remove,stop-agent,stop-core,update-downloads-remove,remove-agent,remove-core,firewall-remove,apps-remove') 'maintenance and update tasks are removed before the owned services and Windows Apps entry'
         Assert-LifecycleTest ([IO.File]::ReadAllText((Join-Path $fixture.Neighbor 'state')) -ceq 'foreign-neighbor-state') 'foreign neighboring data survives explicit deletion'
         if ($preserve -ceq 'true') {
             Assert-LifecycleTestDataUnchanged $hashes
@@ -343,7 +378,7 @@ try {
             $fixture = New-LifecycleTestFixture -LocalNetwork:$central; $locations = $fixture.Locations
             $hashes = Get-LifecycleTestDataHashes $locations
             Invoke-SetupLifecycleWorker ([pscustomobject]@{ action = 'uninstall'; workDirectory = $fixture.Root; preserveData = $preserve }) | Out-Null
-            $expected = 'update-task-remove,stop-agent,stop-core,update-downloads-remove,remove-agent,remove-core,firewall-remove,apps-remove'
+            $expected = 'maintenance-task-remove,update-task-remove,stop-agent,stop-core,update-downloads-remove,remove-agent,remove-core,firewall-remove,apps-remove'
             if ($central -and $preserve -ceq 'false') { $expected += ',certificate-remove:' + $fixture.Pin.Substring(0, 4) }
             Assert-LifecycleTest (($script:events -join ',') -ceq $expected) 'uninstall removes the rule and only confirmed data removal deletes the certificate'
             Assert-LifecycleTest ($null -eq $fixture.FirewallRule) 'uninstall leaves no Core firewall rule'

@@ -86,6 +86,7 @@
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
                                 </Button>
                                 <TextBlock Text="{Binding Report}" Style="{StaticResource Hint}" />
+                                <TextBlock Text="{Binding UpdatesStatus}" Style="{StaticResource Hint}" />
                                 <TextBlock Text="{Binding Missing}" Style="{StaticResource Wrapped}" Margin="0,4,0,0" />
                                 <TextBlock Text="{Binding Failures}" Style="{StaticResource Wrapped}" Margin="0,4,0,0" />
                                 <TextBlock Text="{Binding Restart}" Style="{StaticResource Wrapped}" Margin="0,4,0,0" />
@@ -105,6 +106,7 @@
                     <TextBlock Text="{Binding RestartMarkers}" Style="{StaticResource Hint}" />
 
                     <TextBlock Text="{loc:T 'Missing Windows updates'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding UpdatesStatus}" Style="{StaticResource Hint}" AutomationProperties.AutomationId="WindowsMaintenanceUpdatesStatus" />
                     <TextBlock Text="{Binding MissingStatus}" Style="{StaticResource Wrapped}" AutomationProperties.AutomationId="WindowsMaintenanceMissingStatus" />
                     <TextBlock Text="{loc:T 'Results use the computer’s cached Windows Update catalog. Verify applicability in Windows Update before scheduling work.'}"
                                Style="{StaticResource Hint}" />

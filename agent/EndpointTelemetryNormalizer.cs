@@ -1,8 +1,7 @@
-using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using SentinelAI.Contracts.EndpointTelemetry;
 using SentinelAI.Contracts.SecurityEvents;
+using SentinelAI.WindowsMaintenance;
 
 namespace SentinelAI.Agent;
 
@@ -147,12 +146,8 @@ public static class EndpointTelemetryNormalizer
     };
 
     /// <summary>A Windows Update Agent date (UTC VT_DATE), kept only when it is plausible for this collection.</summary>
-    public static DateTimeOffset? UpdateResultDate(object? value, DateTimeOffset collectedUtc)
-    {
-        if (value is not DateTime date || date.Year < 2000) return null;
-        var utc = new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc));
-        return utc <= collectedUtc.AddDays(1) ? utc : null;
-    }
+    public static DateTimeOffset? UpdateResultDate(object? value, DateTimeOffset collectedUtc) =>
+        WindowsUpdateDates.NormalizeResultDate(value, collectedUtc);
 
     /// <summary>ServiceControllerStatus values 1–7.</summary>
     public static string? ServiceState(int status) => status switch
@@ -240,27 +235,7 @@ public static class EndpointTelemetryNormalizer
     }
 
     /// <summary>Classifies a failed read; access failures are never reported as absent or safe.</summary>
-    public static string Classify(Exception exception)
-    {
-        if (exception is TargetInvocationException { InnerException: { } inner }) exception = inner;
-        return exception switch
-        {
-            UnauthorizedAccessException or System.Security.SecurityException => TelemetryAvailability.AccessDenied,
-            PlatformNotSupportedException or DllNotFoundException or EntryPointNotFoundException =>
-                TelemetryAvailability.Unsupported,
-            COMException com => com.HResult switch
-            {
-                // E_ACCESSDENIED, WBEM_E_ACCESS_DENIED
-                unchecked((int)0x80070005) or unchecked((int)0x80041003) => TelemetryAvailability.AccessDenied,
-                // REGDB_E_CLASSNOTREG, WBEM_E_INVALID_NAMESPACE, WBEM_E_INVALID_CLASS, WBEM_E_NOT_SUPPORTED
-                unchecked((int)0x80040154) or unchecked((int)0x8004100E) or unchecked((int)0x80041010) or
-                    unchecked((int)0x8004100C) => TelemetryAvailability.Unsupported,
-                _ => TelemetryAvailability.Unavailable
-            },
-            System.ComponentModel.Win32Exception { NativeErrorCode: 5 } => TelemetryAvailability.AccessDenied,
-            _ => TelemetryAvailability.Unavailable
-        };
-    }
+    public static string Classify(Exception exception) => WindowsSourceAvailability.Classify(exception);
 
     private static string? BoundedOrNull(string? value, int maximum)
     {

@@ -9,6 +9,7 @@ public static class WindowsMaintenanceReadContract
     public const int MaximumResponseBytes = 256 * 1024;
     public const int MaximumRelatedCases = 10;
     public const int ReportFreshHours = 18;
+    public const int UpdatesFreshHours = 18;
     public const int CatalogFreshHours = 24;
 }
 
@@ -16,7 +17,8 @@ public sealed record WindowsMaintenanceEndpointSummary(
     Guid EndpointId, string Name, string ReportFreshness, DateTimeOffset? CollectedUtc, DateTimeOffset? ReceivedUtc,
     string? MissingAvailability, string CatalogFreshness, DateTimeOffset? CatalogLastSearchUtc, int? MissingTotalCount,
     string? FailureAvailability, int? FailureCount, bool? FailuresTruncated,
-    string? RestartAvailability, string RestartStatus, string? BootAvailability, DateTimeOffset? LastBootUtc);
+    string? RestartAvailability, string RestartStatus, string? BootAvailability, DateTimeOffset? LastBootUtc,
+    DateTimeOffset? UpdatesCollectedUtc, string UpdatesFreshness);
 
 public sealed record WindowsMaintenancePage(DateTimeOffset GeneratedUtc, int Offset, int Limit, int Total,
     IReadOnlyList<WindowsMaintenanceEndpointSummary> Items);

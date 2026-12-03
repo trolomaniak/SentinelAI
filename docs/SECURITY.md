@@ -8,6 +8,7 @@ This records the current pilot's controls and limits, not an independent audit o
 - Core runs as its limited virtual service account; Agent runs as LocalService with its own service SID for the configured Windows event access. Protected Program Files code is separate from ProgramData state. Administrators and SYSTEM control installation and maintenance; these controls do not protect against a malicious local administrator.
 - Agent enrollment credentials use current-user Windows DPAPI under the service account. Changing that account is not an enrollment migration. Enrollment codes are secrets, displayed once; Core retains token hashes and refuses expired, used or revoked codes.
 - Installation and update ownership receipts, configuration, signing trust and update transactions are protected from ordinary users. Maintenance refuses ambiguous ownership and unsafe filesystem links instead of adopting unknown installations.
+- Setup registers a bounded SYSTEM task for local, offline Windows Update catalog and history reads. The fixed action uses the installed Updater from the signed bundle and publishes only a validated observation in protected ProgramData. The Agent service SID can read the observation. The Agent measures boot and restart state and reports to Core as LocalService.
 
 ## Network trust
 

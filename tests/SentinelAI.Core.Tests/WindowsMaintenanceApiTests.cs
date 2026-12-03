@@ -55,7 +55,8 @@ internal static class WindowsMaintenanceApiTests
                     "Core did not acknowledge a valid report, an older report, or a duplicate.");
                 var missing = await ReadAsync<WindowsMaintenanceDetail>(client, EndpointPath(legacy), bearer);
                 Check(missing is { Endpoint: { ReportFreshness: "missing", CatalogFreshness: "missing", RestartStatus: "unknown",
-                          MissingTotalCount: null, FailureCount: null, LastBootUtc: null }, Report: null, Actions: ["checkTelemetry"] },
+                          MissingTotalCount: null, FailureCount: null, LastBootUtc: null, UpdatesCollectedUtc: null,
+                          UpdatesFreshness: "missing" }, Report: null, Actions: ["checkTelemetry"] },
                     "Old client telemetry was presented as new Windows Update evidence.");
 
                 var page = await ReadAsync<WindowsMaintenancePage>(client, Route + "?q=%C5%BB%C3%93%C5%81TY&offset=0&limit=1", bearer);
@@ -66,9 +67,10 @@ internal static class WindowsMaintenanceApiTests
                 Check(tooFar is { Total: 1, Offset: 1, Items.Count: 0 }, "Fleet pagination lost its filtered total past the last row.");
                 var caseId = await SeedCasesAsync(app.Services.GetRequiredService<ResponseCaseStore>(), device, legacy, username, now);
                 var detail = await ReadAsync<WindowsMaintenanceDetail>(client, EndpointPath(device), bearer);
-                Check(detail.GeneratedUtc == now && detail.Endpoint is { ReportFreshness: "fresh", CatalogFreshness: "fresh",
+                Check(detail.GeneratedUtc == now && detail.Endpoint is { ReportFreshness: "fresh", CatalogFreshness: "fresh", UpdatesFreshness: "fresh",
                           RestartStatus: "pending", BootAvailability: Collected, FailuresTruncated: true } &&
                       detail.Endpoint.CollectedUtc == initial.CollectedUtc && detail.Endpoint.ReceivedUtc == now &&
+                      detail.Endpoint.UpdatesCollectedUtc == initial.CollectedUtc && detail.Report?.UpdatesCollectedUtc is null &&
                       detail.Endpoint.LastBootUtc == initial.Restart.LastBootUtc && detail.Report?.Restart is { WindowsUpdate: true,
                           ComponentServicing: false, PendingFileRename: null } &&
                       detail.Report.MissingUpdates.Updates is [{ Title: "Synthetic Windows Update", KbIds: ["KB9100001"] }] &&
@@ -94,6 +96,7 @@ internal static class WindowsMaintenanceApiTests
                     "Old catalog evidence was treated as current or obscured independently fresh restart information.");
 
                 clock.UtcNow = now;
+                await VerifyWindowsUpdateSnapshotAsync(client, bearer, legacy, now);
                 await VerifyLargestResponseAsync(client, bearer, large, now);
                 await VerifyRestartStatesAsync(client, bearer, retired, now);
                 Check(await enrollments.RemoveEndpointAsync(retired.EndpointId) == EndpointRemoval.Removed,
@@ -120,7 +123,7 @@ internal static class WindowsMaintenanceApiTests
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
 
-        Console.WriteLine("Windows maintenance API tests passed (authorization, strict ingest, catalog/observation freshness, restart states, work planning, paging and persistence).");
+        Console.WriteLine("Windows maintenance API tests passed (authorization, strict ingest, independent Windows Update and restart freshness, work planning, paging and persistence).");
     }
 
     internal static WindowsMaintenanceReport SampleReport(Guid endpointId, DateTimeOffset collected, DateTimeOffset catalog) =>
@@ -234,6 +237,67 @@ internal static class WindowsMaintenanceApiTests
         Check(await PostReportAsync(client, agent, clear) == HttpStatusCode.NoContent &&
               (await ReadAsync<WindowsMaintenanceDetail>(client, EndpointPath(agent), bearer)).Endpoint.RestartStatus == "clear",
             "Three negative restart markers did not produce an explicit clear status.");
+    }
+
+    private static async Task VerifyWindowsUpdateSnapshotAsync(HttpClient client, string bearer, Agent agent, DateTimeOffset now)
+    {
+        var noUpdates = SampleReport(agent.EndpointId, now.AddTicks(-2), now.AddTicks(-3)) with
+        {
+            MissingUpdates = new(TelemetryAvailability.Unavailable),
+            Failures = new(TelemetryAvailability.Unavailable)
+        };
+        Check(await PostReportAsync(client, agent, noUpdates) == HttpStatusCode.NoContent,
+            "Core rejected restart evidence without a Windows Update snapshot.");
+        var restartOnly = await ReadAsync<WindowsMaintenanceDetail>(client, EndpointPath(agent), bearer);
+        Check(restartOnly.Endpoint is { ReportFreshness: "fresh", UpdatesFreshness: "missing", UpdatesCollectedUtc: null,
+                  RestartStatus: "pending", MissingTotalCount: null, FailureCount: null } &&
+              restartOnly.Actions is ["checkTelemetry", "refreshCatalog", "planRestart"],
+            "Fresh restart indicators were treated as a Windows Update observation or were omitted from the plan.");
+
+        var updateTime = now.AddHours(-WindowsMaintenanceReadContract.UpdatesFreshHours).AddTicks(-1);
+        var snapshot = new WindowsMaintenanceUpdateSnapshot(WindowsMaintenanceContract.CurrentSchemaVersion, updateTime,
+            SampleReport(agent.EndpointId, updateTime, updateTime.AddMinutes(-1)).MissingUpdates,
+            new(Collected, [new(updateTime - WindowsMaintenanceContract.FailureHistoryWindow, "Synthetic failure at history boundary", null)], false));
+        Check(WindowsMaintenanceContract.IsValidUpdateSnapshot(snapshot) &&
+              !WindowsMaintenanceContract.IsValidUpdateSnapshot(snapshot with { SchemaVersion = 2 }),
+            "Windows Update snapshot version or history horizon was not respected.");
+        var withSnapshot = SampleReport(agent.EndpointId, now.AddTicks(-1), now.AddTicks(-2)) with
+        {
+            UpdatesCollectedUtc = snapshot.CollectedUtc,
+            MissingUpdates = snapshot.MissingUpdates,
+            Failures = snapshot.Failures
+        };
+        Check(await PostReportAsync(client, agent, withSnapshot with { UpdatesCollectedUtc = now }) == HttpStatusCode.BadRequest &&
+              await PostReportAsync(client, agent, withSnapshot with
+              {
+                  MissingUpdates = snapshot.MissingUpdates with { CatalogLastSearchUtc = updateTime.AddTicks(1) }
+              }) == HttpStatusCode.BadRequest &&
+              await PostReportAsync(client, agent, withSnapshot with
+              {
+                  Failures = new(Collected, [new(updateTime.AddTicks(1), "Synthetic failure after snapshot", null)], false)
+              }) == HttpStatusCode.BadRequest,
+            "Core accepted an update reading after the report, or individual evidence after the update reading.");
+        Check(await PostReportAsync(client, agent, withSnapshot) == HttpStatusCode.NoContent,
+            "Core did not anchor the 30-day history window to the Windows Update snapshot.");
+        var staleUpdateRead = await ReadAsync<WindowsMaintenanceDetail>(client, EndpointPath(agent), bearer);
+        Check(staleUpdateRead.Endpoint is { ReportFreshness: "fresh", UpdatesFreshness: "stale", CatalogFreshness: "fresh",
+                  RestartStatus: "pending", MissingTotalCount: 3, FailureCount: 1 } &&
+              staleUpdateRead.Report?.UpdatesCollectedUtc == updateTime && staleUpdateRead.Endpoint.UpdatesCollectedUtc == updateTime &&
+              staleUpdateRead.Actions is ["checkTelemetry", "planRestart"],
+            "A recently refreshed restart report renewed historic update evidence or hid it without retaining the restart action.");
+
+        var withCurrentSnapshot = withSnapshot with
+        {
+            CollectedUtc = now,
+            UpdatesCollectedUtc = updateTime.AddTicks(1),
+            Failures = new(Collected, [new(updateTime.AddMinutes(-1), "Synthetic failure", null)], false)
+        };
+        Check(await PostReportAsync(client, agent, withCurrentSnapshot) == HttpStatusCode.NoContent,
+            "Core rejected the current Windows Update snapshot at the freshness boundary.");
+        var currentUpdateRead = await ReadAsync<WindowsMaintenanceDetail>(client, EndpointPath(agent), bearer);
+        Check(currentUpdateRead.Endpoint is { UpdatesFreshness: "fresh", CatalogFreshness: "fresh" } &&
+              currentUpdateRead.Actions is ["reviewFailures", "planUpdates", "planRestart"],
+            "A current Windows Update snapshot at the freshness boundary lost its work recommendations.");
     }
 
     private static async Task SeedInventoryAsync(HttpClient client, Agent agent, DateTimeOffset collected, string name)

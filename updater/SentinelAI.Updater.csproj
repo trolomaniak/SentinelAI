@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../shared/contracts/SentinelAI.Contracts.csproj" />
     <ProjectReference Include="../shared/updates/SentinelAI.Updates.csproj" />
+    <Compile Include="../shared/windowsmaintenance/WindowsComAutomation.cs" Link="WindowsMaintenance/WindowsComAutomation.cs" />
+    <Compile Include="../shared/windowsmaintenance/WindowsUpdateCatalogSource.cs" Link="WindowsMaintenance/WindowsUpdateCatalogSource.cs" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.12" />
     <InternalsVisibleTo Include="SentinelAI.Updates.Tests" />
   </ItemGroup>

@@ -6,7 +6,8 @@ using static SentinelAI.Localization.Localizer;
 
 namespace SentinelAI.Desktop.Foundation;
 
-public sealed record WindowsMaintenanceDeviceRow(Guid EndpointId, string Name, string Report, string Missing, string Failures, string Restart);
+public sealed record WindowsMaintenanceDeviceRow(Guid EndpointId, string Name, string Report, string UpdatesStatus, string Missing,
+    string Failures, string Restart);
 public sealed record WindowsMaintenanceEvidenceRow(string Title, string Evidence);
 public sealed record WindowsMaintenanceCaseRow(Guid CaseId, string Title, string Evidence);
 
@@ -101,6 +102,7 @@ public sealed class WindowsMaintenanceViewModel(IWindowsMaintenanceClient client
     }
 
     public string ReportStatus => Detail is { } detail ? ReportLabel(detail.Endpoint) : string.Empty;
+    public string UpdatesStatus => Detail is { } detail ? UpdatesLabel(detail.Endpoint) : string.Empty;
     public string MissingStatus => Detail is { } detail ? MissingLabel(detail.Endpoint, detail.Report?.MissingUpdates.Updates?.Count) : string.Empty;
     public string FailureStatus => Detail is { } detail ? FailureLabel(detail.Endpoint) : string.Empty;
     public string RestartState => Detail is { } detail ? RestartLabel(detail.Endpoint) : string.Empty;
@@ -299,12 +301,16 @@ public sealed class WindowsMaintenanceViewModel(IWindowsMaintenanceClient client
     private void Notify(string name = "") => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
     private static WindowsMaintenanceDeviceRow DeviceRow(WindowsMaintenanceEndpointSummary item) =>
-        new(item.EndpointId, item.Name, ReportLabel(item), MissingLabel(item), FailureLabel(item), RestartLabel(item));
+        new(item.EndpointId, item.Name, ReportLabel(item), UpdatesLabel(item), MissingLabel(item), FailureLabel(item), RestartLabel(item));
 
     private static string ReportLabel(WindowsMaintenanceEndpointSummary item) => item.ReportFreshness == "missing"
         ? T("No Windows maintenance report received.")
-        : F("Maintenance report · {0} · collected {1} · received {2}",
+        : F("Agent maintenance report · {0} · collected {1} · received {2}",
             Freshness(item.ReportFreshness), Timestamp(item.CollectedUtc), Timestamp(item.ReceivedUtc));
+
+    private static string UpdatesLabel(WindowsMaintenanceEndpointSummary item) => item.UpdatesCollectedUtc is { } time
+        ? F("Windows Update observation · {0} · collected {1}", Freshness(item.UpdatesFreshness), Timestamp(time))
+        : T("No Windows Update observation received.");
 
     private static string MissingLabel(WindowsMaintenanceEndpointSummary item, int? visibleCount = null)
     {
@@ -317,7 +323,7 @@ public sealed class WindowsMaintenanceViewModel(IWindowsMaintenanceClient client
         string updates;
         if (visibleCount is { } listed && listed < count)
             updates = F("Applicable updates found in the local catalog: {0} (showing {1}).", count, listed);
-        else if (count == 0 && item.ReportFreshness == "fresh" && item.CatalogFreshness == "fresh")
+        else if (count == 0 && item.UpdatesFreshness == "fresh" && item.CatalogFreshness == "fresh")
             updates = T("No applicable missing updates found in the local catalog.");
         else if (count == 0)
             updates = T("Current missing-update status is unknown. The last cached result contained no applicable updates.");
@@ -333,8 +339,8 @@ public sealed class WindowsMaintenanceViewModel(IWindowsMaintenanceClient client
 
         var days = (int)WindowsMaintenanceContract.FailureHistoryWindow.TotalDays;
         return item.FailuresTruncated == true
-            ? F("Installation errors shown over the {0} days before collection: {1}. History is partial.", days, count)
-            : F("Installation errors found over the {0} days before collection: {1}.", days, count);
+            ? F("Showing {1} installation errors from the {0} days before the Windows Update observation. History is partial.", days, count)
+            : F("Installation errors in the {0} days before the Windows Update observation · {1}", days, count);
     }
 
     private static string RestartLabel(WindowsMaintenanceEndpointSummary item)

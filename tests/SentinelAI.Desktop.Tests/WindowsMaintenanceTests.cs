@@ -19,18 +19,20 @@ internal static class WindowsMaintenanceTests
     private static readonly Guid OtherEndpoint = Guid.Parse("83b901e7-1296-4f5c-b34a-3223b372d167");
     private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Observed = Now.AddHours(-20);
+    private static readonly DateTimeOffset UpdatesObserved = Observed.AddHours(-2);
+    private static readonly DateTimeOffset FailureOccurred = UpdatesObserved.AddDays(-30).AddMinutes(1);
     private static readonly DateTimeOffset LastSearch = Now.AddDays(-4);
     private static readonly DateTimeOffset LastBoot = Observed.AddHours(-50);
     private static readonly WindowsMaintenanceEndpointSummary Summary = new(Endpoint, "Synthetic workstation", "stale", Observed,
         Observed.AddMinutes(2), TelemetryAvailability.Collected, "stale", LastSearch, 2, TelemetryAvailability.Collected, 1, false,
-        TelemetryAvailability.Collected, "pending", TelemetryAvailability.Collected, LastBoot);
+        TelemetryAvailability.Collected, "pending", TelemetryAvailability.Collected, LastBoot, UpdatesObserved, "stale");
     private static readonly WindowsMaintenanceEndpointSummary Legacy = new(OtherEndpoint, "Synthetic legacy workstation", "missing", null,
-        null, null, "missing", null, null, null, null, null, null, "unknown", null, null);
-    private static readonly WindowsMaintenanceReport Report = new(1, Endpoint, Observed,
+        null, null, "missing", null, null, null, null, null, null, "unknown", null, null, null, "missing");
+    private static readonly WindowsMaintenanceReport Report = new(WindowsMaintenanceContract.CurrentSchemaVersion, Endpoint, Observed,
         new(TelemetryAvailability.Collected, LastSearch, 2,
             [new(Guid.Parse("117b2a57-e8a9-4edd-b8dc-a990f5611c79"), 101, MissingTitle, ["KB5999999"])]),
-        new(TelemetryAvailability.Collected, [new(Observed.AddDays(-2), FailedTitle, FailureCode)], false),
-        new(TelemetryAvailability.Collected, TelemetryAvailability.Collected, LastBoot, false, true, null));
+        new(TelemetryAvailability.Collected, [new(FailureOccurred, FailedTitle, FailureCode)], false),
+        new(TelemetryAvailability.Collected, TelemetryAvailability.Collected, LastBoot, false, true, null), UpdatesObserved);
     private static readonly WindowsMaintenancePlanCase PlanCase = new(Guid.Parse("f286172b-e41e-49fd-bbbc-92fb1f2c615b"),
         CaseTitle, "synthetic-owner", new DateOnly(2026, 12, 10), "inProgress", 1);
     private static readonly WindowsMaintenanceDetail Detail = new(Now, Summary, Report, ["checkTelemetry"], [PlanCase], false);
@@ -81,7 +83,8 @@ internal static class WindowsMaintenanceTests
         foreach (var malformed in new[]
                  {
                      page with { Offset = 1 }, page with { Total = 1 }, page with { Items = [Summary, Summary] },
-                     page with { Items = [Summary, Legacy with { RestartStatus = "clear" }] }
+                     page with { Items = [Summary, Legacy with { RestartStatus = "clear" }] },
+                     page with { Items = [Summary with { UpdatesCollectedUtc = null }, Legacy] }
                  })
         {
             handler.Answer = () => Json(malformed);
@@ -93,13 +96,35 @@ internal static class WindowsMaintenanceTests
         var detail = await client.GetWindowsMaintenanceDetailAsync(Endpoint, default);
         Check(detail is { Outcome: DeviceReadOutcome.Success, Value.Report: { } report } &&
             report.MissingUpdates.Updates?.Single().KbIds.Single() == "KB5999999" && report.Failures.Items?.Single().ErrorCode == FailureCode &&
+            report.UpdatesCollectedUtc == UpdatesObserved && report.Failures.Items?.Single().OccurredUtc == FailureOccurred &&
             detail.Value.Cases.Single() == PlanCase && handler.LastUri!.AbsolutePath == $"{Path}/{Endpoint:D}",
-            "The selected endpoint's KB, failure code or linked remediation work was lost.");
+            "The selected endpoint lost its applicable KB, historical error, observation timestamp or linked work.");
         Check((await client.GetWindowsMaintenanceDetailAsync(OtherEndpoint, default)).Outcome == DeviceReadOutcome.InvalidResponse,
             "The Desktop accepted a valid detail body belonging to another computer.");
         handler.Answer = () => Json(Detail with { Report = Report with { EndpointId = OtherEndpoint } });
         Check((await client.GetWindowsMaintenanceDetailAsync(Endpoint, default)).Outcome == DeviceReadOutcome.InvalidResponse,
             "A report for another computer was attached to the selected endpoint.");
+        handler.Answer = () => Json(Detail with { Endpoint = Summary with { UpdatesCollectedUtc = UpdatesObserved.AddMinutes(-1) } });
+        Check((await client.GetWindowsMaintenanceDetailAsync(Endpoint, default)).Outcome == DeviceReadOutcome.InvalidResponse,
+            "Detail accepted a Windows Update observation time that disagreed with the report.");
+
+        handler.Answer = () => Json(Detail with
+        {
+            Endpoint = Summary with { UpdatesCollectedUtc = Observed },
+            Report = Report with
+            {
+                UpdatesCollectedUtc = null,
+                Failures = new(TelemetryAvailability.Collected, [new(Observed.AddDays(-2), FailedTitle, FailureCode)], false)
+            }
+        });
+        Check((await client.GetWindowsMaintenanceDetailAsync(Endpoint, default)) is
+            { Outcome: DeviceReadOutcome.Success, Value.Endpoint.UpdatesCollectedUtc: var legacyObserved } && legacyObserved == Observed,
+            "A compatibility report with inline observations lost its effective Windows Update timestamp.");
+
+        handler.Answer = () => Json(WithoutUpdates(Detail));
+        Check((await client.GetWindowsMaintenanceDetailAsync(Endpoint, default)) is
+            { Outcome: DeviceReadOutcome.Success, Value.Endpoint: { ReportFreshness: "fresh", UpdatesFreshness: "missing", UpdatesCollectedUtc: null } },
+            "Unavailable update sources borrowed the timestamp of a fresh restart report.");
         handler.Answer = () => new(HttpStatusCode.NotFound);
         Check((await client.GetWindowsMaintenanceDetailAsync(Endpoint, default)).Outcome == DeviceReadOutcome.NotFound,
             "Retirement of the selected computer was not surfaced.");
@@ -194,25 +219,64 @@ internal static class WindowsMaintenanceTests
         var client = new WorkspaceClient();
         using var model = new WindowsMaintenanceViewModel(client);
         await model.RefreshAsync();
-        foreach (var (freshness, scan) in new (string, DateTimeOffset?)[]
-                 { ("stale", LastSearch), ("missing", null), ("fresh", Now.AddHours(-2)) })
+        var updatesCollected = Now.AddHours(-1).AddMinutes(-30);
+        foreach (var (catalogFreshness, scan, updatesFreshness, observed) in new (string, DateTimeOffset?, string, DateTimeOffset)[]
+                 {
+                     ("stale", LastSearch, "fresh", updatesCollected), ("missing", null, "fresh", updatesCollected),
+                     ("fresh", Now.AddHours(-2), "fresh", updatesCollected), ("fresh", Now.AddHours(-22), "stale", Now.AddHours(-20))
+                 })
         {
             var collected = Now.AddHours(-1);
             var summary = Summary with
             {
                 ReportFreshness = "fresh", CollectedUtc = collected, ReceivedUtc = Now, MissingTotalCount = 0,
-                CatalogFreshness = freshness, CatalogLastSearchUtc = scan
+                CatalogFreshness = catalogFreshness, CatalogLastSearchUtc = scan,
+                UpdatesCollectedUtc = observed, UpdatesFreshness = updatesFreshness
             };
-            var report = Report with { CollectedUtc = collected, MissingUpdates = new(TelemetryAvailability.Collected, scan, 0, []) };
+            var report = Report with
+            {
+                CollectedUtc = collected, UpdatesCollectedUtc = observed,
+                MissingUpdates = new(TelemetryAvailability.Collected, scan, 0, []),
+                Failures = new(TelemetryAvailability.Collected, [new(observed.AddDays(-2), FailedTitle, FailureCode)], false)
+            };
             client.HeldDetail = Task.FromResult(new DeviceReadResult<WindowsMaintenanceDetail>(DeviceReadOutcome.Success,
                 Detail with { Endpoint = summary, Report = report }));
             await model.OpenAsync(model.Devices[0]);
-            var expected = freshness == "fresh" ? "No applicable missing updates found in the local catalog." :
-                "Current missing-update status is unknown.";
+            var expected = catalogFreshness == "fresh" && updatesFreshness == "fresh"
+                ? "No applicable missing updates found in the local catalog." : "Current missing-update status is unknown.";
             Check(model.Updates.Count == 0 && model.MissingStatus.StartsWith(expected, StringComparison.Ordinal),
-                "An empty local catalog was presented as current evidence without a fresh scan.");
+                "An empty local catalog was presented as current evidence without both a fresh scan and a fresh observation.");
+            Check(model.UpdatesStatus.Contains(Localizer.T(updatesFreshness == "fresh" ? "Current" : "Stale"), StringComparison.OrdinalIgnoreCase),
+                "The UI did not reflect the separate Windows Update observation freshness.");
             model.Back();
         }
+
+        client.HeldDetail = Task.FromResult(new DeviceReadResult<WindowsMaintenanceDetail>(DeviceReadOutcome.Success, WithoutUpdates(Detail)));
+        await model.OpenAsync(model.Devices[0]);
+        Check(model.Updates.Count == 0 && !model.MissingStatus.Contains("No applicable missing updates", StringComparison.Ordinal) &&
+            model.ReportStatus.Contains(Localizer.T("Current"), StringComparison.OrdinalIgnoreCase) &&
+            !model.UpdatesStatus.Contains("UTC", StringComparison.Ordinal),
+            "An absent Windows Update snapshot was presented as an observed result.");
+    }
+
+    private static WindowsMaintenanceDetail WithoutUpdates(WindowsMaintenanceDetail detail)
+    {
+        var collected = Now.AddMinutes(-10);
+        return detail with
+        {
+            Endpoint = detail.Endpoint with
+            {
+                ReportFreshness = "fresh", CollectedUtc = collected, ReceivedUtc = Now,
+                MissingAvailability = TelemetryAvailability.Unavailable, CatalogFreshness = "missing", CatalogLastSearchUtc = null,
+                MissingTotalCount = null, FailureAvailability = TelemetryAvailability.Unavailable, FailureCount = null,
+                FailuresTruncated = null, UpdatesCollectedUtc = null, UpdatesFreshness = "missing"
+            },
+            Report = detail.Report! with
+            {
+                CollectedUtc = collected, UpdatesCollectedUtc = null,
+                MissingUpdates = new(TelemetryAvailability.Unavailable), Failures = new(TelemetryAvailability.Unavailable)
+            }
+        };
     }
 
     private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK)

@@ -48,13 +48,14 @@ function Assert-SetupLifecycleOwnership {
     $coreSid = Get-SetupLifecycleCoreSid
     Assert-PilotTrustedPath -Path $Locations.DataRoot
     foreach ($entry in @(Get-ChildItem -LiteralPath $Locations.DataRoot -Force)) {
-        if (-not $entry.PSIsContainer -or $entry.Name -cnotin @('Core','Agent','Setup')) { throw 'Foreign persistent data.' }
+        if (-not $entry.PSIsContainer -or $entry.Name -cnotin @('Core','Agent','Setup','WindowsMaintenance')) { throw 'Foreign persistent data.' }
     }
     Assert-PilotTrustedPath -Path $Locations.SetupData -Tree
     foreach ($entry in @(Get-ChildItem -LiteralPath $Locations.SetupData -Force)) {
         $receiptTemporary = $entry.Name -cmatch '\A(?:setup-installation|lifecycle-context|retained-installation)\.json\.[0-9a-f]{32}\.tmp\z'
-        if ($entry.PSIsContainer -or ($entry.Name -cnotin @('public-key.pem','setup-installation.json','lifecycle-context.json','retained-installation.json') -and -not $receiptTemporary)) { throw 'Foreign Setup state.' }
+        if ($entry.PSIsContainer -or ($entry.Name -cnotin @('public-key.pem','setup-installation.json','lifecycle-context.json','retained-installation.json','windows-maintenance.json') -and -not $receiptTemporary)) { throw 'Foreign Setup state.' }
     }
+    $maintenance = Get-SetupMaintenanceState $Locations 'central'
     Assert-PilotTrustedPath -Path $Locations.CoreData -Tree -AllowServiceWrite -ServiceWriteSid $coreSid -ServiceWriteRoot $Locations.CoreData
     Assert-CoreServiceBackupStorage -DataDirectory $Locations.CoreData
     Assert-PilotTrustedPath -Path $Locations.AgentData -Tree -AllowServiceWrite
@@ -137,7 +138,7 @@ function Assert-SetupLifecycleOwnership {
         }
     }
     $network = Get-CoreServiceLocalNetwork -DataDirectory $Locations.CoreData
-    return @{ Core = $core; Agent = $agent; Service = $service; Setup = $setup; Context = $context; Retained = $retained; LocalNetwork = $network }
+    return @{ Core = $core; Agent = $agent; Service = $service; Setup = $setup; Context = $context; Retained = $retained; LocalNetwork = $network; Maintenance = $maintenance }
 }
 
 function Set-SetupLifecycleFirewallRule {
@@ -201,7 +202,10 @@ function Inspect-SetupLifecycleInstallation {
     $hasInstallation = $false
     foreach ($name in @('CodeRoot','DataRoot','Menu')) { if (Test-Path -LiteralPath $Locations[$name]) { $hasInstallation = $true } }
     if ($null -ne (Get-CoreService) -or $null -ne (Get-PilotService) -or $null -ne (Get-CoreServiceFirewallRule)) { $hasInstallation = $true }
-    if (-not $hasInstallation) { return @{ Kind = 'Fresh'; Version = '' } }
+    if (-not $hasInstallation) {
+        try { [void](Get-SetupMaintenanceState $Locations 'central') } catch { return @{ Kind = 'Foreign'; Version = '' } }
+        return @{ Kind = 'Fresh'; Version = '' }
+    }
     try {
         $owned = Assert-SetupLifecycleOwnership $Locations -UseContext
         $journal = Get-SetupLifecycleJournal $Locations
@@ -323,7 +327,8 @@ function Sync-SetupLifecycleReceipts {
 
 function Stop-SetupLifecycleServices {
     param($Locations)
-    [void](Assert-SetupLifecycleOwnership $Locations -UseContext)
+    $owned = Assert-SetupLifecycleOwnership $Locations -UseContext
+    Suspend-SetupMaintenanceTask $owned.Maintenance
     if ($null -ne (Get-PilotService)) { Stop-PilotService -TimeoutSeconds 30 }
     if ($null -ne (Get-CoreService)) { Stop-CoreService -TimeoutSeconds 30 }
 }
@@ -382,6 +387,13 @@ function Clear-SetupLifecycleContext {
     $owned = Assert-SetupLifecycleOwnership $Locations -UseContext
     $retainedBaseline = Test-SetupLifecycleRetainedBaseline $Locations $owned
     Sync-SetupLifecycleReceipts $Locations
+    if (-not $retainedBaseline) {
+        # A legacy rollback has no collector. Enable a new task only after the signed candidate is active,
+        # or re-enable the installation's task if it already had one before the transaction.
+        $candidateActive = $null -ne $owned.Context -and
+            (Get-FileHash -LiteralPath $owned.Maintenance.Paths.Updater -Algorithm SHA256).Hash -ceq $owned.Context.candidateUpdaterSha256
+        if ($owned.Maintenance.Proof -or $candidateActive) { Sync-SetupMaintenanceTask $Locations 'central' -Start }
+    }
     foreach ($name in @('lifecycle-context.json','retained-installation.json')) {
         if ($retainedBaseline -and $name -ceq 'retained-installation.json') { continue }
         $path = Join-Path $Locations.SetupData $name
@@ -412,6 +424,7 @@ function Uninstall-SetupLifecycleInstallation {
     param($Locations, [bool]$PreserveData)
     $owned = Assert-SetupLifecycleOwnership $Locations
     if (Test-Path -LiteralPath (Get-SetupLifecycleJournal $Locations)) { throw 'Recover the pending transaction before uninstalling.' }
+    Remove-SetupMaintenanceTask $Locations 'central'
     Remove-SetupCentralUpdateTask
     $marker = @{ format = 'sentinelai-setup-retained-v1'; version = $owned.Core.version }
     Set-SetupLifecycleReceipt -Path (Join-Path $Locations.SetupData 'retained-installation.json') -Content ($marker | ConvertTo-Json -Compress)

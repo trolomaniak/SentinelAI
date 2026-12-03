@@ -398,7 +398,7 @@ function Set-PilotAcl {
 }
 
 function Get-PilotDirectoryAclDefinition {
-    param([Parameter(Mandatory=$true)][ValidateSet('CoreCode','CoreData','AgentCode','AgentData','AgentRoot','Container')][string]$Kind)
+    param([Parameter(Mandatory=$true)][ValidateSet('CoreCode','CoreData','AgentCode','AgentData','AgentRoot','Container','WindowsMaintenance')][string]$Kind)
     $acl = New-Object Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier($script:AdministratorsSid)))
@@ -419,6 +419,10 @@ function Get-PilotDirectoryAclDefinition {
     if ($Kind -like 'Agent*' -or $Kind -eq 'Container') {
         $rights = if ($Kind -eq 'AgentData') { 'Modify' } else { 'ReadAndExecute' }
         $rule = New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($script:ServiceSid)), $rights, $inheritance, $propagation, 'Allow')
+        [void]$acl.AddAccessRule($rule)
+    }
+    if ($Kind -eq 'WindowsMaintenance') {
+        $rule = New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($script:AgentServiceSid)), 'ReadAndExecute', 'ObjectInherit', $propagation, 'Allow')
         [void]$acl.AddAccessRule($rule)
     }
     return $acl

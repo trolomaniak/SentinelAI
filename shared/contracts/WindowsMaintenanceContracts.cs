@@ -11,9 +11,19 @@ public sealed record WindowsMaintenanceReport(
     DateTimeOffset CollectedUtc,
     MissingWindowsUpdates MissingUpdates,
     WindowsUpdateFailures Failures,
-    WindowsRestartObservation Restart)
+    WindowsRestartObservation Restart,
+    DateTimeOffset? UpdatesCollectedUtc = null)
 {
     public override string ToString() => nameof(WindowsMaintenanceReport);
+}
+
+public sealed record WindowsMaintenanceUpdateSnapshot(
+    int SchemaVersion,
+    DateTimeOffset CollectedUtc,
+    MissingWindowsUpdates MissingUpdates,
+    WindowsUpdateFailures Failures)
+{
+    public override string ToString() => nameof(WindowsMaintenanceUpdateSnapshot);
 }
 
 public sealed record MissingWindowsUpdates(
@@ -32,7 +42,7 @@ public sealed record WindowsUpdateFailures(
     IReadOnlyList<WindowsUpdateFailure>? Items = null,
     bool? Truncated = null);
 
-public sealed record WindowsUpdateFailure(DateTimeOffset OccurredUtc, string Title, string? ErrorCode)
+public sealed record WindowsUpdateFailure(DateTimeOffset OccurredUtc, string Title, string? ErrorCode = null)
 {
     public override string ToString() => nameof(WindowsUpdateFailure);
 }
@@ -48,6 +58,8 @@ public sealed record WindowsRestartObservation(
 public static class WindowsMaintenanceContract
 {
     public const int CurrentSchemaVersion = 1;
+    public const string SnapshotDirectoryName = "WindowsMaintenance";
+    public const string SnapshotFileName = "observation.json";
     public const int MaximumRequestBytes = 256 * 1024;
     public const int MaxMissingUpdates = 64;
     public const int MaxFailures = 40;
@@ -65,9 +77,23 @@ public static class WindowsMaintenanceContract
     public static bool IsValidIgnoringClock(WindowsMaintenanceReport? report) =>
         report is not null && IsSupportedVersion(report.SchemaVersion) && report.EndpointId != Guid.Empty &&
         IsUtc(report.CollectedUtc) &&
-        IsValid(report.MissingUpdates, report.CollectedUtc) &&
-        IsValid(report.Failures, report.CollectedUtc) &&
+        (report.UpdatesCollectedUtc is not { } updates || IsObservedUtc(updates, report.CollectedUtc)) &&
+        IsValid(report.MissingUpdates, report.UpdatesCollectedUtc ?? report.CollectedUtc) &&
+        IsValid(report.Failures, report.UpdatesCollectedUtc ?? report.CollectedUtc) &&
         IsValid(report.Restart, report.CollectedUtc);
+
+    public static bool IsValidUpdateSnapshot(WindowsMaintenanceUpdateSnapshot? snapshot) =>
+        snapshot is not null && IsSupportedVersion(snapshot.SchemaVersion) && IsUtc(snapshot.CollectedUtc) &&
+        IsValid(snapshot.MissingUpdates, snapshot.CollectedUtc) && IsValid(snapshot.Failures, snapshot.CollectedUtc);
+
+    public static DateTimeOffset? GetUpdatesCollectedUtc(WindowsMaintenanceReport report)
+    {
+        if (report.UpdatesCollectedUtc is { } collected) return collected;
+
+        // Earlier Agents collected Windows Update alongside restart evidence and sent one timestamp.
+        return report.MissingUpdates.Availability == TelemetryAvailability.Collected ||
+               report.Failures.Availability == TelemetryAvailability.Collected ? report.CollectedUtc : null;
+    }
 
     public static bool IsValid(MissingWindowsUpdates? section, DateTimeOffset collectedUtc)
     {

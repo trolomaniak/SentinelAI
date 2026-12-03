@@ -73,7 +73,8 @@ public static class AgentHost
         {
             var maintenance = new WindowsMaintenanceSource(new WindowsEndpointTelemetrySource());
             builder.Services.AddSingleton(provider => new WindowsMaintenanceCollector(
-                maintenance, provider.GetRequiredService<TimeProvider>()));
+                maintenance, provider.GetRequiredService<TimeProvider>(),
+                WindowsMaintenanceSnapshotReader.ForInstallation(provider.GetRequiredService<AgentOptions>())));
             builder.Services.AddSingleton<IWindowsMaintenanceUploader, HttpWindowsMaintenanceUploader>();
             builder.Services.AddHostedService<WindowsMaintenanceWorker>();
         }

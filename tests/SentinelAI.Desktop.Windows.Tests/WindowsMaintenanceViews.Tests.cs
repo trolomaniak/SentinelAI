@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -101,14 +102,18 @@ internal static partial class Program
                 restart.Text.Contains(Localizer.F("{0} d {1} h {2} min", 3, 4, 0), StringComparison.Ordinal),
                 "The maintenance detail omitted the pending restart or age at collection.");
             var reportStatus = MaintenanceControl<TextBlock>(view, "WindowsMaintenanceReportStatus");
+            var updatesStatus = MaintenanceControl<TextBlock>(view, "WindowsMaintenanceUpdatesStatus");
             var missingStatus = MaintenanceControl<TextBlock>(view, "WindowsMaintenanceMissingStatus");
             Ensure(reportStatus.IsVisible && reportStatus.Text.Contains("UTC", StringComparison.Ordinal) &&
                 reportStatus.Text.Contains(Localizer.T("Current"), StringComparison.OrdinalIgnoreCase) &&
-                missingStatus.IsVisible && missingStatus.Text.Contains(Localizer.T("Stale"), StringComparison.OrdinalIgnoreCase),
-                "The maintenance detail omitted the observation time or separate catalog freshness.");
+                updatesStatus.IsVisible && updatesStatus.Text.Contains(Localizer.T("Stale"), StringComparison.OrdinalIgnoreCase) &&
+                updatesStatus.Text.Contains(NativeWindowsMaintenanceClient.UpdatesCollected.ToString("yyyy-MM-dd HH:mm:ss 'UTC'",
+                    CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
+                missingStatus.IsVisible && missingStatus.Text.Contains(Localizer.T("Current"), StringComparison.OrdinalIgnoreCase),
+                "The maintenance detail did not distinguish the stale Windows Update observation from the fresh restart report and catalog.");
             var actions = MaintenanceControl<ItemsControl>(view, "WindowsMaintenanceActions");
-            Ensure(actions.IsVisible && actions.Items.Count == 3 && Descendants<TextBlock>(actions)
-                .Count(text => !string.IsNullOrWhiteSpace(text.Text)) >= 3 &&
+            Ensure(actions.IsVisible && actions.Items.Count == 2 && Descendants<TextBlock>(actions)
+                .Count(text => !string.IsNullOrWhiteSpace(text.Text)) >= 2 &&
                 MaintenanceTextContains(actions, Localizer.T("Arrange a restart during an approved maintenance window.")),
                 "The maintenance detail omitted the suggested work plan.");
 
@@ -168,14 +173,15 @@ internal static partial class Program
         public static readonly Guid DeviceId = Guid.Parse("d8e461c9-32c3-4f5b-9524-f811b8745ef3");
         private static readonly DateTimeOffset Now = new(2099, 1, 10, 10, 0, 0, TimeSpan.Zero);
         private static readonly DateTimeOffset Collected = Now.AddMinutes(-3);
-        private static readonly DateTimeOffset CatalogSearch = Collected.AddDays(-4);
+        public static readonly DateTimeOffset UpdatesCollected = Now.AddHours(-20);
+        private static readonly DateTimeOffset CatalogSearch = Now.AddHours(-22);
         private static readonly DateTimeOffset LastBoot = Collected.AddDays(-3).AddHours(-4);
         private static readonly WindowsMaintenanceEndpointSummary Device = new(
             EndpointId: DeviceId, Name: ComputerName, ReportFreshness: "fresh", CollectedUtc: Collected, ReceivedUtc: Now.AddMinutes(-2),
-            MissingAvailability: TelemetryAvailability.Collected, CatalogFreshness: "stale", CatalogLastSearchUtc: CatalogSearch,
+            MissingAvailability: TelemetryAvailability.Collected, CatalogFreshness: "fresh", CatalogLastSearchUtc: CatalogSearch,
             MissingTotalCount: 1, FailureAvailability: TelemetryAvailability.Collected, FailureCount: 1, FailuresTruncated: false,
             RestartAvailability: TelemetryAvailability.Collected, BootAvailability: TelemetryAvailability.Collected,
-            RestartStatus: "pending", LastBootUtc: LastBoot);
+            RestartStatus: "pending", LastBootUtc: LastBoot, UpdatesCollectedUtc: UpdatesCollected, UpdatesFreshness: "stale");
 
         public int PageReads { get; private set; }
         public string? LastQuery { get; private set; }
@@ -198,12 +204,12 @@ internal static partial class Program
             var report = new WindowsMaintenanceReport(WindowsMaintenanceContract.CurrentSchemaVersion, DeviceId, Collected,
                 new(TelemetryAvailability.Collected, CatalogSearch, 1,
                     [new(Guid.Parse("9d79c32d-98a4-4a14-8342-a8dbff99beb2"), 2, UpdateTitle, [Kb])]),
-                new(TelemetryAvailability.Collected, [new(Collected.AddDays(-1), FailureTitle, ErrorCode)], false),
-                new(TelemetryAvailability.Collected, TelemetryAvailability.Collected, LastBoot, false, true, false));
+                new(TelemetryAvailability.Collected, [new(UpdatesCollected.AddDays(-1), FailureTitle, ErrorCode)], false),
+                new(TelemetryAvailability.Collected, TelemetryAvailability.Collected, LastBoot, false, true, false), UpdatesCollected);
             var linkedCase = new WindowsMaintenancePlanCase(NativeResponseCasesClient.ManualCaseId,
                 NativeResponseCasesClient.ManualTitle, "Service desk", DateOnly.FromDateTime(Now.UtcDateTime).AddDays(2), "open", 1);
             return Reply(new WindowsMaintenanceDetail(Now, Device, report,
-                ["refreshCatalog", "reviewFailures", "planRestart"], [linkedCase], false));
+                ["checkTelemetry", "planRestart"], [linkedCase], false));
         }
 
         private static Task<DeviceReadResult<T>> Reply<T>(T value) =>

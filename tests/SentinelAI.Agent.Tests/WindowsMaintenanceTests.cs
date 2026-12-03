@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging.Abstractions;
 using SentinelAI.Agent;
 using SentinelAI.Contracts.EndpointTelemetry;
 using SentinelAI.Contracts.WindowsMaintenance;
@@ -17,8 +20,10 @@ internal static class WindowsMaintenanceTests
     {
         VerifyContract();
         await VerifyBoundedCollectionAsync();
+        await VerifyProtectedSnapshotAsync();
+        await VerifyProtectedSnapshotScheduleAsync();
         await VerifyUploaderAsync();
-        Console.WriteLine("Windows maintenance Agent contract, bounded collection and upload tests passed.");
+        Console.WriteLine("Windows maintenance Agent contract, collection, protected snapshot and upload tests passed.");
     }
 
     public static async Task RunNativeAcceptanceAsync()
@@ -142,6 +147,150 @@ internal static class WindowsMaintenanceTests
             "The maintenance uploader used an unexpected route, authentication scheme or JSON body.");
     }
 
+    private static async Task VerifyProtectedSnapshotAsync()
+    {
+        var programData = Directory.CreateTempSubdirectory("sentinelai-update-snapshot-");
+        try
+        {
+            var root = Path.Combine(programData.FullName, "SentinelAI");
+            var directory = Directory.CreateDirectory(Path.Combine(root, "WindowsMaintenance"));
+            var path = Path.Combine(directory.FullName, "observation.json");
+            Ensure(WindowsMaintenanceSnapshotReader.ResolvePath(Path.Combine(root, "Agent"), programData.FullName) == path &&
+                   WindowsMaintenanceSnapshotReader.ResolvePath(Path.Combine(programData.FullName, "SentinelAI Agent", "Agent"),
+                       programData.FullName) == Path.Combine(programData.FullName, "SentinelAI Agent", "WindowsMaintenance", "observation.json") &&
+                   WindowsMaintenanceSnapshotReader.ResolvePath(Path.Combine(root, "Agent", "Other"), programData.FullName) is null &&
+                   WindowsMaintenanceSnapshotReader.ResolvePath(Path.Combine(programData.FullName, "Other", "Agent"), programData.FullName) is null,
+                "Only the fixed installed Agent data paths may use a protected snapshot.");
+
+            var source = new FakeSource();
+            var reader = new WindowsMaintenanceSnapshotReader(path);
+            var collector = new WindowsMaintenanceCollector(source, new ManualTimeProvider(Now), reader);
+            var absent = await collector.CollectAsync(EndpointId, CancellationToken.None);
+            Ensure(absent is { UpdatesCollectedUtc: null, MissingUpdates.Availability: Unavailable,
+                       Failures.Availability: Unavailable, Restart.BootAvailability: Collected } && source.MissingReads == 0,
+                "An installed Agent without a snapshot must continue reporting restart data without querying the catalog.");
+
+            var captured = Now.AddDays(-31);
+            var snapshot = BuildSnapshot(captured);
+            var json = JsonSerializer.Serialize(snapshot, WindowsMaintenanceContract.Json);
+            File.WriteAllText(path, json);
+            var observed = await collector.CollectAsync(EndpointId, CancellationToken.None);
+            Ensure(WindowsMaintenanceContract.IsValid(observed, Now) && observed.CollectedUtc == Now &&
+                   observed.UpdatesCollectedUtc == captured && observed.MissingUpdates.TotalCount == 1 &&
+                   observed.Failures.Items is { Count: 1 } && source.MissingReads == 0,
+                "Snapshot evidence and its source time must survive collection, including aged failure history.");
+
+            File.WriteAllText(path, """{"unknown":true,""" + json[1..]);
+            Ensure(reader.Read() is null, "A snapshot with an unknown member was accepted.");
+            File.WriteAllText(path, """{"schemaVersion":1,""" + json[1..]);
+            Ensure(reader.Read() is null, "A snapshot with a duplicate member was accepted.");
+            using (var oversized = File.Create(path))
+                oversized.SetLength(WindowsMaintenanceContract.MaximumRequestBytes + 1);
+            Ensure(reader.Read() is null, "An oversized snapshot was accepted.");
+
+            PublishSnapshot(path, BuildSnapshot(Now.AddSeconds(1)));
+            var future = await collector.CollectAsync(EndpointId, CancellationToken.None);
+            Ensure(future.UpdatesCollectedUtc is null && future.MissingUpdates.Availability == Unavailable,
+                "A future update observation must not be sent with an earlier report timestamp.");
+
+            var target = Path.Combine(directory.FullName, "other.json");
+            File.Move(path, target);
+            File.WriteAllText(target, json);
+            if (OperatingSystem.IsWindows())
+            {
+                Ensure(CreateHardLink(path, target, IntPtr.Zero), "The test could not create an NTFS hard link.");
+                Ensure(reader.Read() is null, "An NTFS hard link was accepted as an installed snapshot.");
+            }
+            else
+            {
+                File.CreateSymbolicLink(path, target);
+                Ensure(reader.Read() is null, "A symbolic link was accepted as an installed snapshot.");
+            }
+
+            File.Delete(path);
+            PublishSnapshot(path, BuildSnapshot(Now));
+            Ensure(reader.Read()?.CollectedUtc == Now, "The reader did not recover after an atomic update.");
+        }
+        finally
+        {
+            programData.Delete(recursive: true);
+        }
+    }
+
+    private static async Task VerifyProtectedSnapshotScheduleAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("sentinelai-update-worker-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "observation.json");
+            var link = new AgentLink();
+            var source = new FakeSource();
+            var time = new ManualTimeProvider(Now);
+            var collector = new WindowsMaintenanceCollector(source, time, new WindowsMaintenanceSnapshotReader(path));
+            var uploader = new SnapshotUploader();
+            using var worker = new WindowsMaintenanceWorker(link, collector, uploader, time,
+                NullLogger<WindowsMaintenanceWorker>.Instance,
+                new WindowsMaintenanceTimings(TimeSpan.FromHours(6), TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(50)));
+            await worker.StartAsync(CancellationToken.None);
+            try
+            {
+                link.Publish(new EnrollmentState(Guid.NewGuid(), EndpointId, Guid.NewGuid(), Guid.NewGuid(),
+                    "synthetic-credential", "http://127.0.0.1:5000", null));
+                var report = await uploader.NextAsync();
+                Ensure(report.UpdatesCollectedUtc is null, "The initial report should be delivered before the snapshot exists.");
+
+                var first = Now.AddMinutes(-2);
+                PublishSnapshot(path, BuildSnapshot(first));
+                report = await uploader.NextAsync();
+                Ensure(report.UpdatesCollectedUtc == first, "A new protected snapshot was not delivered promptly.");
+                await Task.Delay(250);
+                Ensure(!uploader.Sent.Reader.TryRead(out _), "Polling unchanged evidence must not upload repeatedly.");
+
+                var second = Now.AddMinutes(-1);
+                uploader.Result = UploadResult.Failed;
+                PublishSnapshot(path, BuildSnapshot(second));
+                report = await uploader.NextAsync();
+                Ensure(report.UpdatesCollectedUtc == second && source.MissingReads == 0,
+                    "An updated snapshot did not advance Windows Update evidence without reading WUA under the Agent identity.");
+
+                PublishSnapshot(path, BuildSnapshot(Now));
+                await Task.Delay(250);
+                Ensure(!uploader.Sent.Reader.TryRead(out _), "A new snapshot bypassed the delivery backoff.");
+                uploader.Result = UploadResult.Accepted;
+                report = await uploader.NextAsync();
+                Ensure(report.UpdatesCollectedUtc == Now,
+                    "The retried delivery did not include the latest snapshot.");
+            }
+            finally
+            {
+                await worker.StopAsync(CancellationToken.None);
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static WindowsMaintenanceUpdateSnapshot BuildSnapshot(DateTimeOffset captured)
+    {
+        var source = new FakeSource();
+        return new WindowsMaintenanceUpdateSnapshot(WindowsMaintenanceContract.CurrentSchemaVersion, captured,
+            source.ReadMissingUpdates(captured), source.ReadFailures(captured));
+    }
+
+    private static void PublishSnapshot(string path, WindowsMaintenanceUpdateSnapshot snapshot)
+    {
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(snapshot, WindowsMaintenanceContract.Json));
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string link, string target, IntPtr reserved);
+
     [SupportedOSPlatform("windows")]
     private static void CompareNativeSources(WindowsMaintenanceReport report)
     {
@@ -201,5 +350,22 @@ internal static class WindowsMaintenanceTests
         public PendingRebootTelemetry ReadRestartMarkers() => new(Collected, false, true);
 
         public WindowsBootObservation ReadLastBoot(DateTimeOffset collectedUtc) => new(Collected, collectedUtc.AddDays(-4));
+    }
+
+    private sealed class SnapshotUploader : IWindowsMaintenanceUploader
+    {
+        public Channel<WindowsMaintenanceReport> Sent { get; } = Channel.CreateUnbounded<WindowsMaintenanceReport>();
+        public volatile UploadResult Result = UploadResult.Accepted;
+
+        public async Task<WindowsMaintenanceReport> NextAsync() =>
+            await Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        public Task<TelemetryUploadOutcome> SendAsync(WindowsMaintenanceReport report, EnrollmentState enrollment,
+            CancellationToken cancellationToken)
+        {
+            var result = Result;
+            Ensure(Sent.Writer.TryWrite(report), "The test uploader could not record a maintenance report.");
+            return Task.FromResult(new TelemetryUploadOutcome(result, result == UploadResult.Accepted ? 204 : 503));
+        }
     }
 }

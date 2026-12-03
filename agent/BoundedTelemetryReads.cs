@@ -17,7 +17,7 @@ internal sealed class BoundedTelemetryReads(int slots)
         }
     }
 
-    public Task<T?> Start<T>(int slot, Func<T> read, Func<string, T> failed) where T : class
+    public Task<T?> Start<T>(int slot, Func<T?> read, Func<string, T?> failed) where T : class
     {
         lock (_gate)
         {

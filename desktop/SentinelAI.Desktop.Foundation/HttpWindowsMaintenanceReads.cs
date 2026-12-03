@@ -66,7 +66,7 @@ public sealed partial class HttpAuthenticationClient : IWindowsMaintenanceClient
     {
         var fields = CoverageFields(root, "endpointId", "name", "reportFreshness", "collectedUtc", "receivedUtc", "missingAvailability",
             "catalogFreshness", "catalogLastSearchUtc", "missingTotalCount", "failureAvailability", "failureCount", "failuresTruncated",
-            "restartAvailability", "restartStatus", "bootAvailability", "lastBootUtc");
+            "restartAvailability", "restartStatus", "bootAvailability", "lastBootUtc", "updatesCollectedUtc", "updatesFreshness");
         var name = OptionalDeviceText(fields, "name", 256);
         if (!SecurityEventContract.IsBoundedText(name, 256)) throw new InvalidResponseException();
 
@@ -84,11 +84,15 @@ public sealed partial class HttpAuthenticationClient : IWindowsMaintenanceClient
         var restartStatus = CoverageChoice(fields, "restartStatus", "pending", "clear", "unknown");
         var boot = WindowsMaintenanceAvailability(fields, "bootAvailability");
         var lastBoot = OptionalDeviceDate(fields, "lastBootUtc");
+        var updatesCollected = OptionalDeviceDate(fields, "updatesCollectedUtc");
+        var updatesFreshness = WindowsMaintenanceFreshness(fields, "updatesFreshness");
 
         var hasReport = freshness != "missing";
         if (hasReport != collected.HasValue || hasReport != received.HasValue || hasReport != (missing is not null) ||
             hasReport != (failure is not null) || hasReport != (restart is not null) || hasReport != (boot is not null) ||
-            (catalogFreshness != "missing") != lastSearch.HasValue || lastSearch > collected || lastBoot > collected ||
+            (updatesFreshness != "missing") != updatesCollected.HasValue || updatesCollected.HasValue && !hasReport ||
+            updatesCollected > collected || (missingCount.HasValue || failureCount.HasValue) && !updatesCollected.HasValue ||
+            (catalogFreshness != "missing") != lastSearch.HasValue || lastSearch > updatesCollected || lastBoot > collected ||
             (missing == TelemetryAvailability.Collected) != missingCount.HasValue || lastSearch.HasValue && !missingCount.HasValue ||
             (failure == TelemetryAvailability.Collected) != failureCount.HasValue || failureCount.HasValue != truncated.HasValue ||
             restart != TelemetryAvailability.Collected && restartStatus != "unknown" ||
@@ -96,7 +100,7 @@ public sealed partial class HttpAuthenticationClient : IWindowsMaintenanceClient
             throw new InvalidResponseException();
 
         return new(CoverageId(fields), name!, freshness, collected, received, missing, catalogFreshness, lastSearch, missingCount,
-            failure, failureCount, truncated, restart, restartStatus, boot, lastBoot);
+            failure, failureCount, truncated, restart, restartStatus, boot, lastBoot, updatesCollected, updatesFreshness);
     }
 
     private static WindowsMaintenanceDetail ParseWindowsMaintenanceDetail(JsonElement root, Guid endpointId)
@@ -128,6 +132,7 @@ public sealed partial class HttpAuthenticationClient : IWindowsMaintenanceClient
         var markers = new[] { restart.ComponentServicing, restart.WindowsUpdate, restart.PendingFileRename };
         var restartStatus = markers.Contains(true) ? "pending" : markers.All(marker => marker == false) ? "clear" : "unknown";
         return endpoint.EndpointId == report.EndpointId && endpoint.CollectedUtc == report.CollectedUtc &&
+            endpoint.UpdatesCollectedUtc == WindowsMaintenanceContract.GetUpdatesCollectedUtc(report) &&
             endpoint.MissingAvailability == report.MissingUpdates.Availability &&
             endpoint.CatalogLastSearchUtc == report.MissingUpdates.CatalogLastSearchUtc &&
             endpoint.MissingTotalCount == report.MissingUpdates.TotalCount &&

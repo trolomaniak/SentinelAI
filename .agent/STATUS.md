@@ -161,6 +161,7 @@
 
 - [EXPANDED-12](tasks/EXPANDED-12-windows-maintenance.md) starts from merged security profiles and exceptions (`3e9f124`). The Agent reports Windows Update catalog results, recent installation failures, restart indicators and last boot data through a separate endpoint maintenance snapshot.
 - Core presents freshness and source availability. Desktop provides fleet search, device details, guidance and related response cases in English and Polish. The administrator carries out maintenance in the organization's existing update process. See [Windows updates and restarts](../docs/WINDOWS-MAINTENANCE.md) and the [Polish guide](../docs/pilot/AKTUALIZACJE-I-RESTARTY.pl.md).
+- Native installation on `7e2f690` confirmed that Windows Update denied both catalog and history to LocalService. The follow-up gives the installed Updater one fixed read-only SYSTEM task for these sources. The protected snapshot carries its own collection time. Restart and upload remain in the LocalService Agent. [Windows installation evidence](https://github.com/trolomaniak/SentinelAI/actions/runs/47003721776/job/143903054747)
 
 ## 2026-12-02 — Expanded pilot 11: Security profiles and exceptions (merged)
 

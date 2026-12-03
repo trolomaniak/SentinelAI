@@ -38,6 +38,9 @@ $installedAgentSetup = Join-Path $agentProductCode 'Setup\SentinelAI-Agent-Setup
 $appsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelAIAgent'
 $agentReceipt = Join-Path $agentProductData 'Setup\agent-setup-installation.json'
 $updateTaskPath = '\SentinelAI\'; $updateTaskName = 'SentinelAI Agent Update'
+$agentMaintenanceTaskName = 'SentinelAI Agent Windows Maintenance'
+$agentMaintenanceDirectory = Join-Path $agentProductData 'WindowsMaintenance'
+$agentUpdater = Join-Path $agentProductCode 'Updater\SentinelAI.Updater.exe'
 $fullAppsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelAI'
 
 if ($null -eq ('SentinelAI.Setup.Acceptance.AgentCodes' -as [type])) {
@@ -170,7 +173,7 @@ function Assert-AgentUpdateTask {
     $tasks = @(Get-ScheduledTask -TaskPath $script:updateTaskPath -TaskName $script:updateTaskName -ErrorAction SilentlyContinue)
     $user = if ($tasks.Count -eq 1) { [string]$tasks[0].Principal.UserId } else { '' }
     $sid = if ($user -like 'S-1-*' -or $user.Length -eq 0) { $user } else { ([Security.Principal.NTAccount]$user).Translate([Security.Principal.SecurityIdentifier]).Value }
-    $updater = '"' + (Join-Path $script:agentProductCode 'Updater\SentinelAI.Updater.exe') + '"'
+    $updater = '"' + $script:agentUpdater + '"'
     Assert-SetupAcceptance ($tasks.Count -eq 1 -and $tasks[0].TaskName -ceq $script:updateTaskName -and [string]$tasks[0].State -cne 'Disabled' -and
         @($tasks[0].Actions).Count -eq 1 -and [string]$tasks[0].Actions[0].Execute -ceq $updater -and [string]$tasks[0].Actions[0].Arguments -ceq 'apply-agent-update' -and
         $sid -ceq 'S-1-5-18') 'Agent Setup did not register the SYSTEM Agent update task.'
@@ -194,6 +197,8 @@ function Get-AgentReceiptVersion { return [string]([IO.File]::ReadAllText($scrip
 function Assert-AgentSetupAbsent([string]$Label, [int]$Devices = -1) {
     Assert-SetupAcceptance ($null -eq (Get-SetupService 'SentinelAIAgent')) ($Label + ': an Agent service exists.')
     Assert-SetupAcceptance (@(Get-ScheduledTask -TaskPath $script:updateTaskPath -TaskName $script:updateTaskName -ErrorAction SilentlyContinue).Count -eq 0) ($Label + ': the Agent update task remained.')
+    Assert-SetupAcceptance (@(Get-ScheduledTask -TaskPath $script:maintenanceTaskPath -TaskName $script:agentMaintenanceTaskName -ErrorAction SilentlyContinue).Count -eq 0) (
+        $Label + ': the Agent Windows maintenance task remained.')
     Assert-SetupSecurityLogAccess $false $Label
     foreach ($path in @($script:agentProductCode, $script:agentProductData, $script:appsKey)) {
         Assert-SetupAcceptance (-not (Test-Path -LiteralPath $path)) ($Label + ': Agent Setup left ' + $path)
@@ -215,6 +220,7 @@ function Assert-AgentSetupInstalled([string]$Address, [string]$Pin, [DateTimeOff
         [string]$apps.QuietUninstallString -ceq ('"' + $script:installedAgentSetup + '" /uninstall /quiet') -and
         (Test-Path -LiteralPath $script:installedAgentSetup -PathType Leaf)) 'Agent Setup did not register a working Windows Apps entry.'
     Assert-AgentUpdateTask
+    Assert-SetupWindowsMaintenanceTask $script:agentMaintenanceTaskName $script:agentUpdater 'agent'
     Assert-ProtectedTree $script:agentProductCode $script:writers
     Assert-ProtectedTree $script:agentProductData ($script:writers + @($script:localServiceSid))
     # No entry names the installing account, so any administrator or SYSTEM can later verify and uninstall the Agent.
@@ -252,6 +258,7 @@ try {
     # so Agent Setup can install the Agent product beside Core on this single runner.
     $installer = Join-Path $repositoryRoot 'installer/pilot'
     Import-Module (Join-Path $installer 'PilotInstaller.psm1') -Force -DisableNameChecking
+    Remove-SetupAcceptanceCentralMaintenance
     Invoke-PilotInstall -Component UninstallAgent -CodeDirectory $agentCode -DataDirectory $agentData -TimeoutSeconds 60 | Out-Null
     $devices = Get-SetupDeviceCount
     Assert-AgentSetupAbsent 'Before Agent Setup' $devices
@@ -288,6 +295,7 @@ try {
     $firstPath = Write-AgentSetupCode 'first' ([string]$first.code)
     Assert-SetupAcceptance ((Invoke-AgentSetup @('/quiet', '/codefile', $firstPath)) -eq 0) 'Silent Agent Setup did not install and enroll the Agent.'
     $endpointId = Assert-AgentSetupInstalled $address $pin $since
+    Wait-AgentWindowsMaintenance $endpointId $agentMaintenanceDirectory $since $since -TaskName $agentMaintenanceTaskName
     Assert-SetupAcceptance ((Get-SetupDeviceCount) -eq $devices + 1 -and -not ((Get-UnusedCodeIds) -ccontains [string]$first.id)) 'The enrolled code was not consumed exactly once.'
     Write-Output ('Agent Setup enrolled endpoint ' + $endpointId.ToString('D') + ' through ' + $address + ':' + $localNetworkPort)
     $held = (Get-SetupService 'SentinelAIAgent').ProcessId
@@ -342,6 +350,10 @@ try {
         (Get-SetupService 'SentinelAIAgent').ProcessId -ne $held) 'The SYSTEM update task did not install and start the newer Agent.'
     Assert-SetupAcceptance ((Assert-AgentSetupInstalled $address $pin $since) -eq $endpointId -and (Get-SetupDeviceCount) -eq $devices + 1) 'The updated Agent is not the same enrolled endpoint.'
     Wait-SetupAcceptance { [string](Invoke-SetupCoreRequest ('/api/admin/devices/' + $endpointId.ToString('D')) 'GET' $null $accessToken | ConvertFrom-Json).device.agentVersion -ceq ($offered + '.0') } 'Core did not receive the updated Agent version.' $script:TimeoutSeconds
+    # The signed Agent-only update restarts the reader. It must still be able to submit
+    # the snapshot produced by the separately installed SYSTEM task to this same endpoint.
+    $updatedAgentStart = (Get-Process -Id (Get-SetupService 'SentinelAIAgent').ProcessId).StartTime
+    Wait-AgentWindowsMaintenance $endpointId $agentMaintenanceDirectory (ConvertTo-SetupUtcTimestamp $updatedAgentStart) -TaskName $agentMaintenanceTaskName
     # The updated Agent finds itself current and removes the downloaded copy; a further run changes nothing.
     Wait-SetupAcceptance { @($staged | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0 } 'The updated Agent did not remove the installed package.' $script:TimeoutSeconds
     $held = (Get-SetupService 'SentinelAIAgent').ProcessId

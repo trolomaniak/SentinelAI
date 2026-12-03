@@ -49,6 +49,9 @@ $agentData = Join-Path $dataRoot 'Agent'
 $desktopCode = Join-Path $programRoot 'Desktop'
 $updaterCode = Join-Path $programRoot 'Updater'
 $setupData = Join-Path $dataRoot 'Setup'
+$maintenanceTaskPath = '\SentinelAI Maintenance\'
+$centralMaintenanceTaskName = 'SentinelAI Windows Maintenance'
+$centralMaintenanceDirectory = Join-Path $dataRoot 'WindowsMaintenance'
 $setupHostRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'SentinelAI-SetupHost'
 $desktopExecutable = Join-Path $desktopCode 'SentinelAI.Desktop.exe'
 $coreSid = 'S-1-5-80-1772522954-4099193962-4247269631-2556497313-4219375900'
@@ -60,6 +63,9 @@ foreach ($name in @('SentinelAICore', 'SentinelAIAgent')) {
     if ($null -ne (Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $name + "'"))) {
         throw 'Setup acceptance requires no existing SentinelAI services.'
     }
+}
+if (@(Get-ScheduledTask -TaskPath $maintenanceTaskPath -TaskName $centralMaintenanceTaskName -ErrorAction SilentlyContinue).Count -ne 0) {
+    throw 'Setup acceptance requires no existing SentinelAI Windows maintenance task.'
 }
 $portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 5000)
 try { $portProbe.Start() } finally { $portProbe.Stop() }
@@ -200,11 +206,11 @@ function Assert-SetupAcceptance([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
     $script:assertionCount++
 }
-function Wait-SetupAcceptance([scriptblock]$Condition, [string]$Message, [int]$Seconds = 30) {
+function Wait-SetupAcceptance([scriptblock]$Condition, [string]$Message, [int]$Seconds = 30, [int]$PollMilliseconds = 100) {
     $elapsed = [Diagnostics.Stopwatch]::StartNew()
     while ($elapsed.Elapsed.TotalSeconds -lt $Seconds) {
         if (& $Condition) { $script:assertionCount++; return }
-        Start-Sleep -Milliseconds 100
+        Start-Sleep -Milliseconds $PollMilliseconds
     }
     throw $Message
 }
@@ -752,22 +758,132 @@ function Get-AgentTelemetry([Guid]$EndpointId) {
     $detail = Invoke-SetupCoreRequest ('/api/admin/devices/' + $EndpointId.ToString('D')) 'GET' $null $script:accessToken | ConvertFrom-Json
     return $detail.securityTelemetry
 }
-function Wait-AgentWindowsMaintenance([Guid]$EndpointId) {
+function Assert-SetupWindowsMaintenanceTask([string]$Name, [string]$Updater, [string]$Product) {
+    $tasks = @(Get-ScheduledTask -TaskPath $script:maintenanceTaskPath -TaskName $Name -ErrorAction SilentlyContinue)
+    $user = if ($tasks.Count -eq 1) { [string]$tasks[0].Principal.UserId } else { '' }
+    $sid = if ($user -like 'S-1-*' -or $user.Length -eq 0) { $user } else { ([Security.Principal.NTAccount]$user).Translate([Security.Principal.SecurityIdentifier]).Value }
+    Assert-SetupAcceptance ($tasks.Count -eq 1 -and [string]$tasks[0].State -cne 'Disabled' -and
+        @($tasks[0].Actions).Count -eq 1 -and [string]$tasks[0].Actions[0].Execute -ceq ('"' + $Updater + '"') -and
+        [string]$tasks[0].Actions[0].Arguments -ceq ('collect-windows-maintenance ' + $Product) -and $sid -ceq 'S-1-5-18') (
+        'Setup did not register the fixed SYSTEM Windows maintenance task for ' + $Product + '.')
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $folder = $scheduler.GetFolder($script:maintenanceTaskPath.TrimEnd('\'))
+    $writers = @('S-1-5-32-544', 'S-1-5-18')
+    foreach ($entry in @($folder, $folder.GetTask($Name))) {
+        $acl = [Security.AccessControl.RawSecurityDescriptor]::new([string]$entry.GetSecurityDescriptor(7))
+        Assert-SetupAcceptance ($acl.Owner.Value -cin $writers -and $null -ne $acl.DiscretionaryAcl -and
+            ($acl.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -ne 0) (
+            'The Windows maintenance scheduler entry did not have a protected SYSTEM or Administrators owner.')
+        $allowed = @($acl.DiscretionaryAcl | ForEach-Object {
+            Assert-SetupAcceptance ($_ -is [Security.AccessControl.CommonAce] -and
+                $_.AceType -eq [Security.AccessControl.AceType]::AccessAllowed -and $_.AccessMask -ne 0 -and
+                $_.SecurityIdentifier.Value -cin $writers) 'An unrelated identity has Windows maintenance scheduler access.'
+            $_.SecurityIdentifier.Value
+        })
+        Assert-SetupAcceptance ($allowed.Count -eq 2 -and $allowed -ccontains $writers[0] -and $allowed -ccontains $writers[1]) (
+            'The Windows maintenance scheduler entry does not admit both SYSTEM and Administrators.')
+    }
+}
+function Assert-SetupWindowsMaintenanceSnapshot([string]$Directory, [string]$Snapshot) {
+    $writers = @('S-1-5-32-544', 'S-1-5-18')
+    Assert-ProtectedTree $Directory $writers
+    Assert-SetupAcceptance (Get-Acl -LiteralPath $Directory).AreAccessRulesProtected 'The Windows maintenance directory inherited its ACL.'
+    $file = Get-Item -LiteralPath $Snapshot -Force
+    Assert-SetupAcceptance ($file.Length -gt 0 -and $file.Length -le 256KB -and -not $file.LinkType) 'The Windows maintenance snapshot is empty, oversized, or a link.'
+    $read = [int][Security.AccessControl.FileSystemRights]::Read
+    $readExecute = [int][Security.AccessControl.FileSystemRights]::ReadAndExecute
+    $mutation = [int]([Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete -bor
+        [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+        [Security.AccessControl.FileSystemRights]::TakeOwnership)
+    Assert-ServiceAcl $Directory $script:agentServiceSid $readExecute $mutation
+    Assert-ServiceAcl $Snapshot $script:agentServiceSid $read $mutation
+    foreach ($path in @($Directory, $Snapshot)) {
+        foreach ($writer in $writers) {
+            Assert-ServiceAcl $path $writer ([int][Security.AccessControl.FileSystemRights]::Modify) 0
+        }
+        foreach ($rule in (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and [int]$rule.FileSystemRights -ne 0) {
+                Assert-SetupAcceptance ($rule.IdentityReference.Value -cin ($writers + @($script:agentServiceSid))) 'The Windows maintenance cache admitted an unrelated identity.'
+            }
+        }
+    }
+}
+function Remove-SetupAcceptanceCentralMaintenance {
+    # This fixture can remove Core and Agent separately, or keep Core for Agent Setup. Use the
+    # production ownership checks when the fixture removes its central maintenance components.
+    if (Test-Path -LiteralPath (Join-Path $script:setupData 'windows-maintenance.json')) {
+        & {
+            . (Join-Path $script:repositoryRoot 'installer/setup/SetupWorker.ps1')
+            Remove-SetupMaintenanceTask (Get-SetupLocations) 'central'
+        }
+    }
+}
+function ConvertTo-SetupUtcTimestamp($Value) {
+    # Windows PowerShell returns JSON timestamps as strings. Newer PowerShell may return native dates.
+    if ($Value -is [DateTimeOffset]) { return $Value.ToUniversalTime() }
+    if ($Value -is [DateTime]) { return [DateTimeOffset]($Value.ToUniversalTime()) }
+    $at = [DateTimeOffset]::MinValue
+    if ([DateTimeOffset]::TryParse([string]$Value, [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::None, [ref]$at)) { return $at.ToUniversalTime() }
+    return [DateTimeOffset]::MinValue
+}
+function Wait-AgentWindowsMaintenance([Guid]$EndpointId, [string]$SnapshotDirectory,
+    [DateTimeOffset]$ReportSince = [DateTimeOffset]::MinValue, [DateTimeOffset]$SnapshotSince = [DateTimeOffset]::MinValue,
+    [string]$TaskName) {
     $devicePath = '/api/windows-maintenance/' + $EndpointId.ToString('D')
     $availability = @('collected', 'unsupported', 'accessDenied', 'unavailable')
-    Wait-SetupAcceptance {
+    $snapshotPath = if ($SnapshotDirectory) { Join-Path $SnapshotDirectory 'observation.json' } else { $null }
+    $read = {
         $detail = Invoke-SetupCoreRequest $devicePath 'GET' $null $script:accessToken | ConvertFrom-Json
-        $null -ne $detail.report -and [int]$detail.report.schemaVersion -eq 1 -and
+        $valid = $null -ne $detail.report -and [int]$detail.report.schemaVersion -eq 1 -and
             [string]$detail.report.endpointId -ceq $EndpointId.ToString('D') -and
             [string]$detail.endpoint.reportFreshness -ceq 'fresh' -and
+            (ConvertTo-SetupUtcTimestamp $detail.report.collectedUtc) -ge $ReportSince -and
             [string]$detail.report.restart.bootAvailability -ceq 'collected' -and
             $null -ne $detail.report.restart.lastBootUtc -and
             $availability -ccontains [string]$detail.report.missingUpdates.availability -and
             $availability -ccontains [string]$detail.report.failures.availability
-    } 'The enrolled Agent did not deliver a fresh Windows maintenance observation with the machine start time.' $script:TimeoutSeconds
+        if (-not $valid -or -not $snapshotPath) { return $valid }
+        if ([string]$detail.endpoint.updatesFreshness -cne 'fresh' -or
+            [string]$detail.report.missingUpdates.availability -cne 'collected' -or
+            [string]$detail.report.failures.availability -cne 'collected' -or
+            $null -eq $detail.report.PSObject.Properties['updatesCollectedUtc']) { return $false }
+        $snapshot = [IO.File]::ReadAllText($snapshotPath) | ConvertFrom-Json
+        $snapshotAt = ConvertTo-SetupUtcTimestamp $snapshot.collectedUtc
+        return [int]$snapshot.schemaVersion -eq 1 -and $snapshotAt -gt [DateTimeOffset]::MinValue -and $snapshotAt -ge $SnapshotSince -and
+            [string]$snapshot.missingUpdates.availability -ceq 'collected' -and
+            [string]$snapshot.failures.availability -ceq 'collected' -and
+            (ConvertTo-SetupUtcTimestamp $detail.report.updatesCollectedUtc) -eq $snapshotAt -and
+            $detail.report.missingUpdates.totalCount -eq $snapshot.missingUpdates.totalCount -and
+            @($detail.report.failures.items).Count -eq @($snapshot.failures.items).Count
+    }
+    try {
+        if ($snapshotPath) {
+            Wait-SetupAcceptance { Test-Path -LiteralPath $snapshotPath -PathType Leaf } (
+                'The installed SYSTEM task did not write the Windows maintenance snapshot.') $script:TimeoutSeconds 500
+            Assert-SetupWindowsMaintenanceSnapshot $SnapshotDirectory $snapshotPath
+        }
+        Wait-SetupAcceptance $read 'The enrolled Agent did not deliver a fresh Windows maintenance observation from its expected sources.' $script:TimeoutSeconds 500
+    } catch {
+        try {
+            if ($TaskName) {
+                $task = Get-ScheduledTask -TaskPath $script:maintenanceTaskPath -TaskName $TaskName
+                $info = Get-ScheduledTaskInfo -TaskPath $script:maintenanceTaskPath -TaskName $TaskName
+                Write-Host ('Windows maintenance task state=' + [string]$task.State + ', lastResult=' + [string]$info.LastTaskResult)
+            }
+            if ($snapshotPath -and (Test-Path -LiteralPath $snapshotPath -PathType Leaf)) {
+                $snapshot = [IO.File]::ReadAllText($snapshotPath) | ConvertFrom-Json
+                Write-Host ('Windows maintenance snapshot availability: catalog=' + [string]$snapshot.missingUpdates.availability +
+                    ', failures=' + [string]$snapshot.failures.availability)
+            }
+        } catch { }
+        throw
+    }
     $detail = Invoke-SetupCoreRequest $devicePath 'GET' $null $script:accessToken | ConvertFrom-Json
     # Print only availability. The runner's actual update titles and error history are not test inputs.
-    Write-Output ('Installed Agent Windows maintenance: catalog=' + [string]$detail.report.missingUpdates.availability +
+    $label = if ($snapshotPath) { 'Installed LocalService Agent (SYSTEM snapshot)' } else { 'Console Agent' }
+    Write-Host ($label + ' Windows maintenance: catalog=' + [string]$detail.report.missingUpdates.availability +
         ', failures=' + [string]$detail.report.failures.availability + ', restart=' + [string]$detail.report.restart.availability +
         ', boot=' + [string]$detail.report.restart.bootAvailability)
 }
@@ -1333,7 +1449,8 @@ try {
     Write-Output ('Installed Agent telemetry sources: ' + ((@('bitLocker', 'antivirus', 'defender', 'localAdministrators', 'pendingReboot', 'services', 'software') |
         ForEach-Object { $_ + '=' + [string]$telemetry.$_.availability }) -join ', ') + ', updatePolicy=' + [string]$telemetry.windowsUpdate.policyAvailability +
         ', updateResults=' + [string]$telemetry.windowsUpdate.resultsAvailability)
-    Wait-AgentWindowsMaintenance $endpointId
+    Assert-SetupWindowsMaintenanceTask $centralMaintenanceTaskName (Join-Path $updaterCode 'SentinelAI.Updater.exe') 'central'
+    Wait-AgentWindowsMaintenance $endpointId $centralMaintenanceDirectory $installationSince $installationSince -TaskName $centralMaintenanceTaskName
     Test-SetupLocalNetwork
 
     Use-SetupWindow $setup
@@ -1466,8 +1583,10 @@ try {
                 $installer = Join-Path $repositoryRoot 'installer/pilot'
                 Import-Module (Join-Path $installer 'PilotInstaller.psm1') -Force -DisableNameChecking
                 try {
-                    if ($null -ne (Get-SetupService 'SentinelAIAgent')) {
-                        Invoke-PilotInstall -Component UninstallAgent -CodeDirectory $agentCode -DataDirectory $agentData -TimeoutSeconds 60 | Out-Null
+                    try { Remove-SetupAcceptanceCentralMaintenance } finally {
+                        if ($null -ne (Get-SetupService 'SentinelAIAgent')) {
+                            Invoke-PilotInstall -Component UninstallAgent -CodeDirectory $agentCode -DataDirectory $agentData -TimeoutSeconds 60 | Out-Null
+                        }
                     }
                 } finally {
                     if ($null -ne (Get-SetupService 'SentinelAICore')) {

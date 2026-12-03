@@ -136,11 +136,13 @@ internal sealed class WindowsMaintenanceStore(AdminStore admins, TimeProvider ti
         var missing = report?.MissingUpdates;
         var failures = report?.Failures;
         var restart = report?.Restart;
+        var updatesCollectedUtc = report is not null ? WindowsMaintenanceContract.GetUpdatesCollectedUtc(report) : null;
         return (new WindowsMaintenanceEndpointSummary(endpointId, reader.GetString(1),
             Freshness(report?.CollectedUtc, now, WindowsMaintenanceReadContract.ReportFreshHours), report?.CollectedUtc, receivedUtc,
             missing?.Availability, Freshness(missing?.CatalogLastSearchUtc, now, WindowsMaintenanceReadContract.CatalogFreshHours),
             missing?.CatalogLastSearchUtc, missing?.TotalCount, failures?.Availability, failures?.Items?.Count, failures?.Truncated,
-            restart?.Availability, RestartStatus(restart), restart?.BootAvailability, restart?.LastBootUtc), report);
+            restart?.Availability, RestartStatus(restart), restart?.BootAvailability, restart?.LastBootUtc, updatesCollectedUtc,
+            Freshness(updatesCollectedUtc, now, WindowsMaintenanceReadContract.UpdatesFreshHours)), report);
     }
 
     private static WindowsMaintenanceReport? ReadReport(string json, Guid endpointId)
@@ -171,12 +173,13 @@ internal sealed class WindowsMaintenanceStore(AdminStore admins, TimeProvider ti
         if (summary.ReportFreshness != "fresh") return ["checkTelemetry"];
 
         var actions = new List<string>(5);
-        if (summary.FailureAvailability != TelemetryAvailability.Collected || summary.RestartStatus == "unknown" ||
+        var updatesFresh = summary.UpdatesFreshness == "fresh";
+        if (!updatesFresh || summary.FailureAvailability != TelemetryAvailability.Collected || summary.RestartStatus == "unknown" ||
             summary.BootAvailability != TelemetryAvailability.Collected)
             actions.Add("checkTelemetry");
         if (summary.CatalogFreshness != "fresh") actions.Add("refreshCatalog");
-        if (summary.FailureCount > 0) actions.Add("reviewFailures");
-        if (summary.CatalogFreshness == "fresh" && summary.MissingTotalCount > 0) actions.Add("planUpdates");
+        if (updatesFresh && summary.FailureCount > 0) actions.Add("reviewFailures");
+        if (updatesFresh && summary.CatalogFreshness == "fresh" && summary.MissingTotalCount > 0) actions.Add("planUpdates");
         if (summary.RestartStatus == "pending") actions.Add("planRestart");
         return actions;
     }

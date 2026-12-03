@@ -165,7 +165,10 @@ internal static class BackupRestoreTests
             configureBuilder: builder => builder.Services.AddSingleton<TimeProvider>(clock));
         var maintenance = app.Services.GetRequiredService<WindowsMaintenanceStore>();
         var now = clock.GetUtcNow();
-        var report = WindowsMaintenanceApiTests.SampleReport(source.Endpoints[0].EndpointId, now.AddMinutes(-1), now.AddMinutes(-2));
+        var report = WindowsMaintenanceApiTests.SampleReport(source.Endpoints[0].EndpointId, now.AddMinutes(-1), now.AddMinutes(-2)) with
+        {
+            UpdatesCollectedUtc = now.AddMinutes(-2)
+        };
         await maintenance.RecordLatestAsync(report, now, default);
         return report;
     }
