@@ -20,7 +20,7 @@ using SentinelAI.Core.History;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Recovery;
 
-internal static class BackupRestoreTests
+internal static partial class BackupRestoreTests
 {
     private const string Password = "Synthetic-Backup-Recovery-Only!";
     private const string Administrator = "synthetic-recovery-admin";
@@ -58,6 +58,7 @@ internal static class BackupRestoreTests
             await VerifyRestoreRollbackAndCommitAsync(root, snapshot, archive, keyFile, key, source, archivedVerification, archivedProfile,
                 archivedMaintenance);
             await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source);
+            await VerifyOperatorAccessRecoveryAsync(root, snapshot, keyFile, key, source.Identity);
             foreach (var phase in new[] { "capturing", "captured", "prepared", "databaseReplaced", "applied" })
                 await VerifyInterruptedAsync(root, snapshot, archive, keyFile, key, phase);
             await VerifyTerminalCleanupAsync(root, snapshot, archive, keyFile, key);

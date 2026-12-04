@@ -63,7 +63,8 @@ public partial class AlertsView : UserControl
 
     private async void OnSaveStatus(object sender, RoutedEventArgs e)
     {
-        if (Model is { ProposedStatus: { } status, CanSaveStatus: true } model)
+        if (Window.GetWindow(this)?.DataContext is ShellViewModel { CanEditTriage: true } &&
+            Model is { ProposedStatus: { } status, CanSaveStatus: true } model)
             await model.SaveStatusAsync(status);
         PageScroller.ScrollToTop();
     }

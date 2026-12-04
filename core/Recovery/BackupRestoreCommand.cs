@@ -324,6 +324,11 @@ internal static class BackupRestoreCommand
             }
             else if (File.Exists(current))
             {
+                // Operator credentials have their own lifecycle. Keep readable current security state even when
+                // the chosen business-data archive predates operator access, or unrelated current data is damaged.
+                await using (var currentAccounts = OpenDatabase(current, writable: false))
+                    await OperatorAccountStore.PreserveReadableRegistryAsync(currentAccounts, connection, transaction, cancellationToken);
+
                 // A point-in-time restore must not silently re-enable credentials revoked after that point.
                 // Other tables can be damaged while this security state remains readable.
                 foreach (var revoked in await ReadRevocationsAsync(current, cancellationToken))
@@ -443,6 +448,7 @@ internal static class BackupRestoreCommand
             """;
         command.Parameters.AddWithValue("$cutoff", now.AddHours(-24).UtcTicks);
         if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) != 1) return false;
+        if (!await OperatorAccountStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken)) return false;
 
         // A pre-profile database is still a valid migration target. A configured profile is operator data.
         command.Parameters.Clear();

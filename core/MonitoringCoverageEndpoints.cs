@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Globalization;
 using SentinelAI.Contracts.Monitoring;
 using SentinelAI.Core.Persistence;
@@ -11,7 +12,7 @@ internal static class MonitoringCoverageEndpoints
 
     internal static void MapMonitoringCoverageEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization();
+        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
         group.MapGet("", async (HttpContext context, MonitoringCoverageReadStore coverage, CancellationToken cancellationToken) =>
         {
             var query = context.Request.Query;

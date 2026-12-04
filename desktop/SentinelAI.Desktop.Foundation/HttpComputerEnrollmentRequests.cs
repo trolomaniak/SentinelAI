@@ -133,6 +133,7 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: return new(ComputerEnrollmentOutcome.Unauthenticated);
+            case HttpStatusCode.Forbidden: return new(ComputerEnrollmentOutcome.Forbidden);
             case HttpStatusCode.NotFound: return new(ComputerEnrollmentOutcome.NotFound);
             case HttpStatusCode.Conflict: return new(ComputerEnrollmentOutcome.Conflict);
             case HttpStatusCode.BadRequest: return new(ComputerEnrollmentOutcome.Rejected);

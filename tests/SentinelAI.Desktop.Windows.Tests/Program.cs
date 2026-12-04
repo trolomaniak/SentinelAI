@@ -180,6 +180,7 @@ internal static partial class Program
             bindingSource.Switch.Level = originalLevel;
         }
         await AuthenticationViewsAsync();
+        await OperatorAuthenticationViewsAsync();
         await DevicesViewsAsync();
         await AlertsViewsAsync();
         await RiskReportsViewsAsync();
@@ -201,6 +202,7 @@ internal static partial class Program
         await ResponseCasesViewsAsync();
         await SecurityProfilesViewsAsync();
         await WindowsMaintenanceViewsAsync();
+        await AccountsSessionsViewsAsync();
         await PolishViewsAsync();
         await BrowserlessViewsAsync();
         await LocalServiceStatusAsync();

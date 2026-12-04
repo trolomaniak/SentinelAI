@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
@@ -14,7 +15,7 @@ internal static class DefenderResponseEndpoints
 
     internal static void MapDefenderResponseEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization();
+        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
         group.MapGet("/{endpointId:guid}/{detectionId:guid}", async (Guid endpointId, Guid detectionId, HttpContext context,
             DefenderResponseReadStore detections, CancellationToken cancellationToken) =>
         {
@@ -58,7 +59,7 @@ internal static class DefenderResponseEndpoints
                 app.Logger.LogWarning("Defender case creation failed ({ErrorType}).", error.GetType().Name);
                 return Results.StatusCode(StatusCodes.Status500InternalServerError);
             }
-        });
+        }).RequireAuthorization(OperatorAccessEndpoints.WorkPolicy);
     }
 
     private static bool TryReadPage(IQueryCollection query, out int offset, out int limit)

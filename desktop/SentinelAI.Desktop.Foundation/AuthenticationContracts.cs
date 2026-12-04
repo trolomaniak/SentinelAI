@@ -7,7 +7,10 @@ public enum AuthenticationOutcome
     Throttled,
     Unavailable,
     UntrustedConnection,
-    InvalidResponse
+    InvalidResponse,
+    MfaRequired,
+    InvalidMfaCode,
+    MfaExpired
 }
 
 public enum SessionStatus
@@ -19,15 +22,48 @@ public enum SessionStatus
     UntrustedConnection
 }
 
-public sealed record AuthenticationResult(AuthenticationOutcome Outcome, string? Username = null);
-public sealed record SessionResult(SessionStatus Status, string? Username = null);
+public enum OperatorRole
+{
+    Administrator,
+    Technician,
+    Reader
+}
+
+public enum MfaChallengeMode
+{
+    Verify,
+    Enroll
+}
+
+public sealed record MfaChallenge(Guid Id, MfaChallengeMode Mode, DateTimeOffset ExpiresUtc,
+    string? Secret = null, IReadOnlyList<string>? RecoveryCodes = null)
+{
+    public override string ToString() => nameof(MfaChallenge);
+}
+
+public sealed record AuthenticationResult(AuthenticationOutcome Outcome, string? Username = null,
+    OperatorRole Role = OperatorRole.Administrator, MfaChallenge? Challenge = null)
+{
+    public override string ToString() => Outcome.ToString();
+}
+
+public sealed record SessionResult(SessionStatus Status, string? Username = null, OperatorRole Role = OperatorRole.Administrator);
 
 /// <summary>Core verifies credentials; implementations retain no passwords and expose no bearer tokens.</summary>
 public interface IAuthenticationClient : IDisposable
 {
     Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password, CancellationToken cancellationToken);
+    Task<AuthenticationResult> SignInForMfaEnrollmentAsync(string username, ReadOnlyMemory<char> password,
+        CancellationToken cancellationToken) => Task.FromResult(new AuthenticationResult(AuthenticationOutcome.InvalidResponse));
+    Task<AuthenticationResult> CompleteMfaAsync(Guid challengeId, ReadOnlyMemory<char> code, CancellationToken cancellationToken) =>
+        Task.FromResult(new AuthenticationResult(AuthenticationOutcome.InvalidResponse));
     Task<SessionResult> ValidateSessionAsync(CancellationToken cancellationToken);
     void SignOut();
+    Task SignOutAsync(CancellationToken cancellationToken)
+    {
+        SignOut();
+        return Task.CompletedTask;
+    }
 }
 
 public enum AdministratorSetupState

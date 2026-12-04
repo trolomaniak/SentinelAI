@@ -11,7 +11,7 @@ public sealed record IssuedComputerCode(Guid Id, string Code, DateTimeOffset Exp
 }
 public sealed record UnusedComputerCode(Guid Id, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc);
 
-public enum ComputerEnrollmentOutcome { Success, Unauthenticated, Unavailable, UntrustedConnection, InvalidResponse, TooLarge, NotFound, Conflict, Rejected }
+public enum ComputerEnrollmentOutcome { Success, Unauthenticated, Unavailable, UntrustedConnection, InvalidResponse, TooLarge, NotFound, Conflict, Rejected, Forbidden }
 public sealed record ComputerEnrollmentResult<T>(ComputerEnrollmentOutcome Outcome, T? Value = default) where T : class;
 
 public interface IComputerEnrollmentClient

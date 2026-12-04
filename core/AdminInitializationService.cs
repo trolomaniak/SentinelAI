@@ -7,6 +7,7 @@ namespace SentinelAI.Core;
 
 internal sealed class AdminInitializationService(
     AdminStore admins,
+    OperatorAccountStore operators,
     DeviceStore devices,
     EnrollmentStore enrollments,
     InventoryStore inventories,
@@ -30,6 +31,7 @@ internal sealed class AdminInitializationService(
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await admins.InitializeAsync(allowBootstrap: !hostingMode.IsWindowsService, cancellationToken);
+        await operators.InitializeAsync(cancellationToken);
         await devices.InitializeAsync(cancellationToken);
         await enrollments.InitializeAsync(cancellationToken);
         await inventories.InitializeAsync(cancellationToken);

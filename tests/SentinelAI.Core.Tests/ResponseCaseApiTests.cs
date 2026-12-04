@@ -58,6 +58,7 @@ internal static partial class DefenderDetectionApiTests
         string directory, ManualTime clock, DateOnly today, string username, string password)
     {
         await using var app = BuildResponseHost(directory, clock);
+        await SeedLegacyCaseAdministratorsAsync(app, username, password);
         using var client = await StartAsync(app);
         try
         {
@@ -127,7 +128,7 @@ internal static partial class DefenderDetectionApiTests
                 commented.Comments[0].Text == "Synthetic investigation\nPending follow-up.",
                 "Comments did not preserve multiline text or attribute it to the authenticated administrator.");
 
-            var legacy = await VerifyLegacyCaseAsync(app, client, token, clock, username);
+            var legacy = await VerifyLegacyCaseAsync(app, client, token, clock);
             var alternateToken = await LoginAsync(client, SecondAdministrator, password);
             await ExpectCaseAsync(client, alternateToken, HttpMethod.Post, CasesPath, HttpStatusCode.Conflict, create);
             var replied = await ReadCaseWriteAsync(client, alternateToken, HttpMethod.Post, path + "/comments",
@@ -171,8 +172,22 @@ internal static partial class DefenderDetectionApiTests
             new ResponseCaseCreate(Guid.NewGuid(), new(new string('x', ResponseCaseContract.MaximumRequestBytes), null, null, "open")));
     }
 
+    private static async Task SeedLegacyCaseAdministratorsAsync(WebApplication app, string username, string password)
+    {
+        await app.Services.GetRequiredService<AdminStore>().InitializeWithCredentialsAsync(username, password);
+        await using var connection = await OpenCaseFixtureDatabaseAsync(app);
+        await using var seed = connection.CreateCommand();
+        seed.CommandText = """
+            INSERT INTO Administrators (Username, PasswordHash)
+            SELECT $alternate, PasswordHash FROM Administrators WHERE Username = $current;
+            """;
+        seed.Parameters.AddWithValue("$alternate", SecondAdministrator);
+        seed.Parameters.AddWithValue("$current", username);
+        Check(await seed.ExecuteNonQueryAsync() == 1, "The second legacy administrator fixture could not be seeded.");
+    }
+
     private static async Task<ResponseCaseDetail> VerifyLegacyCaseAsync(WebApplication app, HttpClient client,
-        string token, ManualTime clock, string username)
+        string token, ManualTime clock)
     {
         var agent = await EnrollAsync(app, overLocalNetwork: true);
         var id = Guid.NewGuid();
@@ -184,17 +199,13 @@ internal static partial class DefenderDetectionApiTests
             seed.CommandText = """
                 INSERT INTO ResponseCases (CaseId, CreatedUtcTicks, CreatedBy) VALUES ($caseId, $created, $creator);
                 INSERT INTO DefenderCaseLinks (EndpointId, DetectionId, CaseId) VALUES ($endpoint, $detection, $caseId);
-                INSERT INTO Administrators (Username, PasswordHash)
-                SELECT $alternate, PasswordHash FROM Administrators WHERE Username = $current;
                 """;
             seed.Parameters.AddWithValue("$caseId", id.ToString("D"));
             seed.Parameters.AddWithValue("$created", created.UtcTicks);
             seed.Parameters.AddWithValue("$creator", LegacyCreator);
             seed.Parameters.AddWithValue("$endpoint", agent.EndpointId.ToString("D"));
             seed.Parameters.AddWithValue("$detection", detection.ToString("D"));
-            seed.Parameters.AddWithValue("$alternate", SecondAdministrator);
-            seed.Parameters.AddWithValue("$current", username);
-            Check(await seed.ExecuteNonQueryAsync() == 3, "The legacy case and second administrator fixture could not be seeded.");
+            Check(await seed.ExecuteNonQueryAsync() == 2, "The legacy case fixture could not be seeded.");
         }
         var defenderPath = ResponsePath(agent.EndpointId, detection);
         var opened = await OpenResponseCaseAsync(client, defenderPath, token);

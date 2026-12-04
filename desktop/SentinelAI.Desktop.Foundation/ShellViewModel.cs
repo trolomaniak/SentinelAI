@@ -11,6 +11,9 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly RefreshCommand _refreshCommand;
     private readonly NavigationCommand _navigateCommand;
+    private readonly IReadOnlyList<NavigationPage> _allPages;
+    private IReadOnlyList<NavigationPage> _pages;
+    private OperatorRole? _workspaceRole;
     private NavigationPage _currentPage;
     private string _coreStatusText = T("Core status not checked");
     private bool _isCheckingCore;
@@ -23,7 +26,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         _client = client;
         Version = version;
-        Pages = Array.AsReadOnly(new[]
+        _allPages = Array.AsReadOnly(new[]
         {
             new NavigationPage(PageId.Overview, T("Overview"), T("Your local security workspace.")),
             new NavigationPage(PageId.Devices, T("Devices"), T("Endpoint inventory and connection health.")),
@@ -38,8 +41,10 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
             new NavigationPage(PageId.Reports, T("Reports"), T("Local security reports.")),
             new NavigationPage(PageId.Notifications, T("Notifications"), T("Local security notifications and optional delivery.")),
             new NavigationPage(PageId.MonitoringCoverage, T("Monitoring coverage"), T("Endpoint data freshness, source availability and continuity.")),
-            new NavigationPage(PageId.Settings, T("Settings"), T("Local application settings and licensing."))
+            new NavigationPage(PageId.Settings, T("Settings"), T("Local application settings and licensing.")),
+            new NavigationPage(PageId.AccountsSessions, T("Accounts and sessions"), T("Manage operators, roles and sessions."))
         });
+        _pages = _allPages;
         _currentPage = Pages.Single(page => page.Id == PageId.Devices);
         _refreshCommand = new RefreshCommand(this);
         _navigateCommand = new NavigationCommand(this);
@@ -47,10 +52,32 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
 
     public string Title => T("SentinelAI");
     public string Version { get; }
-    public IReadOnlyList<NavigationPage> Pages { get; }
+    public IReadOnlyList<NavigationPage> Pages { get { lock (_gate) return _pages; } }
+    public bool CanAdminister { get { lock (_gate) return _workspaceRole is null or OperatorRole.Administrator; } }
+    public bool CanEditTriage { get { lock (_gate) return _workspaceRole != OperatorRole.Reader; } }
     public ICommand RefreshCoreCommand => _refreshCommand;
     public ICommand NavigateCommand => _navigateCommand;
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void SetWorkspaceRole(OperatorRole? role)
+    {
+        if (role is { } value && !Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(role));
+        lock (_gate)
+        {
+            if (_disposed || _workspaceRole == role) return;
+            _workspaceRole = role;
+            _pages = CanAdminister ? _allPages : Array.AsReadOnly(_allPages.Where(page =>
+                page.Id is PageId.Overview or PageId.Devices or PageId.Alerts or PageId.Risk or PageId.MonitoringCoverage or
+                    PageId.SoftwareCatalog or PageId.VulnerabilityCenter or PageId.WindowsMaintenance ||
+                role == OperatorRole.Technician && page.Id == PageId.ResponseCases).ToArray());
+            if (!_pages.Contains(_currentPage)) _currentPage = _pages.Single(page => page.Id == PageId.Devices);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Pages)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentPage)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanAdminister)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEditTriage)));
+            _navigateCommand.RaiseCanExecuteChanged();
+        }
+    }
 
     public NavigationPage CurrentPage
     {

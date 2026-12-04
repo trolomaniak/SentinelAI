@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using SentinelAI.Core.Persistence;
@@ -21,6 +22,6 @@ internal static class OperationsOverviewEndpoints
                 app.Logger.LogWarning("Operations overview read failed ({ErrorType}).", error.GetType().Name);
                 return Results.StatusCode(StatusCodes.Status500InternalServerError);
             }
-        }).RequireAuthorization();
+        }).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
     }
 }

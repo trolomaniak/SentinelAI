@@ -49,6 +49,9 @@
         <DataTemplate x:Key="MonitoringCoverageTemplate">
             <views:MonitoringCoverageView DataContext="{Binding MonitoringCoverage, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>
+        <DataTemplate x:Key="AccountsSessionsTemplate">
+            <views:AccountsSessionsView DataContext="{Binding AccountsSessions, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </DataTemplate>
     </Window.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
@@ -70,7 +73,8 @@
                                Foreground="{DynamicResource NavigationSecondaryBrush}" />
                 </StackPanel>
                 <ListBox x:Name="NavigationList" Grid.Row="1" Margin="12,28,12,12"
-                         ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=TwoWay}"
+                         ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=OneWay}"
+                         SelectionChanged="OnNavigationSelectionChanged"
                          Background="Transparent" BorderThickness="0"
                          ItemContainerStyle="{StaticResource NavigationItemStyle}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -127,6 +131,9 @@
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsNoticeVisible}" Value="True">
                                 <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding DataContext.CanAdminister, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
