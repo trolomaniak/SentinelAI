@@ -158,7 +158,7 @@ internal static class LocalNetworkRoutes
     private static readonly string[] AgentPaths =
     [
         "/api/agent/enroll", "/api/agent/enrollment-check", "/api/agent/heartbeat", "/api/agent/inventory",
-        "/api/agent/security-events", "/api/agent/security-telemetry"
+        "/api/agent/security-events", "/api/agent/security-telemetry", WindowsMaintenanceEndpoints.IngestRoute
     ];
 
     // MVP-7: the signed Agent package, read by enrolled Agents.

@@ -7,6 +7,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using Microsoft.Win32;
 using SentinelAI.Contracts.EndpointTelemetry;
+using SentinelAI.WindowsMaintenance;
 
 namespace SentinelAI.Agent;
 
@@ -382,39 +383,6 @@ public sealed class WindowsEndpointTelemetrySource : IEndpointTelemetrySource
 
     [DllImport("netapi32.dll")]
     private static extern int NetApiBufferFree(IntPtr buffer);
-}
-
-/// <summary>Late-bound OLE automation, so WMI and the Windows Update Agent need no interop package or type library.</summary>
-[SupportedOSPlatform("windows")]
-internal static class ComAutomation
-{
-    public static object Create(string progId)
-    {
-        var type = Type.GetTypeFromProgID(progId, throwOnError: false) ??
-                   throw new PlatformNotSupportedException($"{progId} is not registered.");
-        return Activator.CreateInstance(type) ?? throw new PlatformNotSupportedException($"{progId} could not be created.");
-    }
-
-    public static object? Get(object target, string name, params object?[] arguments) =>
-        Normalize(target.GetType().InvokeMember(name, BindingFlags.GetProperty, null, target, arguments,
-            CultureInfo.InvariantCulture));
-
-    public static object? Call(object target, string name, params object?[] arguments) =>
-        Normalize(target.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, target, arguments,
-            CultureInfo.InvariantCulture));
-
-    public static void Set(object target, string name, object value) =>
-        target.GetType().InvokeMember(name, BindingFlags.SetProperty, null, target, [value], CultureInfo.InvariantCulture);
-
-    public static void Release(object? value)
-    {
-        if (value is not null && Marshal.IsComObject(value))
-        {
-            Marshal.ReleaseComObject(value);
-        }
-    }
-
-    private static object? Normalize(object? value) => value is DBNull ? null : value;
 }
 
 /// <summary>A local WMI query through the scripting API (SWbemLocator), returning only the named properties.</summary>

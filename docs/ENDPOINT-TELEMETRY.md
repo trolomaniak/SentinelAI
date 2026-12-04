@@ -2,6 +2,8 @@
 
 The Agent collects a fixed, bounded set of endpoint security state that the configuration inventory cannot express: BitLocker, antivirus health, Microsoft Defender status, local Administrators membership, Windows Update configuration and results, pending restart markers, the state of important security services and the machine-wide installed applications that vulnerability management needs. It sends one report, `EndpointTelemetryReport` schema version 1 (`shared/contracts/EndpointTelemetryContracts.cs`), to Core every hour. Core keeps the newest accepted report per endpoint, evaluates four deterministic rules in the same transaction and shows the state in the native Desktop endpoint details.
 
+A separate maintenance report provides the Windows Update catalog of missing updates, installation failures, boot time and restart evidence for Desktop's maintenance workspace. [Windows updates and restarts](WINDOWS-MAINTENANCE.md)
+
 ## Unknown is never safe
 
 Every report section states how it was observed:

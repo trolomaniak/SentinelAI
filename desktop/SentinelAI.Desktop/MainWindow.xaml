@@ -22,6 +22,9 @@
         <DataTemplate x:Key="VulnerabilityCenterTemplate">
             <views:VulnerabilityCenterView DataContext="{Binding VulnerabilityCenter, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>
+        <DataTemplate x:Key="WindowsMaintenanceTemplate">
+            <views:WindowsMaintenanceView DataContext="{Binding WindowsMaintenance, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </DataTemplate>
         <DataTemplate x:Key="AlertsTemplate">
             <views:AlertsView DataContext="{Binding Alerts, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>

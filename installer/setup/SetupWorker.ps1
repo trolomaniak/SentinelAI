@@ -89,6 +89,7 @@ function Assert-SetupFreshTargets {
     $core = Get-CoreService
     if (-not $AllowStartedCore -and $null -ne $core) { throw 'Existing Core service.' }
     if ($AllowStartedCore -and ($null -eq $core -or $core.State -cne 'Running')) { throw 'Prepared Core service unavailable.' }
+    if ((Get-SetupMaintenanceState $Locations 'central').Proof) { throw 'Existing Windows maintenance installation.' }
 }
 
 function Set-SetupCodeAcl {
@@ -349,10 +350,12 @@ function Unregister-SetupScheduledTask {
 
 # SYSTEM by SID, quoted command (the path has spaces), never two at once, bounded; the action is the installed Updater.
 function New-SetupUpdateTaskDefinition {
-    param([string]$Description, [string]$Triggers, [string]$Updater, [string]$Arguments, [bool]$CatchUp)
+    param([string]$Description, [string]$Triggers, [string]$Updater, [string]$Arguments, [bool]$CatchUp,
+        [ValidateSet('PT1H','PT2M')][string]$ExecutionTimeLimit = 'PT1H', [switch]$Disabled)
     $command = [Security.SecurityElement]::Escape('"' + $Updater + '"')
     # PowerShell names ignore case: a $catchUp local would be the [bool] parameter and render True, which Task Scheduler rejects.
     $startWhenAvailable = if ($CatchUp) { 'true' } else { 'false' }
+    $enabledText = if ($Disabled) { 'false' } else { 'true' }
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -364,12 +367,212 @@ function New-SetupUpdateTaskDefinition {
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>$startWhenAvailable</StartWhenAvailable>
-    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
-    <Enabled>true</Enabled>
+    <ExecutionTimeLimit>$ExecutionTimeLimit</ExecutionTimeLimit>
+    <Enabled>$enabledText</Enabled>
   </Settings>
   <Actions Context="System"><Exec><Command>$command</Command><Arguments>$Arguments</Arguments></Exec></Actions>
 </Task>
 "@
+}
+
+$script:SetupMaintenanceFolder = 'SentinelAI Maintenance'
+$script:SetupMaintenanceDescription = 'Reads local Windows maintenance observations for SentinelAI.'
+$script:SetupMaintenanceSddl = 'O:BAG:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)'
+$script:SetupMaintenanceAdministrators = 'S-1-5-32-544'
+$script:SetupMaintenanceSystem = 'S-1-5-18'
+$script:SetupMaintenanceAgentSid = 'S-1-5-80-3260565588-2217304288-1438658577-528527895-932542736'
+
+function Get-SetupMaintenancePaths {
+    param($Locations, [ValidateSet('central','agent')][string]$Layout)
+    return @{
+        Cache = Join-Path $Locations.DataRoot 'WindowsMaintenance'
+        Receipt = Join-Path $Locations.SetupData 'windows-maintenance.json'
+        Task = $(if ($Layout -ceq 'central') { 'SentinelAI Windows Maintenance' } else { 'SentinelAI Agent Windows Maintenance' })
+        Updater = Join-Path $Locations.UpdaterCode 'SentinelAI.Updater.exe'
+        Arguments = 'collect-windows-maintenance ' + $Layout
+        Layout = $Layout
+    }
+}
+
+function Get-SetupMaintenanceFolder {
+    $folders = (Get-SetupTaskRoot).GetFolders(0)
+    for ($index = 1; $index -le $folders.Count; $index++) {
+        $folder = $folders.Item($index)
+        if ($folder.Name -ieq $script:SetupMaintenanceFolder) { return $folder }
+    }
+    return $null
+}
+
+function Assert-SetupMaintenanceSchedulerAcl {
+    param($Object)
+    $acl = New-Object Security.AccessControl.RawSecurityDescriptor ([string]$Object.GetSecurityDescriptor(7))
+    $owners = @($script:SetupMaintenanceAdministrators, $script:SetupMaintenanceSystem)
+    if ($acl.Owner.Value -notin $owners -or $null -eq $acl.DiscretionaryAcl -or
+        ($acl.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -eq 0) {
+        throw 'Unowned Windows maintenance scheduler entry.'
+    }
+    $allowed = @($acl.DiscretionaryAcl | ForEach-Object {
+        if ($_ -isnot [Security.AccessControl.CommonAce] -or $_.AceType -ne [Security.AccessControl.AceType]::AccessAllowed -or
+            $_.SecurityIdentifier.Value -notin $owners) { throw 'Unexpected Windows maintenance scheduler access.' }
+        $_.SecurityIdentifier.Value
+    })
+    if ($allowed.Count -ne 2 -or $owners[0] -notin $allowed -or $owners[1] -notin $allowed) { throw 'Incomplete Windows maintenance scheduler access.' }
+}
+
+function Assert-SetupMaintenanceTask {
+    param($Task, $Paths)
+    Assert-SetupMaintenanceSchedulerAcl $Task
+    $definition = $Task.Definition
+    if ($definition.RegistrationInfo.Description -cne $script:SetupMaintenanceDescription -or
+        $definition.Principal.UserId -notin @('S-1-5-18','SYSTEM','NT AUTHORITY\SYSTEM') -or
+        $definition.Principal.LogonType -ne 5 -or $definition.Principal.RunLevel -ne 1 -or
+        $definition.Actions.Count -ne 1 -or $definition.Triggers.Count -ne 2 -or
+        $definition.Settings.MultipleInstances -ne 2 -or
+        [Xml.XmlConvert]::ToTimeSpan([string]$definition.Settings.ExecutionTimeLimit) -ne [TimeSpan]::FromMinutes(2)) {
+        throw 'Unowned Windows maintenance task.'
+    }
+    $action = $definition.Actions.Item(1)
+    $hourly = $definition.Triggers.Item(1)
+    $boot = $definition.Triggers.Item(2)
+    if ($action.Type -ne 0 -or $action.Path -cne ('"' + $Paths.Updater + '"') -or
+        $action.Arguments -cne $Paths.Arguments -or -not [string]::IsNullOrEmpty($action.WorkingDirectory) -or
+        $hourly.Type -ne 1 -or -not $hourly.Enabled -or
+        [Xml.XmlConvert]::ToTimeSpan([string]$hourly.Repetition.Interval) -ne [TimeSpan]::FromHours(1) -or
+        $boot.Type -ne 8 -or -not $boot.Enabled -or
+        [Xml.XmlConvert]::ToTimeSpan([string]$boot.Delay) -ne [TimeSpan]::FromMinutes(1)) {
+        throw 'Unexpected Windows maintenance task action or schedule.'
+    }
+}
+
+function Assert-SetupMaintenanceCacheAcl {
+    param([string]$Path, [switch]$Directory)
+    $acl = Get-PilotAcl -Path $Path -Container ([bool]$Directory)
+    $owners = @($script:SetupMaintenanceAdministrators, $script:SetupMaintenanceSystem)
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $owners -or
+        ($Directory -and -not $acl.AreAccessRulesProtected)) { throw 'Unowned Windows maintenance cache.' }
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    if ($rules.Count -ne 3) { throw 'Unexpected Windows maintenance cache access.' }
+    $identities = @($rules | ForEach-Object {
+        $sid = $_.IdentityReference.Value
+        $rights = if ($sid -in $owners) { [Security.AccessControl.FileSystemRights]::FullControl }
+                  elseif ($sid -ceq $script:SetupMaintenanceAgentSid) { [Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize' }
+                  else { throw 'Unexpected Windows maintenance cache identity.' }
+        if ($_.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or $_.FileSystemRights -ne $rights -or
+            $_.PropagationFlags -ne [Security.AccessControl.PropagationFlags]::None -or
+            ($Directory -and ($_.IsInherited -or ($_.InheritanceFlags -band [Security.AccessControl.InheritanceFlags]::ObjectInherit) -eq 0))) {
+            throw 'Unexpected Windows maintenance cache rights.'
+        }
+        $sid
+    })
+    if (@($identities | Sort-Object -Unique).Count -ne 3) { throw 'Incomplete Windows maintenance cache access.' }
+}
+
+function Test-SetupMaintenancePath {
+    param([string]$Path, [switch]$Directory)
+    try { $attributes = [IO.File]::GetAttributes($Path) } catch {
+        $failure = $_.Exception.GetBaseException()
+        if ($failure -is [IO.FileNotFoundException] -or $failure -is [IO.DirectoryNotFoundException]) { return $false }
+        throw
+    }
+    if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+        [bool]($attributes -band [IO.FileAttributes]::Directory) -ne [bool]$Directory) {
+        throw 'Unexpected Windows maintenance file or directory type.'
+    }
+    return $true
+}
+
+function Get-SetupMaintenanceState {
+    param($Locations, [ValidateSet('central','agent')][string]$Layout)
+    $paths = Get-SetupMaintenancePaths $Locations $Layout
+    # Check the fixed entries without following links and check their parents even when the entries are missing.
+    $hasCache = Test-SetupMaintenancePath -Path $paths.Cache -Directory
+    $proof = Test-SetupMaintenancePath -Path $paths.Receipt
+    Assert-PilotTrustedPath -Path $paths.Cache -Tree
+    Assert-PilotTrustedPath -Path $paths.Receipt
+    $folder = Get-SetupMaintenanceFolder
+    if (-not $proof -and ($hasCache -or $null -ne $folder)) { throw 'Foreign Windows maintenance state.' }
+    if ($proof) {
+        $receipt = Read-PilotStrictJson -Json (Read-PilotUtf8Document -Path $paths.Receipt -MaximumBytes 256)
+        Assert-PilotObjectProperties -Object $receipt -Names @('format','layout')
+        if ($receipt.format -cne 'sentinelai-windows-maintenance-v1' -or $receipt.layout -cne $Layout) { throw 'Invalid Windows maintenance ownership.' }
+    }
+    if ($hasCache) {
+        Assert-SetupMaintenanceCacheAcl -Path $paths.Cache -Directory
+        foreach ($item in @(Get-ChildItem -LiteralPath $paths.Cache -Force)) {
+            if ($item.PSIsContainer -or ($item.Name -cne 'observation.json' -and $item.Name -cnotmatch '\Aobservation\.[0-9a-f]{32}\.tmp\z')) {
+                throw 'Foreign Windows maintenance cache entry.'
+            }
+            try { Assert-SetupMaintenanceCacheAcl -Path $item.FullName } catch {
+                # Atomic refresh may consume a listed temporary during the scan.
+                $failure = $_.Exception.GetBaseException()
+                if ($failure -isnot [IO.FileNotFoundException] -and $failure -isnot [IO.DirectoryNotFoundException]) { throw }
+            }
+        }
+    }
+    $task = $null
+    if ($null -ne $folder) {
+        Assert-SetupMaintenanceSchedulerAcl $folder
+        $tasks = $folder.GetTasks(1)
+        if ($folder.GetFolders(0).Count -ne 0 -or $tasks.Count -gt 1) { throw 'Foreign Windows maintenance scheduler entry.' }
+        if ($tasks.Count -eq 1) {
+            $task = $tasks.Item(1)
+            if ($task.Name -cne $paths.Task) { throw 'Foreign Windows maintenance task.' }
+            Assert-SetupMaintenanceTask $task $paths
+        }
+    }
+    return @{ Paths = $paths; Proof = $proof; HasCache = $hasCache; Folder = $folder; Task = $task }
+}
+
+function Sync-SetupMaintenanceTask {
+    param($Locations, [ValidateSet('central','agent')][string]$Layout, [switch]$Start)
+    $state = Get-SetupMaintenanceState $Locations $Layout
+    $paths = $state.Paths
+    [void](Assert-PilotPath -Path $paths.Updater -MustExist:$Start -File)
+    Assert-PilotTrustedPath -Path $paths.Updater
+    if (-not $state.Proof) {
+        $receipt = @{ format = 'sentinelai-windows-maintenance-v1'; layout = $Layout }
+        Write-PilotProtectedFile -Path $paths.Receipt -Content ($receipt | ConvertTo-Json -Compress) -Kind Receipt
+    }
+    if (-not $state.HasCache) { New-PilotDirectoryWithAcl -Path $paths.Cache -Kind WindowsMaintenance }
+    $folder = $state.Folder
+    if ($null -eq $folder) { $folder = (Get-SetupTaskRoot).CreateFolder($script:SetupMaintenanceFolder, $script:SetupMaintenanceSddl) }
+    $task = $state.Task
+    if ($null -eq $task) {
+        $triggers = '<TimeTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary><Repetition><Interval>PT1H</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><Enabled>true</Enabled></TimeTrigger><BootTrigger><Delay>PT1M</Delay><Enabled>true</Enabled></BootTrigger>'
+        $definition = New-SetupUpdateTaskDefinition -Description $script:SetupMaintenanceDescription -Triggers $triggers `
+            -Updater $paths.Updater -Arguments $paths.Arguments -CatchUp $true -ExecutionTimeLimit 'PT2M' -Disabled
+        # TASK_CREATE + TASK_DONT_ADD_PRINCIPAL_ACE. A colliding task is never overwritten.
+        $task = $folder.RegisterTask($paths.Task, $definition, 18, $null, $null, 5, $script:SetupMaintenanceSddl)
+    }
+    Assert-SetupMaintenanceSchedulerAcl $folder
+    Assert-SetupMaintenanceTask $task $paths
+    if ($Start) {
+        if (-not $task.Enabled) { $task.Enabled = $true }
+        [void]$task.Run($null)
+    }
+}
+
+function Suspend-SetupMaintenanceTask {
+    param($State)
+    $task = $State.Task
+    if ($null -eq $task) { return }
+    $task.Enabled = $false
+    if ($task.GetInstances(0).Count -ne 0) { $task.Stop(0) }
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ($task.GetInstances(0).Count -ne 0 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    if ($task.GetInstances(0).Count -ne 0) { throw 'Windows maintenance collection did not stop.' }
+}
+
+function Remove-SetupMaintenanceTask {
+    param($Locations, [ValidateSet('central','agent')][string]$Layout)
+    $state = Get-SetupMaintenanceState $Locations $Layout
+    Suspend-SetupMaintenanceTask $state
+    if ($null -ne $state.Task) { $state.Folder.DeleteTask($state.Paths.Task, 0) }
+    if ($null -ne $state.Folder -and $state.Folder.GetTasks(1).Count -eq 0 -and $state.Folder.GetFolders(0).Count -eq 0) {
+        (Get-SetupTaskRoot).DeleteFolder($script:SetupMaintenanceFolder, 0)
+    }
+    if ($state.HasCache) { Remove-Item -LiteralPath $state.Paths.Cache -Recurse -Force }
+    if ($state.Proof) { Remove-Item -LiteralPath $state.Paths.Receipt -Force }
 }
 
 # Held first, so it never starts a Setup during or after uninstall, then deleted.
@@ -519,14 +722,18 @@ function Invoke-SetupInstallation {
         Write-Output 'DONE'
         return
     }
+    $maintenancePending = $false
     try {
         # Recheck the exact owned registration and PID-bound health after token
         # issuance. No reusable administrator credential enters this process.
         Write-SetupProgress 'services'
         $started = Invoke-CoreServiceManagement -Action Start -CodeDirectory $locations.CoreCode -DataDirectory $locations.CoreData -TimeoutSeconds 60
         if ($started.component -cne 'Core') { throw 'Core service failed.' }
-        # Registered before the Agent first starts, so the task's own creation is not reported as a finding.
+        # Register product tasks before the first Agent starts reading the audit log.
         Sync-SetupCentralUpdateTask $locations
+        New-PilotProtectedDirectory -Path $locations.SetupData -Kind Container
+        $maintenancePending = $true
+        Sync-SetupMaintenanceTask $locations 'central'
         Write-SetupProgress 'agent'
         $agent = Invoke-PilotInstall -Component Agent @policy -CodeDirectory $locations.AgentCode -DataDirectory $locations.AgentData -EnrollmentToken $Request.enrollmentToken -TimeoutSeconds 180
         if ($agent.component -cne 'Agent') { throw 'Agent service failed.' }
@@ -534,7 +741,6 @@ function Invoke-SetupInstallation {
         Install-SetupAuxiliaryCode -Source (Join-Path $Request.workDirectory 'desktop') -Destination $locations.DesktopCode -Executable 'SentinelAI.Desktop.exe' -PublicRead
         # MVP-7: Desktop's Install now checks the Updater before Windows elevates it, so Users may read and run it.
         Install-SetupAuxiliaryCode -Source (Join-Path $bundle 'updater') -Destination $locations.UpdaterCode -Executable 'SentinelAI.Updater.exe' -PublicRead
-        New-PilotProtectedDirectory -Path $locations.SetupData -Kind Container
         Write-PilotProtectedFile -Path (Join-Path $locations.SetupData 'public-key.pem') -Content ([IO.File]::ReadAllText($root)) -Kind Receipt
         $receipt = @{ format = 'sentinelai-setup-v1'; keyId = $Request.keyId; environment = 'development'; channel = $Request.channel;
             desktopDirectory = $locations.DesktopCode; updaterDirectory = $locations.UpdaterCode;
@@ -545,8 +751,13 @@ function Invoke-SetupInstallation {
         Install-SetupShortcut -Directory $locations.Menu -DesktopDirectory $locations.DesktopCode
         Write-SetupProgress 'apps'
         Register-SetupFullApps -Locations $locations -WorkDirectory $Request.workDirectory -Version $Request.version
+        Sync-SetupMaintenanceTask $locations 'central' -Start
+        $maintenancePending = $false
         Write-Output 'DONE'
-    } finally { $Request.enrollmentToken = $null }
+    } finally {
+        $Request.enrollmentToken = $null
+        if ($maintenancePending) { Remove-SetupMaintenanceTask $locations 'central' }
+    }
 }
 
 function Assert-SetupRequest {

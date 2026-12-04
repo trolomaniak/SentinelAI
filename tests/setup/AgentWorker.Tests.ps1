@@ -64,6 +64,8 @@ if ($IsWindows -or $PSVersionTable.PSEdition -ceq 'Desktop') {
 
 # State: this product's receipt means Installed; any other trace of an Agent means Blocked and is never changed.
 $script:receipt = $null; $script:receiptFails = $false; $script:present = @(); $script:service = $null
+function Get-SetupMaintenanceState { param($Locations,$Layout); return @{ Proof = $false; Task = $script:maintenanceTask } }
+$script:maintenanceTask = $null
 function Read-AgentSetupReceipt { param($Locations); if ($script:receiptFails) { throw 'Synthetic receipt failure.' }; return $script:receipt }
 function Test-Path { param($LiteralPath); return $script:present -contains $LiteralPath }
 function Get-PilotService { return $script:service }
@@ -99,6 +101,11 @@ function Install-SetupAuxiliaryCode {
     $script:events.Add('updater')
 }
 function Register-AgentSetupUpdateTask { param($Locations); Assert-AgentTest ($Locations.UpdaterCode -ceq $locations.UpdaterCode) 'update task runs the installed Updater'; $script:events.Add('update-task') }
+function Sync-SetupMaintenanceTask {
+    param($Locations,$Layout,[switch]$Start)
+    Assert-AgentTest ($Locations.UpdaterCode -ceq $locations.UpdaterCode -and $Layout -ceq 'agent') 'Agent maintenance uses the installed updater'
+    $script:events.Add($(if ($Start) { 'maintenance-start' } else { 'maintenance-register' }))
+}
 function Install-SetupCachedInstaller {
     param($Source,$Directory,$Name)
     Assert-AgentTest ($Source -ceq (Join-Path (New-AgentTestRequest).workDirectory 'installer\setup.exe') -and $Directory -ceq $locations.InstallerCode -and $Name -ceq 'SentinelAI-Agent-Setup.exe') 'installed Setup copy'
@@ -141,7 +148,7 @@ Assert-AgentTest ($script:trustedPaths -ccontains $locations.CodeRoot -and $scri
     -not ($script:trustedPaths -ccontains [IO.Path]::GetDirectoryName($locations.CodeRoot)) -and
     -not ($script:trustedPaths -ccontains [IO.Path]::GetDirectoryName($locations.DataRoot))) 'the product roots are checked as targets, not their shared parents'
 # The ownership receipt comes right after the roots, so an interrupted install can always be uninstalled.
-Assert-AgentTest (($script:events -join ',') -ceq 'root,root,root,receipt,receipt,updater,update-task,installer,apps,install-Agent') 'install order'
+Assert-AgentTest (($script:events -join ',') -ceq 'root,root,root,receipt,receipt,updater,update-task,maintenance-register,installer,apps,install-Agent,maintenance-start') 'register maintenance before the Agent starts and activate it once the Agent enrolls'
 Assert-AgentTest (($script:output -join ',') -ceq 'PROGRESS|validate,PROGRESS|updater,PROGRESS|apps,PROGRESS|agent,DONE') 'install progress protocol'
 $script:fail = 'updater'
 Assert-AgentTest ((Invoke-AgentInstallTest) -and ($script:events -join ',') -ceq 'root,root,root,receipt,receipt,rollback' -and $script:SetupPhase -ceq 'updater') 'an Updater failure removes everything'
@@ -170,16 +177,28 @@ function Unregister-SetupApps { param($Key); Assert-AgentTest ($Key -ceq 'Sentin
 function Suspend-AgentSetupUpdateTask { $script:events.Add('update-task-hold'); return $true }
 function Resume-AgentSetupUpdateTask { $script:events.Add('update-task-resume') }
 function Unregister-AgentSetupUpdateTask { $script:events.Add('update-task-remove') }
+function Suspend-SetupMaintenanceTask {
+    param($State)
+    $State.Task.Enabled = $false
+    $script:events.Add('maintenance-task-hold')
+}
+function Remove-SetupMaintenanceTask {
+    param($Locations,$Layout)
+    Assert-AgentTest ($Locations.UpdaterCode -ceq $locations.UpdaterCode -and $Layout -ceq 'agent' -and -not $script:maintenanceTask.Enabled) 'uninstall removes only the owned stopped maintenance task'
+    $script:events.Add('maintenance-task-remove')
+}
 function Remove-SetupOwnedTree { param($Path); Assert-AgentTest ($Path -ceq $locations.CodeRoot) 'own code root'; $script:events.Add('code-remove') }
 function Remove-Item { param($LiteralPath,[switch]$Recurse,[switch]$Force); Assert-AgentTest ($LiteralPath -ceq $locations.DataRoot) 'own data root'; $script:events.Add('data-remove') }
 $script:present = @($locations.DataRoot)
+$script:maintenanceTask = [pscustomobject]@{ Enabled = $true }
 $script:events.Clear(); $script:services.Enqueue([pscustomobject]@{ Name = 'SentinelAIAgent' })
 Remove-AgentSetupInstallation $locations
-Assert-AgentTest (($script:events -join ',') -ceq 'update-task-hold,remove-service,update-task-remove,apps-remove,code-remove,data-remove') 'uninstall removes service, update task, Apps entry, code and data with the credential'
+Assert-AgentTest (($script:events -join ',') -ceq 'update-task-hold,maintenance-task-hold,remove-service,maintenance-task-remove,update-task-remove,apps-remove,code-remove,data-remove') 'uninstall stops maintenance before it removes the service and removes both tasks before code or data'
+$script:maintenanceTask.Enabled = $true
 $script:events.Clear(); $script:fail = 'foreign'
 foreach ($index in 1..2) { $script:services.Enqueue([pscustomobject]@{ Name = 'SentinelAIAgent' }) }
 Reject-AgentTest { Remove-AgentSetupInstallation $locations } 'a service the pilot cannot prove owned'
-Assert-AgentTest (($script:events -join ',') -ceq 'update-task-hold,remove-service,update-task-resume') 'nothing is deleted while an unproven Agent service remains'
+Assert-AgentTest (($script:events -join ',') -ceq 'update-task-hold,maintenance-task-hold,remove-service,update-task-resume' -and $script:maintenanceTask.Enabled) 'both tasks resume and nothing is deleted while an unproven Agent service remains'
 
 [IO.Directory]::Delete($script:work, $true)
 # MVP-7: Task Scheduler accepts only lowercase XML booleans; the nightly task does not catch up, the Agent task does.

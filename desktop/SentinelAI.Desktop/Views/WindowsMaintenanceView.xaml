@@ -1,0 +1,153 @@
+<UserControl x:Class="SentinelAI.Desktop.Views.WindowsMaintenanceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization"
+             xmlns:contracts="clr-namespace:SentinelAI.Contracts.WindowsMaintenance;assembly=SentinelAI.Contracts"
+             AutomationProperties.AutomationId="WindowsMaintenanceView">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
+        <Style x:Key="ShowList" TargetType="StackPanel">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasSelection}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Wrapped" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,16,0,4" />
+        </Style>
+        <DataTemplate x:Key="EvidenceRow">
+            <StackPanel Margin="0,6,0,4">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                <TextBlock Text="{Binding Evidence}" Style="{StaticResource Hint}" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  AutomationProperties.AutomationId="WindowsMaintenanceScroll">
+        <StackPanel Margin="0,0,8,16">
+            <TextBlock Text="{loc:T 'Updates and restarts'}" FontSize="26" FontWeight="SemiBold" Style="{StaticResource Wrapped}"
+                       AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Updates and restarts'}" />
+
+            <StackPanel Style="{StaticResource ShowList}">
+                <TextBlock Text="{loc:T 'Computer name'}" Margin="0,12,0,4" Style="{StaticResource Wrapped}" />
+                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnSearchKeyDown"
+                         MaxLength="{x:Static contracts:WindowsMaintenanceReadContract.MaximumQueryLength}"
+                         AutomationProperties.Name="{loc:T 'Computer name'}" AutomationProperties.AutomationId="WindowsMaintenanceSearch" />
+            </StackPanel>
+            <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="BackButton" Content="{loc:T 'Back to computers'}" Click="OnBack" Margin="0,0,8,8"
+                        Visibility="{Binding HasSelection, Converter={StaticResource VisibleWhenTrue}}"
+                        AutomationProperties.AutomationId="WindowsMaintenanceBack" />
+                <Button Content="{loc:T 'Search'}" Click="OnSearch" Margin="0,0,8,8"
+                        AutomationProperties.AutomationId="WindowsMaintenanceSearchButton">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasSelection}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" IsEnabled="{Binding CanRefresh}"
+                        Margin="0,0,8,8" AutomationProperties.AutomationId="WindowsMaintenanceRefresh" />
+            </WrapPanel>
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource Wrapped}" AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="WindowsMaintenanceStatus" />
+
+            <StackPanel Style="{StaticResource ShowList}">
+                <TextBlock Text="{Binding PageText}" Style="{StaticResource Hint}" />
+                <WrapPanel Margin="0,8,0,0">
+                    <Button Content="{loc:T 'Previous'}" Click="OnPrevious" IsEnabled="{Binding CanPrevious}" Margin="0,0,8,8"
+                            AutomationProperties.Name="{loc:T 'Previous computers page'}" AutomationProperties.AutomationId="WindowsMaintenancePrevious" />
+                    <Button Content="{loc:T 'Next'}" Click="OnNext" IsEnabled="{Binding CanNext}" Margin="0,0,8,8"
+                            AutomationProperties.Name="{loc:T 'Next computers page'}" AutomationProperties.AutomationId="WindowsMaintenanceNext" />
+                </WrapPanel>
+                <ItemsControl ItemsSource="{Binding Devices}" AutomationProperties.Name="{loc:T 'Computers'}"
+                              AutomationProperties.AutomationId="WindowsMaintenanceDevices">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,6,0,12">
+                                <Button HorizontalContentAlignment="Left" Click="OnOpen" Tag="{Binding}"
+                                        AutomationProperties.AutomationId="WindowsMaintenanceOpen"
+                                        AutomationProperties.Name="{Binding Name}">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                </Button>
+                                <TextBlock Text="{Binding Report}" Style="{StaticResource Hint}" />
+                                <TextBlock Text="{Binding UpdatesStatus}" Style="{StaticResource Hint}" />
+                                <TextBlock Text="{Binding Missing}" Style="{StaticResource Wrapped}" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding Failures}" Style="{StaticResource Wrapped}" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding Restart}" Style="{StaticResource Wrapped}" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource VisibleWhenTrue}}">
+                <TextBlock Text="{Binding SelectedName}" Style="{StaticResource Section}" />
+                <StackPanel Visibility="{Binding HasDetail, Converter={StaticResource VisibleWhenTrue}}">
+                    <TextBlock Text="{Binding ReportStatus}" Style="{StaticResource Hint}" AutomationProperties.AutomationId="WindowsMaintenanceReportStatus" />
+
+                    <TextBlock Text="{loc:T 'Restart'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding RestartState}" Style="{StaticResource Wrapped}" AutomationProperties.AutomationId="WindowsMaintenanceRestartState" />
+                    <TextBlock Text="{Binding RestartMarkers}" Style="{StaticResource Hint}" />
+
+                    <TextBlock Text="{loc:T 'Missing Windows updates'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding UpdatesStatus}" Style="{StaticResource Hint}" AutomationProperties.AutomationId="WindowsMaintenanceUpdatesStatus" />
+                    <TextBlock Text="{Binding MissingStatus}" Style="{StaticResource Wrapped}" AutomationProperties.AutomationId="WindowsMaintenanceMissingStatus" />
+                    <TextBlock Text="{loc:T 'Results use the computer’s cached Windows Update catalog. Verify applicability in Windows Update before scheduling work.'}"
+                               Style="{StaticResource Hint}" />
+                    <ItemsControl ItemsSource="{Binding Updates}" ItemTemplate="{StaticResource EvidenceRow}"
+                                  AutomationProperties.Name="{loc:T 'Missing Windows updates'}" AutomationProperties.AutomationId="WindowsMaintenanceUpdates" />
+
+                    <TextBlock Text="{loc:T 'Update installation errors'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding FailureStatus}" Style="{StaticResource Wrapped}" AutomationProperties.AutomationId="WindowsMaintenanceFailureStatus" />
+                    <ItemsControl ItemsSource="{Binding Failures}" ItemTemplate="{StaticResource EvidenceRow}"
+                                  AutomationProperties.Name="{loc:T 'Update installation errors'}" AutomationProperties.AutomationId="WindowsMaintenanceFailures" />
+
+                    <TextBlock Text="{loc:T 'Maintenance plan'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding ActionStatus}" Style="{StaticResource Wrapped}" />
+                    <ItemsControl ItemsSource="{Binding Actions}" AutomationProperties.Name="{loc:T 'Suggested maintenance work'}"
+                                  AutomationProperties.AutomationId="WindowsMaintenanceActions">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{StaticResource Wrapped}" Margin="0,4,0,4" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="{loc:T 'Linked active cases'}" Style="{StaticResource Section}" />
+                    <TextBlock Text="{Binding CaseStatus}" Style="{StaticResource Hint}" />
+                    <ItemsControl ItemsSource="{Binding Cases}" AutomationProperties.Name="{loc:T 'Linked active cases'}"
+                                  AutomationProperties.AutomationId="WindowsMaintenanceCases">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,6,0,4">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                    <TextBlock Text="{Binding Evidence}" Style="{StaticResource Hint}" />
+                                    <Button Content="{loc:T 'Open case'}" Tag="{Binding CaseId}" Click="OnOpenCase"
+                                            HorizontalAlignment="Left" Margin="0,4,0,0"
+                                            Visibility="{Binding CanOpenMaintenanceCase, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhenTrue}}"
+                                            AutomationProperties.AutomationId="WindowsMaintenanceCase" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

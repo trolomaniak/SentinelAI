@@ -42,8 +42,12 @@ function Unregister-AgentSetupUpdateTask { Unregister-SetupScheduledTask $script
 # Fresh: nothing of SentinelAI Agent and no Agent service. Installed: this product's receipt. Anything else is never touched.
 function Get-AgentSetupState {
     param($Locations)
-    try { $receipt = Read-AgentSetupReceipt $Locations } catch { return @{ Kind = 'Blocked'; Version = '' } }
+    try {
+        $receipt = Read-AgentSetupReceipt $Locations
+        $maintenance = Get-SetupMaintenanceState $Locations 'agent'
+    } catch { return @{ Kind = 'Blocked'; Version = '' } }
     if ($null -ne $receipt) { return @{ Kind = 'Installed'; Version = $receipt.version } }
+    if ($maintenance.Proof) { return @{ Kind = 'Blocked'; Version = '' } }
     foreach ($path in @($Locations.CodeRoot, $Locations.DataRoot, (Get-SetupAppsKeyPath SentinelAIAgent))) {
         if (Test-Path -LiteralPath $path) { return @{ Kind = 'Blocked'; Version = '' } }
     }
@@ -55,8 +59,15 @@ function Get-AgentSetupState {
 function Remove-AgentSetupInstallation {
     param($Locations)
     $failed = $false
+    $maintenance = Get-SetupMaintenanceState $Locations 'agent'
+    $resumeMaintenance = $null -ne $maintenance.Task -and $maintenance.Task.Enabled
     # The SYSTEM update task is held first, so it never replaces the Agent while its service and code are removed.
     $suspended = Suspend-AgentSetupUpdateTask
+    try { Suspend-SetupMaintenanceTask $maintenance } catch {
+        if ($suspended) { Resume-AgentSetupUpdateTask }
+        if ($resumeMaintenance) { $maintenance.Task.Enabled = $true }
+        throw
+    }
     if ($null -ne (Get-PilotService)) {
         # The pilot uninstall proves the registered service is the one its receipt in this data directory owns.
         try { [void](Invoke-PilotInstall -Component UninstallAgent -CodeDirectory $Locations.AgentCode -DataDirectory $Locations.AgentData -TimeoutSeconds 60) }
@@ -64,8 +75,10 @@ function Remove-AgentSetupInstallation {
     }
     if ($null -ne (Get-PilotService)) {
         if ($suspended) { Resume-AgentSetupUpdateTask }
+        if ($resumeMaintenance) { $maintenance.Task.Enabled = $true }
         throw 'The Agent service could not be removed.'
     }
+    Remove-SetupMaintenanceTask $Locations 'agent'
     Unregister-AgentSetupUpdateTask
     Unregister-SetupApps -Key SentinelAIAgent
     Assert-PilotTrustedPath -Path $Locations.CodeRoot -Tree
@@ -100,6 +113,7 @@ function Install-AgentSetupInstallation {
         Install-SetupAuxiliaryCode -Source (Join-Path $bundle 'updater') -Destination $locations.UpdaterCode -Executable 'SentinelAI.Updater.exe'
         # Registered before the Agent first starts, so the task's own creation is not reported as a finding.
         Register-AgentSetupUpdateTask $locations
+        Sync-SetupMaintenanceTask $locations 'agent'
         Write-SetupProgress 'apps'
         $installer = Install-SetupCachedInstaller -Source (Join-Path $Request.workDirectory 'installer\setup.exe') -Directory $locations.InstallerCode -Name 'SentinelAI-Agent-Setup.exe'
         Register-SetupApps -Key SentinelAIAgent -DisplayName 'SentinelAI Agent' -Version $Request.version -Installer $installer `
@@ -110,6 +124,7 @@ function Install-AgentSetupInstallation {
         $agent = Invoke-PilotInstall -Component Agent @policy -CoreUrl $Request.coreUrl -CoreCertificateSha256 $Request.coreCertificateSha256 `
             -EnrollmentToken $Request.enrollmentToken -CodeDirectory $locations.AgentCode -DataDirectory $locations.AgentData -TimeoutSeconds 120
         if ($agent.component -cne 'Agent' -or $agent.dataDirectory -cne $locations.AgentData) { throw 'Agent installation failed.' }
+        Sync-SetupMaintenanceTask $locations 'agent' -Start
         $completed = $true
         Write-Output 'DONE'
     } finally {

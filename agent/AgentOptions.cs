@@ -32,6 +32,7 @@ public sealed record AgentOptions(
     public Uri InventoryUrl => new(CoreUrl, "/api/agent/inventory");
     public Uri SecurityEventsUrl => new(CoreUrl, "/api/agent/security-events");
     public Uri SecurityTelemetryUrl => new(CoreUrl, "/api/agent/security-telemetry");
+    public Uri WindowsMaintenanceUrl => new(CoreUrl, "/api/agent/windows-maintenance");
     public Uri UpdateManifestUrl => new(CoreUrl, "/api/agent/update/manifest");
     public Uri UpdatePackageUrl => new(CoreUrl, "/api/agent/update/package");
     public override string ToString() => nameof(AgentOptions);

@@ -28,6 +28,7 @@ internal static class CommandTests
             var manifest = Path.Combine(directory, "manifest.json");
             await CreatePackageAsync(package);
             var packageBytes = await File.ReadAllBytesAsync(package);
+            await VerifyWindowsMaintenanceCommandAsync();
 
             var generated = await RunDevAsync(["keygen", "--directory", keysDirectory, "--key-id", KeyId]);
             Ensure(generated.ExitCode == 0 && File.Exists(privateKey) && File.Exists(publicKey),
@@ -233,6 +234,36 @@ internal static class CommandTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static async Task VerifyWindowsMaintenanceCommandAsync()
+    {
+        string[][] invalid =
+        [
+            ["collect-windows-maintenance"],
+            ["collect-windows-maintenance", "foreign"],
+            ["collect-windows-maintenance", "central", "--output", "synthetic-other-path"],
+            ["collect-windows-maintenance", "agent", "--online"]
+        ];
+        foreach (var arguments in invalid)
+        {
+            var result = await RunClientAsync(arguments);
+            Ensure(result.ExitCode == 1 && result.Output.Length == 0,
+                "The Windows maintenance command accepted an input outside its fixed installed layouts.");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            if (identity.IsSystem) return;
+        }
+        foreach (var mode in new[] { "central", "agent" })
+        {
+            var result = await RunClientAsync(["collect-windows-maintenance", mode]);
+            Ensure(result.ExitCode == 1 && result.Output.Length == 0 &&
+                   result.Error.Contains("requires the installed SYSTEM task", StringComparison.Ordinal),
+                "The Windows maintenance command ran outside the installed SYSTEM task identity.");
         }
     }
 

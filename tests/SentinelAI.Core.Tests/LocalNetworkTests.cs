@@ -20,6 +20,7 @@ using Microsoft.Extensions.Logging;
 using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Heartbeat;
 using SentinelAI.Contracts.Inventory;
+using SentinelAI.Contracts.WindowsMaintenance;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Hosting;
@@ -136,7 +137,7 @@ internal static partial class LocalNetworkTests
     private static void VerifyRoutes()
     {
         foreach (var path in new[] { "/api/agent/enroll", "/api/agent/enrollment-check", "/api/agent/heartbeat", "/api/agent/inventory", "/api/agent/security-events",
-                     "/api/agent/security-telemetry", "/API/Agent/Heartbeat" })
+                     "/api/agent/security-telemetry", WindowsMaintenanceEndpoints.IngestRoute, "/API/Agent/Heartbeat" })
             Check(LocalNetworkRoutes.IsAllowed("POST", path), "The local-network listener refused an Agent route.");
         // MVP-7: enrolled Agents read the signed Agent package; nothing else is readable there.
         foreach (var path in new[] { "/api/agent/update/manifest", "/api/agent/update/package" })
@@ -147,6 +148,7 @@ internal static partial class LocalNetworkTests
                      ("GET", "/api/agent/heartbeat"), ("PUT", "/api/agent/inventory"), ("POST", "/api/agent/heartbeat/"),
                      ("GET", "/api/agent/update"), ("GET", "/api/agent/update/manifest/x"), ("DELETE", "/api/agent/update/package"),
                      ("POST", "/api/auth/login"), ("GET", "/api/admin/me"), ("POST", "/api/admin/enrollment-tokens"),
+                     ("GET", WindowsMaintenanceEndpoints.IngestRoute), ("GET", WindowsMaintenanceEndpoints.Route),
                      ("GET", "/api/admin/local-network"), ("GET", "/api/health"), ("GET", "/"), ("GET", "/index.html"),
                      ("GET", "/assets/app.js"), ("POST", "/api/agent"), ("POST", "/api/agent/enroll/extra"), ("POST", null), ("POST", "")
                  })
@@ -302,6 +304,8 @@ internal static partial class LocalNetworkTests
                      (HttpMethod.Put, "/api/admin/security-profiles/00000000-0000-4000-8000-000000000001", true),
                      (HttpMethod.Put, "/api/admin/security-profiles/00000000-0000-4000-8000-000000000001/assignment", true),
                      (HttpMethod.Put, "/api/admin/security-profiles/00000000-0000-4000-8000-000000000001/exception", true),
+                     (HttpMethod.Get, WindowsMaintenanceEndpoints.Route, true),
+                     (HttpMethod.Get, WindowsMaintenanceEndpoints.Route + "/00000000-0000-4000-8000-000000000001", true),
                      (HttpMethod.Get, "/api/agent/heartbeat", false)
                  })
         {
@@ -334,6 +338,14 @@ internal static partial class LocalNetworkTests
             report.Headers.Authorization = new AuthenticationHeaderValue("SentinelAgent", $"{identity.EndpointId:D}.{identity.AgentCredential}");
             using var accepted = await network.SendAsync(report);
             Check(accepted.StatusCode == HttpStatusCode.NoContent, "An enrolled Agent could not report inventory over the local network.");
+        }
+        var maintenance = WindowsMaintenanceApiTests.SampleReport(identity.EndpointId, inventory.CollectedUtc, inventory.CollectedUtc);
+        using (var report = new HttpRequestMessage(HttpMethod.Post, WindowsMaintenanceEndpoints.IngestRoute)
+               { Content = JsonContent.Create(maintenance, options: WindowsMaintenanceContract.Json) })
+        {
+            report.Headers.Authorization = new AuthenticationHeaderValue("SentinelAgent", $"{identity.EndpointId:D}.{identity.AgentCredential}");
+            using var accepted = await network.SendAsync(report);
+            Check(accepted.StatusCode == HttpStatusCode.NoContent, "An enrolled Agent could not send Windows maintenance telemetry over pinned HTTPS.");
         }
         using (var oversized = await network.PostAsync("/api/agent/enroll",
                    new StringContent("{\"installationId\":\"" + Guid.NewGuid() + "\",\"enrollmentToken\":\"" + new string('a', 17 * 1024) + "\"}",

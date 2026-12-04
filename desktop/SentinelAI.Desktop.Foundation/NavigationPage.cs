@@ -14,7 +14,8 @@ public enum PageId
     SoftwareCatalog,
     VulnerabilityCenter,
     ResponseCases,
-    SecurityProfiles
+    SecurityProfiles,
+    WindowsMaintenance
 }
 
 public sealed record NavigationPage(PageId Id, string Title, string Description);

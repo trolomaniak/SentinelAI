@@ -17,6 +17,7 @@ using SentinelAI.Contracts.Heartbeat;
 using SentinelAI.Contracts.EndpointTelemetry;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.SecurityEvents;
+using SentinelAI.Contracts.WindowsMaintenance;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
@@ -116,6 +117,7 @@ public static class CoreHost
         builder.Services.AddSingleton<INotificationSender, NotificationSender>();
         builder.Services.AddSingleton(TelemetryRuleEngine.CreateDefault());
         builder.Services.AddSingleton<EndpointTelemetryStore>();
+        builder.Services.AddSingleton<WindowsMaintenanceStore>();
         builder.Services.AddSingleton(RuleEngine.CreateDefault());
         var riskOptions = RiskScoringOptions.Load(builder.Configuration);
         builder.Services.AddSingleton(riskOptions);
@@ -239,6 +241,15 @@ public static class CoreHost
                     QueueLimit = 0,
                     AutoReplenishment = true
                 }));
+            options.AddPolicy("windows-maintenance", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
             // Agents check for an update hourly and fetch the package at most once per release.
             options.AddPolicy("agent-update", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -294,7 +305,8 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(VulnerabilityCenterEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(DefenderResponseEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(ResponseCaseEndpoints.Route) ||
-                context.Request.Path.StartsWithSegments(SecurityProfileEndpoints.Route))
+                context.Request.Path.StartsWithSegments(SecurityProfileEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(WindowsMaintenanceEndpoints.Route))
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (!NotificationEndpoints.IsLocal(context))
@@ -334,6 +346,7 @@ public static class CoreHost
         app.MapDefenderResponseEndpoints();
         app.MapResponseCaseEndpoints();
         app.MapSecurityProfileEndpoints();
+        app.MapWindowsMaintenanceEndpoints();
 
         app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" }))
             .AllowAnonymous();
@@ -615,6 +628,33 @@ public static class CoreHost
             .AllowAnonymous()
             .RequireRateLimiting("security-telemetry")
             .WithMetadata(new RequestSizeLimitAttribute(EndpointTelemetryContract.MaxRequestBytes));
+
+        app.MapPost(WindowsMaintenanceEndpoints.IngestRoute, async (
+                HttpContext context, EnrollmentStore enrollments, WindowsMaintenanceStore maintenance, TimeProvider time,
+                CancellationToken cancellationToken) =>
+            {
+                if (!IsLocalOrHttps(context)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+                if (!TryReadAgentCredential(context.Request.Headers.Authorization.ToString(),
+                        out var endpointId, out var credential) ||
+                    !await enrollments.AuthenticateEndpointAsync(endpointId, credential, cancellationToken))
+                    return Results.Unauthorized();
+
+                var read = await AgentJsonRequestReader.ReadAsync<WindowsMaintenanceReport>(context.Request,
+                    WindowsMaintenanceContract.MaximumRequestBytes, WindowsMaintenanceContract.Json, cancellationToken);
+                if (read.ErrorStatus is { } status) return Results.StatusCode(status);
+                var report = read.Value!;
+                if (report.EndpointId != endpointId) return Results.Unauthorized();
+                if (!WindowsMaintenanceContract.IsValidIgnoringClock(report)) return Results.BadRequest();
+                var receivedUtc = time.GetUtcNow();
+                if (!WindowsMaintenanceContract.IsValid(report, receivedUtc))
+                    return Results.StatusCode(StatusCodes.Status422UnprocessableEntity);
+
+                await maintenance.RecordLatestAsync(report, receivedUtc, cancellationToken);
+                return Results.NoContent();
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting("windows-maintenance")
+            .WithMetadata(new RequestSizeLimitAttribute(WindowsMaintenanceContract.MaximumRequestBytes));
 
         // MVP-7: this release's signed Agent package for enrolled Agents. Core serves it unchanged; the Agent
         // computer's SYSTEM updater verifies its signature and version before installing it.

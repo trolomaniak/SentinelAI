@@ -28,11 +28,13 @@ public static class UpdaterCommand
         {
             if (args.Length == 1 && args[0] == "--help")
             {
-                await output.WriteLineAsync("verify|stage|prepare --manifest FILE --package ZIP --public-key PEM --key-id ID --environment development|production --channel stable|pilot|beta --artifact-id ID --installed-version X.Y.Z [stage: --output ABSOLUTE_NEW_FILE; prepare: --output ABSOLUTE_NEW_DIRECTORY] | apply-agent-update | apply-central-update [--now]");
+                await output.WriteLineAsync("verify|stage|prepare --manifest FILE --package ZIP --public-key PEM --key-id ID --environment development|production --channel stable|pilot|beta --artifact-id ID --installed-version X.Y.Z [stage: --output ABSOLUTE_NEW_FILE; prepare: --output ABSOLUTE_NEW_DIRECTORY] | apply-agent-update | apply-central-update [--now] | collect-windows-maintenance central|agent");
                 return 0;
             }
             if (args is ["apply-agent-update"]) return await ApplyAgentUpdateAsync(output, error);
             if (args is ["apply-central-update"] or ["apply-central-update", "--now"]) return await ApplyCentralUpdateAsync(args.Length == 1, output);
+            if (args is ["collect-windows-maintenance", "central" or "agent"])
+                return await CollectWindowsMaintenanceAsync(args[1] == "central", output, error);
             var allowed = new[] { "manifest", "package", "public-key", "key-id", "environment", "channel", "artifact-id", "installed-version" };
             var command = args.FirstOrDefault();
             if (command is not ("verify" or "stage" or "prepare")) throw new ArgumentException();
@@ -111,6 +113,24 @@ public static class UpdaterCommand
         finally
         {
             if (temporary is not null && Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
+        }
+    }
+
+    private static async Task<int> CollectWindowsMaintenanceAsync(bool central, TextWriter output, TextWriter error)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+            await WindowsMaintenanceCacheWriter.CollectAsync(central);
+            await output.WriteLineAsync("Windows maintenance observation saved.");
+            return 0;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or
+                                           InvalidOperationException or PlatformNotSupportedException or
+                                           System.Security.SecurityException or System.ComponentModel.Win32Exception)
+        {
+            await error.WriteLineAsync("Windows maintenance collection requires the installed SYSTEM task and its protected observation folder.");
+            return 1;
         }
     }
 

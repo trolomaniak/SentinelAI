@@ -201,13 +201,19 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # The checkout and RUNNER_TEMP can be on a Dev Drive. The native
+          # installer fixtures intentionally require fixed NTFS input paths.
+          $inputs = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('SentinelAI-CI-Inputs-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $inputs | Out-Null
           $keys = Join-Path $env:RUNNER_TEMP ('sentinelai-service-keys-' + [Guid]::NewGuid().ToString('N'))
           dotnet run --project tools/update-dev --configuration Release -- keygen --directory $keys --key-id dev-service-ci
           if ($LASTEXITCODE -ne 0) { throw 'Development key generation failed.' }
           try {
-            ./scripts/publish-pilot-windows.ps1 -Version 1.0.0 -DevelopmentPrivateKey (Join-Path $keys 'dev-service-ci.private.pem') -KeyId dev-service-ci
-            $publicKey = Join-Path $env:RUNNER_TEMP 'sentinelai-service-ci.public.pem'
+            ./scripts/publish-pilot-windows.ps1 -Version 1.0.0 -DevelopmentPrivateKey (Join-Path $keys 'dev-service-ci.private.pem') `
+              -KeyId dev-service-ci -OutputDirectory (Join-Path $inputs 'bundle')
+            $publicKey = Join-Path $inputs 'sentinelai-service-ci.public.pem'
             Copy-Item -LiteralPath (Join-Path $keys 'dev-service-ci.public.pem') -Destination $publicKey
+            "SENTINELAI_CI_SERVICE_INPUTS=$inputs" >> $env:GITHUB_ENV
           } finally {
             Remove-Item -LiteralPath $keys -Recurse -Force
           }
@@ -222,8 +228,8 @@ jobs:
         shell: pwsh
         run: |
           try {
-            ./tests/core-service/Windows.Acceptance.ps1 -BundleDirectory ./artifacts/pilot/win-x64/1.0.0 `
-              -PublicKeyPath (Join-Path $env:RUNNER_TEMP 'sentinelai-service-ci.public.pem') `
+            ./tests/core-service/Windows.Acceptance.ps1 -BundleDirectory (Join-Path $env:SENTINELAI_CI_SERVICE_INPUTS 'bundle') `
+              -PublicKeyPath (Join-Path $env:SENTINELAI_CI_SERVICE_INPUTS 'sentinelai-service-ci.public.pem') `
               -KeyId dev-service-ci -Environment development -Channel pilot `
               -DesktopExecutablePath ./artifacts/desktop/win-x64/SentinelAI.Desktop.exe
           } catch {
@@ -238,8 +244,8 @@ jobs:
         shell: powershell
         run: |
           try {
-            ./tests/desktop/Authentication.Acceptance.ps1 -BundleDirectory ./artifacts/pilot/win-x64/1.0.0 `
-              -PublicKeyPath (Join-Path $env:RUNNER_TEMP 'sentinelai-service-ci.public.pem') `
+            ./tests/desktop/Authentication.Acceptance.ps1 -BundleDirectory (Join-Path $env:SENTINELAI_CI_SERVICE_INPUTS 'bundle') `
+              -PublicKeyPath (Join-Path $env:SENTINELAI_CI_SERVICE_INPUTS 'sentinelai-service-ci.public.pem') `
               -KeyId dev-service-ci -Environment development -Channel pilot `
               -ExecutablePath ./artifacts/desktop/win-x64/SentinelAI.Desktop.exe -VerifyDevices -VerifyAlerts -VerifyRiskReports -VerifyAiLicenseSettings -VerifyBrowserless
           } catch {

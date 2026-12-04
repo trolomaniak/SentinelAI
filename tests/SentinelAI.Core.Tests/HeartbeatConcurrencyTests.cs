@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Heartbeat;
@@ -18,8 +19,16 @@ internal static class HeartbeatConcurrencyTests
         var directory = Path.Combine(Path.GetTempPath(), $"sentinelai-heartbeat-lock-tests-{Guid.NewGuid():N}");
         try
         {
-            await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + directory],
-                configureBuilder: builder => builder.Logging.ClearProviders());
+            await using var app = CoreHost.Build(["--SentinelAI:DataDirectory=" + directory], configureBuilder: builder =>
+            {
+                builder.Logging.ClearProviders();
+                // This fixture owns the competing transactions. A maintenance worker
+                // that starts a write between them can be blocked by the test's reader.
+                var services = builder.Services;
+                var workers = services.Where(service => service.ServiceType == typeof(IHostedService) &&
+                    service.ImplementationType != typeof(AdminInitializationService)).ToArray();
+                foreach (var worker in workers) services.Remove(worker);
+            });
             app.Urls.Clear();
             app.Urls.Add("http://127.0.0.1:0");
             await app.StartAsync();

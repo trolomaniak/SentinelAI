@@ -1,4 +1,5 @@
 using SentinelAI.Contracts.EndpointTelemetry;
+using static SentinelAI.Agent.BoundedTelemetryReads;
 
 namespace SentinelAI.Agent;
 
@@ -44,8 +45,7 @@ public sealed class EndpointTelemetryCollector
 
     private readonly IEndpointTelemetrySource _source;
     private readonly TimeProvider _time;
-    private readonly Task?[] _pending = new Task?[8];
-    private readonly object _gate = new();
+    private readonly BoundedTelemetryReads _reads = new(8);
 
     public EndpointTelemetryCollector(IEndpointTelemetrySource source, TimeProvider time, TimeSpan? deadline = null)
     {
@@ -58,37 +58,23 @@ public sealed class EndpointTelemetryCollector
     public TimeSpan Deadline { get; }
 
     /// <summary>Sections still running after an earlier deadline; they are reported Unavailable until they return.</summary>
-    public int LingeringSections
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _pending.Count(task => task is { IsCompleted: false });
-            }
-        }
-    }
+    public int LingeringSections => _reads.PendingCount;
 
     public async Task<EndpointTelemetryReport> CollectAsync(Guid endpointId, CancellationToken cancellationToken)
     {
         if (endpointId == Guid.Empty) throw new ArgumentException("An endpoint ID is required.", nameof(endpointId));
         var collectedUtc = _time.GetUtcNow().ToUniversalTime();
         const string unavailable = TelemetryAvailability.Unavailable;
-        var bitLocker = Start(0, _source.ReadBitLocker, a => new BitLockerTelemetry(a));
-        var antivirus = Start(1, _source.ReadAntivirus, a => new AntivirusTelemetry(a));
-        var defender = Start(2, _source.ReadDefender, a => new DefenderTelemetry(a));
-        var administrators = Start(3, _source.ReadLocalAdministrators, a => new LocalAdministratorsTelemetry(a));
-        var update = Start(4, () => _source.ReadWindowsUpdate(collectedUtc), a => new WindowsUpdateTelemetry(a, a));
-        var reboot = Start(5, _source.ReadPendingReboot, a => new PendingRebootTelemetry(a));
-        var services = Start(6, _source.ReadServices, a => new SecurityServicesTelemetry(a));
-        var software = Start(7, _source.ReadSoftware, a => new InstalledSoftwareTelemetry(a));
-        Task[] all = [bitLocker, antivirus, defender, administrators, update, reboot, services, software];
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var deadline = Task.Delay(Deadline, _time, timeout.Token);
-        await Task.WhenAny(Task.WhenAll(all), deadline).ConfigureAwait(false);
-        await timeout.CancelAsync().ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
+        var bitLocker = _reads.Start(0, _source.ReadBitLocker, a => new BitLockerTelemetry(a));
+        var antivirus = _reads.Start(1, _source.ReadAntivirus, a => new AntivirusTelemetry(a));
+        var defender = _reads.Start(2, _source.ReadDefender, a => new DefenderTelemetry(a));
+        var administrators = _reads.Start(3, _source.ReadLocalAdministrators, a => new LocalAdministratorsTelemetry(a));
+        var update = _reads.Start(4, () => _source.ReadWindowsUpdate(collectedUtc), a => new WindowsUpdateTelemetry(a, a));
+        var reboot = _reads.Start(5, _source.ReadPendingReboot, a => new PendingRebootTelemetry(a));
+        var services = _reads.Start(6, _source.ReadServices, a => new SecurityServicesTelemetry(a));
+        var software = _reads.Start(7, _source.ReadSoftware, a => new InstalledSoftwareTelemetry(a));
+        await WaitAsync([bitLocker, antivirus, defender, administrators, update, reboot, services, software],
+            Deadline, _time, cancellationToken).ConfigureAwait(false);
 
         return new EndpointTelemetryReport(EndpointTelemetryContract.CurrentSchemaVersion, endpointId, collectedUtc,
             Result(bitLocker, new BitLockerTelemetry(unavailable), EndpointTelemetryContract.IsValid),
@@ -101,33 +87,4 @@ public sealed class EndpointTelemetryCollector
             Result(services, new SecurityServicesTelemetry(unavailable), EndpointTelemetryContract.IsValid),
             Result(software, new InstalledSoftwareTelemetry(unavailable), EndpointTelemetryContract.IsValid));
     }
-
-    private Task<T?> Start<T>(int slot, Func<T> read, Func<string, T> failed) where T : class
-    {
-        lock (_gate)
-        {
-            if (_pending[slot] is { IsCompleted: false })
-            {
-                // The previous read of this section has not returned; never start a second one.
-                return Task.FromResult<T?>(null);
-            }
-
-            var task = Task.Factory.StartNew<T?>(() =>
-            {
-                try
-                {
-                    return read();
-                }
-                catch (Exception exception)
-                {
-                    return failed(EndpointTelemetryNormalizer.Classify(exception));
-                }
-            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            _pending[slot] = task;
-            return task;
-        }
-    }
-
-    private static T Result<T>(Task<T?> task, T unavailable, Func<T, bool> isValid) where T : class =>
-        task.IsCompletedSuccessfully && task.Result is { } section && isValid(section) ? section : unavailable;
 }
