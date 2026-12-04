@@ -175,8 +175,13 @@ function Sync-SetupCentralUpdateTask { param($Locations); Assert-SetupTest ($Loc
 function Get-SetupMaintenanceState { param($Locations,$Layout); return @{ Proof = $false } }
 function Sync-SetupMaintenanceTask {
     param($Locations,$Layout,[switch]$Start)
-    Assert-SetupTest ($Locations.UpdaterCode -ceq $script:locations.UpdaterCode -and $Layout -ceq 'central' -and $Start) 'central maintenance starts with the installed updater'
-    [void]$script:events.Add('maintenance-task')
+    Assert-SetupTest ($Locations.UpdaterCode -ceq $script:locations.UpdaterCode -and $Layout -ceq 'central') 'central maintenance uses the installed updater'
+    [void]$script:events.Add($(if ($Start) { 'maintenance-start' } else { 'maintenance-register' }))
+}
+function Remove-SetupMaintenanceTask {
+    param($Locations,$Layout)
+    Assert-SetupTest ($Locations.UpdaterCode -ceq $script:locations.UpdaterCode -and $Layout -ceq 'central') 'clean up central maintenance on a failed fresh install'
+    [void]$script:events.Add('maintenance-remove')
 }
 
 foreach ($name in $script:locations.Keys) {
@@ -224,14 +229,14 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ('sentinelai-setup-tests-' + [Gu
 try {
     $request = New-SetupTestRequest 'complete'; $request.workDirectory = $fixture
     $output = @(Invoke-SetupInstallation $request)
-    Assert-SetupTest (($script:events -join ',') -ceq 'core-service-Start,update-task,install-Agent,SentinelAI.Desktop.exe:True,SentinelAI.Updater.exe:True,private-receipt-directory,receipt,receipt,shortcut,apps,maintenance-task') 'start maintenance only when the services, installed Updater and ownership receipts exist'
+    Assert-SetupTest (($script:events -join ',') -ceq 'core-service-Start,update-task,private-receipt-directory,maintenance-register,install-Agent,SentinelAI.Desktop.exe:True,SentinelAI.Updater.exe:True,receipt,receipt,shortcut,apps,maintenance-start') 'register maintenance before the Agent starts and activate it after the installation completes'
     Assert-SetupTest (($output -join ',') -ceq 'PROGRESS|validate,PROGRESS|services,PROGRESS|agent,PROGRESS|desktop,PROGRESS|shortcut,PROGRESS|apps,DONE') 'complete progress protocol'
     Assert-SetupTest ($null -eq $request.enrollmentToken) 'enrollment request token released'
     Assert-SetupTest (-not ($output -join ',').Contains($syntheticToken)) 'output excludes credentials'
     $script:events.Clear(); $script:failAgent = $true
     $request = New-SetupTestRequest 'complete'; $request.workDirectory = $fixture
     Reject-SetupTest { Invoke-SetupInstallation $request } 'Agent failure stops remaining mutation'
-    Assert-SetupTest (($script:events -join ',') -ceq 'core-service-Start,update-task,install-Agent') 'failed Agent cannot install shortcuts or claim success'
+    Assert-SetupTest (($script:events -join ',') -ceq 'core-service-Start,update-task,private-receipt-directory,maintenance-register,install-Agent,maintenance-remove') 'failed Agent removes the staged collector and cannot install shortcuts or claim success'
     Assert-SetupTest ($null -eq $request.enrollmentToken) 'failure releases token'
 } finally { [IO.Directory]::Delete($fixture, $true); $syntheticToken = $null }
 

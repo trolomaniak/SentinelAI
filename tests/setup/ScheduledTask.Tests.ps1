@@ -18,7 +18,7 @@ function Remove-SetupProgramsWriter { }
 # installed tree by the Setup acceptance.
 function Assert-PilotTrustedPath { param($Path, [switch]$Tree, [switch]$AllowServiceWrite, $ServiceWriteSid, $ServiceWriteRoot)
     if ($Path.StartsWith($maintenanceFixture + '\', [StringComparison]::OrdinalIgnoreCase)) {
-        & (Get-Command Assert-PilotTrustedPath -Module PilotInstaller) @PSBoundParameters
+        PilotInstaller\Assert-PilotTrustedPath @PSBoundParameters
         return
     }
     if ($ServiceWriteSid -cne $coreSid -or -not $Tree) { throw 'The download folder was not checked as Core data.' } }
@@ -98,7 +98,7 @@ try {
         (Get-SetupTaskRoot).DeleteFolder($foreign.Name, 0)
         Sync-SetupMaintenanceTask $maintenanceLocations $layout
         $maintenance = Get-SetupMaintenanceState $maintenanceLocations $layout
-        Assert-TaskTest ($maintenance.Proof -and $maintenance.HasCache -and $maintenance.Task.Enabled -and
+        Assert-TaskTest ($maintenance.Proof -and $maintenance.HasCache -and -not $maintenance.Task.Enabled -and
             $maintenance.Task.Definition.Principal.LogonType -eq 5) ('protected maintenance registration for ' + $layout)
         $observation = Join-Path $paths.Cache 'observation.json'
         [IO.File]::WriteAllText($observation, '{}')
@@ -112,10 +112,11 @@ try {
         try { Remove-SetupMaintenanceTask $maintenanceLocations $layout } catch { $rejectedForeignCache = $true }
         Assert-TaskTest ($rejectedForeignCache -and (Test-Path -LiteralPath $foreignFile) -and (Get-SetupMaintenanceFolder).GetTasks(1).Count -eq 1) 'foreign cache entry was removed'
         Remove-Item -LiteralPath $foreignFile -Force
+        $maintenance.Task.Enabled = $true
         Suspend-SetupMaintenanceTask $maintenance
         Assert-TaskTest (-not (Get-SetupMaintenanceState $maintenanceLocations $layout).Task.Enabled) 'maintenance task did not suspend'
         Sync-SetupMaintenanceTask $maintenanceLocations $layout
-        Assert-TaskTest ((Get-SetupMaintenanceState $maintenanceLocations $layout).Task.Enabled) 'owned maintenance task did not resume'
+        Assert-TaskTest (-not (Get-SetupMaintenanceState $maintenanceLocations $layout).Task.Enabled) 'rechecking maintenance activated a suspended task'
         Remove-SetupMaintenanceTask $maintenanceLocations $layout
         Assert-TaskTest ($null -eq (Get-SetupMaintenanceFolder) -and -not (Test-Path -LiteralPath $paths.Cache) -and
             -not (Test-Path -LiteralPath $paths.Receipt)) 'uninstall kept maintenance state'

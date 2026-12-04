@@ -351,10 +351,11 @@ function Unregister-SetupScheduledTask {
 # SYSTEM by SID, quoted command (the path has spaces), never two at once, bounded; the action is the installed Updater.
 function New-SetupUpdateTaskDefinition {
     param([string]$Description, [string]$Triggers, [string]$Updater, [string]$Arguments, [bool]$CatchUp,
-        [ValidateSet('PT1H','PT2M')][string]$ExecutionTimeLimit = 'PT1H')
+        [ValidateSet('PT1H','PT2M')][string]$ExecutionTimeLimit = 'PT1H', [switch]$Disabled)
     $command = [Security.SecurityElement]::Escape('"' + $Updater + '"')
     # PowerShell names ignore case: a $catchUp local would be the [bool] parameter and render True, which Task Scheduler rejects.
     $startWhenAvailable = if ($CatchUp) { 'true' } else { 'false' }
+    $enabledText = if ($Disabled) { 'false' } else { 'true' }
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -367,7 +368,7 @@ function New-SetupUpdateTaskDefinition {
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>$startWhenAvailable</StartWhenAvailable>
     <ExecutionTimeLimit>$ExecutionTimeLimit</ExecutionTimeLimit>
-    <Enabled>true</Enabled>
+    <Enabled>$enabledText</Enabled>
   </Settings>
   <Actions Context="System"><Exec><Command>$command</Command><Arguments>$Arguments</Arguments></Exec></Actions>
 </Task>
@@ -526,7 +527,7 @@ function Sync-SetupMaintenanceTask {
     param($Locations, [ValidateSet('central','agent')][string]$Layout, [switch]$Start)
     $state = Get-SetupMaintenanceState $Locations $Layout
     $paths = $state.Paths
-    [void](Assert-PilotPath -Path $paths.Updater -MustExist -File)
+    [void](Assert-PilotPath -Path $paths.Updater -MustExist:$Start -File)
     Assert-PilotTrustedPath -Path $paths.Updater
     if (-not $state.Proof) {
         $receipt = @{ format = 'sentinelai-windows-maintenance-v1'; layout = $Layout }
@@ -539,14 +540,16 @@ function Sync-SetupMaintenanceTask {
     if ($null -eq $task) {
         $triggers = '<TimeTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary><Repetition><Interval>PT1H</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><Enabled>true</Enabled></TimeTrigger><BootTrigger><Delay>PT1M</Delay><Enabled>true</Enabled></BootTrigger>'
         $definition = New-SetupUpdateTaskDefinition -Description $script:SetupMaintenanceDescription -Triggers $triggers `
-            -Updater $paths.Updater -Arguments $paths.Arguments -CatchUp $true -ExecutionTimeLimit 'PT2M'
+            -Updater $paths.Updater -Arguments $paths.Arguments -CatchUp $true -ExecutionTimeLimit 'PT2M' -Disabled
         # TASK_CREATE + TASK_DONT_ADD_PRINCIPAL_ACE. A colliding task is never overwritten.
         $task = $folder.RegisterTask($paths.Task, $definition, 18, $null, $null, 5, $script:SetupMaintenanceSddl)
     }
     Assert-SetupMaintenanceSchedulerAcl $folder
     Assert-SetupMaintenanceTask $task $paths
-    if (-not $task.Enabled) { $task.Enabled = $true }
-    if ($Start) { [void]$task.Run($null) }
+    if ($Start) {
+        if (-not $task.Enabled) { $task.Enabled = $true }
+        [void]$task.Run($null)
+    }
 }
 
 function Suspend-SetupMaintenanceTask {
@@ -719,14 +722,18 @@ function Invoke-SetupInstallation {
         Write-Output 'DONE'
         return
     }
+    $maintenancePending = $false
     try {
         # Recheck the exact owned registration and PID-bound health after token
         # issuance. No reusable administrator credential enters this process.
         Write-SetupProgress 'services'
         $started = Invoke-CoreServiceManagement -Action Start -CodeDirectory $locations.CoreCode -DataDirectory $locations.CoreData -TimeoutSeconds 60
         if ($started.component -cne 'Core') { throw 'Core service failed.' }
-        # Registered before the Agent first starts, so the task's own creation is not reported as a finding.
+        # Register product tasks before the first Agent starts reading the audit log.
         Sync-SetupCentralUpdateTask $locations
+        New-PilotProtectedDirectory -Path $locations.SetupData -Kind Container
+        $maintenancePending = $true
+        Sync-SetupMaintenanceTask $locations 'central'
         Write-SetupProgress 'agent'
         $agent = Invoke-PilotInstall -Component Agent @policy -CodeDirectory $locations.AgentCode -DataDirectory $locations.AgentData -EnrollmentToken $Request.enrollmentToken -TimeoutSeconds 180
         if ($agent.component -cne 'Agent') { throw 'Agent service failed.' }
@@ -734,7 +741,6 @@ function Invoke-SetupInstallation {
         Install-SetupAuxiliaryCode -Source (Join-Path $Request.workDirectory 'desktop') -Destination $locations.DesktopCode -Executable 'SentinelAI.Desktop.exe' -PublicRead
         # MVP-7: Desktop's Install now checks the Updater before Windows elevates it, so Users may read and run it.
         Install-SetupAuxiliaryCode -Source (Join-Path $bundle 'updater') -Destination $locations.UpdaterCode -Executable 'SentinelAI.Updater.exe' -PublicRead
-        New-PilotProtectedDirectory -Path $locations.SetupData -Kind Container
         Write-PilotProtectedFile -Path (Join-Path $locations.SetupData 'public-key.pem') -Content ([IO.File]::ReadAllText($root)) -Kind Receipt
         $receipt = @{ format = 'sentinelai-setup-v1'; keyId = $Request.keyId; environment = 'development'; channel = $Request.channel;
             desktopDirectory = $locations.DesktopCode; updaterDirectory = $locations.UpdaterCode;
@@ -746,8 +752,12 @@ function Invoke-SetupInstallation {
         Write-SetupProgress 'apps'
         Register-SetupFullApps -Locations $locations -WorkDirectory $Request.workDirectory -Version $Request.version
         Sync-SetupMaintenanceTask $locations 'central' -Start
+        $maintenancePending = $false
         Write-Output 'DONE'
-    } finally { $Request.enrollmentToken = $null }
+    } finally {
+        $Request.enrollmentToken = $null
+        if ($maintenancePending) { Remove-SetupMaintenanceTask $locations 'central' }
+    }
 }
 
 function Assert-SetupRequest {

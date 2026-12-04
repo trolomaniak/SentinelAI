@@ -103,8 +103,8 @@ function Install-SetupAuxiliaryCode {
 function Register-AgentSetupUpdateTask { param($Locations); Assert-AgentTest ($Locations.UpdaterCode -ceq $locations.UpdaterCode) 'update task runs the installed Updater'; $script:events.Add('update-task') }
 function Sync-SetupMaintenanceTask {
     param($Locations,$Layout,[switch]$Start)
-    Assert-AgentTest ($Locations.UpdaterCode -ceq $locations.UpdaterCode -and $Layout -ceq 'agent' -and $Start) 'Agent maintenance starts with the installed updater'
-    $script:events.Add('maintenance-task')
+    Assert-AgentTest ($Locations.UpdaterCode -ceq $locations.UpdaterCode -and $Layout -ceq 'agent') 'Agent maintenance uses the installed updater'
+    $script:events.Add($(if ($Start) { 'maintenance-start' } else { 'maintenance-register' }))
 }
 function Install-SetupCachedInstaller {
     param($Source,$Directory,$Name)
@@ -148,7 +148,7 @@ Assert-AgentTest ($script:trustedPaths -ccontains $locations.CodeRoot -and $scri
     -not ($script:trustedPaths -ccontains [IO.Path]::GetDirectoryName($locations.CodeRoot)) -and
     -not ($script:trustedPaths -ccontains [IO.Path]::GetDirectoryName($locations.DataRoot))) 'the product roots are checked as targets, not their shared parents'
 # The ownership receipt comes right after the roots, so an interrupted install can always be uninstalled.
-Assert-AgentTest (($script:events -join ',') -ceq 'root,root,root,receipt,receipt,updater,update-task,installer,apps,install-Agent,maintenance-task') 'start maintenance after the owned Agent starts and enrolls'
+Assert-AgentTest (($script:events -join ',') -ceq 'root,root,root,receipt,receipt,updater,update-task,maintenance-register,installer,apps,install-Agent,maintenance-start') 'register maintenance before the Agent starts and activate it once the Agent enrolls'
 Assert-AgentTest (($script:output -join ',') -ceq 'PROGRESS|validate,PROGRESS|updater,PROGRESS|apps,PROGRESS|agent,DONE') 'install progress protocol'
 $script:fail = 'updater'
 Assert-AgentTest ((Invoke-AgentInstallTest) -and ($script:events -join ',') -ceq 'root,root,root,receipt,receipt,rollback' -and $script:SetupPhase -ceq 'updater') 'an Updater failure removes everything'

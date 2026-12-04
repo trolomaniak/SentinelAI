@@ -113,6 +113,7 @@ function Install-AgentSetupInstallation {
         Install-SetupAuxiliaryCode -Source (Join-Path $bundle 'updater') -Destination $locations.UpdaterCode -Executable 'SentinelAI.Updater.exe'
         # Registered before the Agent first starts, so the task's own creation is not reported as a finding.
         Register-AgentSetupUpdateTask $locations
+        Sync-SetupMaintenanceTask $locations 'agent'
         Write-SetupProgress 'apps'
         $installer = Install-SetupCachedInstaller -Source (Join-Path $Request.workDirectory 'installer\setup.exe') -Directory $locations.InstallerCode -Name 'SentinelAI-Agent-Setup.exe'
         Register-SetupApps -Key SentinelAIAgent -DisplayName 'SentinelAI Agent' -Version $Request.version -Installer $installer `
