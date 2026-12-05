@@ -4,6 +4,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using SentinelAI.Desktop;
 using SentinelAI.Desktop.Foundation;
 using SentinelAI.Desktop.Views;
@@ -46,6 +47,14 @@ internal static partial class Program
             auth.Username = "operator";
             var password = OperatorAuthControl<PasswordBox>(view, "AuthenticationPassword");
             password.Password = "Synthetic-Operator-Password!";
+            var signIn = OperatorAuthControl<Button>(view, "SignInButton");
+            var enrollMfa = OperatorAuthControl<CheckBox>(view, "AuthenticationEnrollMfa");
+            window.Activate();
+            await FlushAsync();
+            Ensure(Keyboard.Focus(password) == password && password.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) && signIn.IsKeyboardFocused,
+                "A single Tab from the password did not focus sign-in.");
+            Ensure(signIn.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) && enrollMfa.IsKeyboardFocused,
+                "The optional MFA enrollment was not reachable after sign-in by keyboard.");
             await InvokeOperatorAuthAsync(window, view, "SignInButton");
             Ensure(auth.HasMfaChallenge && !workspace.IsVisible && !nav.IsEnabled && password.Password.Length == 0,
                 "Password acceptance exposed a workspace or retained the password before MFA.");

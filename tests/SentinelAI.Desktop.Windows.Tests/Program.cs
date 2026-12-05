@@ -308,24 +308,30 @@ internal static partial class Program
 
     private sealed class FakeAuthenticationClient : IAuthenticationClient
     {
-        public bool AllowSignIn, SignedIn, Disposed;
+        private SessionResult _identity = new(SessionStatus.SignedOut);
+        public bool AllowSignIn, Disposed;
+        public bool SignedIn => _identity.Status == SessionStatus.Authenticated;
         public int LastPasswordLength, SignInCalls;
         public Task<AuthenticationResult>? NextSignIn;
         public SessionStatus Session = SessionStatus.Authenticated;
-        public Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password, CancellationToken token)
+        public async Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password, CancellationToken token)
         {
             SignInCalls++;
             LastPasswordLength = password.Length;
-            if (NextSignIn is { } next)
-            {
-                NextSignIn = null;
-                return next;
-            }
-            SignedIn = AllowSignIn; Session = SessionStatus.Authenticated;
-            return Task.FromResult(new AuthenticationResult(AllowSignIn ? AuthenticationOutcome.Authenticated : AuthenticationOutcome.InvalidCredentials, AllowSignIn ? username : null));
+            var next = NextSignIn;
+            NextSignIn = null;
+            var result = next is not null ? await next : AllowSignIn
+                ? new AuthenticationResult(AuthenticationOutcome.Authenticated, username)
+                : new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
+            _identity = result is { Outcome: AuthenticationOutcome.Authenticated, Username: { } authenticatedUsername }
+                ? new(SessionStatus.Authenticated, authenticatedUsername, result.Role)
+                : new(SessionStatus.SignedOut);
+            if (SignedIn) Session = SessionStatus.Authenticated;
+            return result;
         }
-        public Task<SessionResult> ValidateSessionAsync(CancellationToken token) => Task.FromResult(new SessionResult(Session, Session == SessionStatus.Authenticated ? "wpf-admin" : null));
-        public void SignOut() => SignedIn = false;
+        public Task<SessionResult> ValidateSessionAsync(CancellationToken token) =>
+            Task.FromResult(Session == SessionStatus.Authenticated ? _identity : new SessionResult(Session));
+        public void SignOut() => _identity = new(SessionStatus.SignedOut);
         public void Dispose() { Disposed = true; SignOut(); }
     }
     private sealed class FakeAdministratorSetup : IAdministratorSetupClient

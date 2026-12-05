@@ -37,11 +37,6 @@
                 <TextBlock Text="{loc:T 'Password'}" Margin="0,12,0,4" />
                 <PasswordBox x:Name="PasswordInput" MaxLength="1024" Padding="8"
                              AutomationProperties.AutomationId="AuthenticationPassword" AutomationProperties.Name="{loc:T 'Password'}" />
-                <CheckBox IsChecked="{Binding EnrollMfa}" Margin="0,12,0,0"
-                          Visibility="{Binding CanChooseMfaEnrollment, Converter={StaticResource AuthenticationVisibility}}"
-                          AutomationProperties.AutomationId="AuthenticationEnrollMfa">
-                    <TextBlock Text="{loc:T 'Set up multi-factor authentication'}" TextWrapping="Wrap" />
-                </CheckBox>
                 <Button x:Name="SignInButton" Content="{loc:T 'Sign in'}" Click="OnSignIn" Margin="0,16,0,0"
                         IsEnabled="{Binding CanSignIn}" AutomationProperties.AutomationId="SignInButton">
                     <Button.Style>
@@ -53,6 +48,11 @@
                         </Style>
                     </Button.Style>
                 </Button>
+                <CheckBox IsChecked="{Binding EnrollMfa}" Margin="0,12,0,0"
+                          Visibility="{Binding CanChooseMfaEnrollment, Converter={StaticResource AuthenticationVisibility}}"
+                          AutomationProperties.AutomationId="AuthenticationEnrollMfa">
+                    <TextBlock Text="{loc:T 'Set up multi-factor authentication'}" TextWrapping="Wrap" />
+                </CheckBox>
                 <Button x:Name="CreateAdministratorButton" Content="{loc:T 'Create administrator'}" Click="OnCreateAdministrator"
                         Margin="0,16,0,0" IsEnabled="{Binding CanCreateAdministrator}" AutomationProperties.AutomationId="CreateAdministratorButton">
                     <Button.Style>
