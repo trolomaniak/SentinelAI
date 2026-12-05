@@ -43,8 +43,10 @@ internal static partial class Program
             var view = RequireControl<AuthenticationView>(window, "AuthenticationPanel");
             var workspace = RequireControl<ContentControl>(window, "PageContent");
             var nav = RequireControl<ListBox>(window, "NavigationList");
+            var status = OperatorAuthControl<TextBlock>(view, "AuthenticationStatusText");
+            var checkAgain = OperatorAuthControl<Button>(view, "RefreshAuthenticationButton");
             shell.CurrentPage = shell.Pages.Single(page => page.Id == PageId.Settings);
-            auth.Username = "operator";
+            auth.Username = NativeOperatorAuthenticationClient.Username;
             var password = OperatorAuthControl<PasswordBox>(view, "AuthenticationPassword");
             password.Password = "Synthetic-Operator-Password!";
             var signIn = OperatorAuthControl<Button>(view, "SignInButton");
@@ -87,6 +89,7 @@ internal static partial class Program
             code.Password = "123456";
             await InvokeOperatorAuthAsync(window, view, "AuthenticationVerifyMfa");
             await WaitForAsync(() => auth.IsSignedIn, "The WPF verification did not complete.");
+            await FlushAsync();
             Ensure(client.LastChallengeId == client.ChallengeId && client.SawExpectedCode && code.Password.Length == 0 &&
                 secret.Text.Length == 0 && recovery.Text.Length == 0,
                 "The proof lost its challenge identity or retained MFA secrets after sign-in.");
@@ -95,8 +98,14 @@ internal static partial class Program
                 nav.Items.Cast<NavigationPage>().Any(page => page.Id == PageId.ResponseCases) == (role == OperatorRole.Technician),
                 "The restricted sign-in did not replace the retained administrator selection and navigation.");
             var roleLabel = role == OperatorRole.Technician ? Localizer.T("Technician") : Localizer.T("Reader");
-            Ensure(OperatorAuthControl<TextBlock>(view, "OperatorRoleText").Text == roleLabel,
-                "Desktop did not show the authenticated operator's localized role.");
+            var identity = OperatorAuthControl<TextBlock>(view, "AdministratorNameText");
+            Ensure(identity.IsVisible && identity.TextTrimming == TextTrimming.CharacterEllipsis &&
+                UIElementAutomationPeer.CreatePeerForElement(identity)?.GetName() == NativeOperatorAuthenticationClient.Username &&
+                OperatorAuthControl<TextBlock>(view, "OperatorRoleText").Text == roleLabel,
+                "The session header lost the operator's complete accessible name or localized role.");
+            AssertInsideWindow(window, identity);
+            Ensure(workspace.ActualHeight > view.ActualHeight && !status.IsVisible && !checkAgain.IsVisible,
+                "The completed sign-in form took up space in the signed-in workspace at 640×480.");
             var deviceView = Descendants<DevicesView>(workspace).Single();
             Ensure(!OperatorAuthControl<Expander>(deviceView, "AddComputersExpander").IsVisible && enrollmentClient.OptionsCalls == 0,
                 "Desktop exposed or queried administrator computer enrollment in a restricted session.");
@@ -128,6 +137,7 @@ internal static partial class Program
 
     private sealed class NativeOperatorAuthenticationClient(OperatorRole role, MfaChallengeMode mode) : IAuthenticationClient
     {
+        public const string Username = "synthetic-operator-with-a-long-local-username-for-testing-the-session-header";
         public const string Secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
         public const string RecoveryCode = "01234567-89ABCDEF-01234567-89ABCDEF";
         public Guid ChallengeId { get; } = Guid.NewGuid();
@@ -144,11 +154,11 @@ internal static partial class Program
         {
             LastChallengeId = challengeId;
             SawExpectedCode = code.Span.SequenceEqual("123456");
-            return Task.FromResult(new AuthenticationResult(AuthenticationOutcome.Authenticated, "operator", role));
+            return Task.FromResult(new AuthenticationResult(AuthenticationOutcome.Authenticated, Username, role));
         }
 
         public Task<SessionResult> ValidateSessionAsync(CancellationToken token) =>
-            Task.FromResult(new SessionResult(SessionStatus.Authenticated, "operator", role));
+            Task.FromResult(new SessionResult(SessionStatus.Authenticated, Username, role));
 
         public Task SignOutAsync(CancellationToken token)
         {

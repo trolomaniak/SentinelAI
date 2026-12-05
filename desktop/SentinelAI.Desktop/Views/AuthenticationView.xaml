@@ -6,122 +6,145 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="AuthenticationVisibility" />
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="520" HorizontalAlignment="Stretch" Margin="0,0,0,12">
-            <TextBlock Text="{loc:T 'Your local workspace'}" FontSize="22" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,12,0,8"
-                       AutomationProperties.AutomationId="AuthenticationStatusText" AutomationProperties.LiveSetting="Polite" />
-            <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Foreground="{DynamicResource PrimaryTextBrush}" AutomationProperties.AutomationId="AuthenticationErrorText"
-                       AutomationProperties.LiveSetting="Assertive" />
-            <StackPanel x:Name="CredentialPanel">
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
-                            <DataTrigger Binding="{Binding IsSignedIn}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                            <DataTrigger Binding="{Binding HasMfaChallenge}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                            <MultiDataTrigger>
-                                <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding SetupOnly, ElementName=Root}" Value="True" />
-                                    <Condition Binding="{Binding State}" Value="{x:Static auth:AuthenticationState.SignedOut}" />
-                                </MultiDataTrigger.Conditions>
+    <Grid>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer.Style>
+                <Style TargetType="ScrollViewer">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSignedIn}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ScrollViewer.Style>
+            <StackPanel MaxWidth="520" HorizontalAlignment="Stretch" Margin="0,0,0,12">
+                <TextBlock Text="{loc:T 'Your local workspace'}" FontSize="22" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,12,0,8"
+                           AutomationProperties.AutomationId="AuthenticationStatusText" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Foreground="{DynamicResource PrimaryTextBrush}" AutomationProperties.AutomationId="AuthenticationErrorText"
+                           AutomationProperties.LiveSetting="Assertive" />
+                <StackPanel x:Name="CredentialPanel">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                                <DataTrigger Binding="{Binding HasMfaChallenge}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding SetupOnly, ElementName=Root}" Value="True" />
+                                        <Condition Binding="{Binding State}" Value="{x:Static auth:AuthenticationState.SignedOut}" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <TextBlock Text="{loc:T 'Username'}" Margin="0,8,0,4" />
+                    <TextBox x:Name="UsernameInput" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
+                             MaxLength="256" AutomationProperties.AutomationId="AuthenticationUsername" AutomationProperties.Name="{loc:T 'Username'}" />
+                    <TextBlock Text="{loc:T 'Password'}" Margin="0,12,0,4" />
+                    <PasswordBox x:Name="PasswordInput" MaxLength="1024" Padding="8"
+                                 AutomationProperties.AutomationId="AuthenticationPassword" AutomationProperties.Name="{loc:T 'Password'}" />
+                    <Button x:Name="SignInButton" Content="{loc:T 'Sign in'}" Click="OnSignIn" Margin="0,16,0,0"
+                            IsEnabled="{Binding CanSignIn}" AutomationProperties.AutomationId="SignInButton">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding State}" Value="{x:Static auth:AuthenticationState.SetupRequired}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding SetupOnly, ElementName=Root}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <CheckBox IsChecked="{Binding EnrollMfa}" Margin="0,12,0,0"
+                              Visibility="{Binding CanChooseMfaEnrollment, Converter={StaticResource AuthenticationVisibility}}"
+                              AutomationProperties.AutomationId="AuthenticationEnrollMfa">
+                        <TextBlock Text="{loc:T 'Set up multi-factor authentication'}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <Button x:Name="CreateAdministratorButton" Content="{loc:T 'Create administrator'}" Click="OnCreateAdministrator"
+                            Margin="0,16,0,0" IsEnabled="{Binding CanCreateAdministrator}" AutomationProperties.AutomationId="CreateAdministratorButton">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                 <Setter Property="Visibility" Value="Collapsed" />
-                            </MultiDataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="{loc:T 'Username'}" Margin="0,8,0,4" />
-                <TextBox x:Name="UsernameInput" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
-                         MaxLength="256" AutomationProperties.AutomationId="AuthenticationUsername" AutomationProperties.Name="{loc:T 'Username'}" />
-                <TextBlock Text="{loc:T 'Password'}" Margin="0,12,0,4" />
-                <PasswordBox x:Name="PasswordInput" MaxLength="1024" Padding="8"
-                             AutomationProperties.AutomationId="AuthenticationPassword" AutomationProperties.Name="{loc:T 'Password'}" />
-                <Button x:Name="SignInButton" Content="{loc:T 'Sign in'}" Click="OnSignIn" Margin="0,16,0,0"
-                        IsEnabled="{Binding CanSignIn}" AutomationProperties.AutomationId="SignInButton">
+                                <Style.Triggers><DataTrigger Binding="{Binding State}" Value="{x:Static auth:AuthenticationState.SetupRequired}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasMfaChallenge, Converter={StaticResource AuthenticationVisibility}}"
+                            AutomationProperties.AutomationId="AuthenticationMfaPanel">
+                    <StackPanel Visibility="{Binding IsEnrollingMfa, Converter={StaticResource AuthenticationVisibility}}">
+                        <TextBlock Text="{loc:T 'Add this setup key to your authenticator app.'}" TextWrapping="Wrap" Margin="0,8,0,4" />
+                        <TextBlock Text="{Binding MfaSecret}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,12"
+                                   AutomationProperties.AutomationId="AuthenticationMfaSecret" />
+                        <TextBlock Text="{loc:T 'Save these one-time recovery codes in a secure place. They become usable after you verify the setup.'}"
+                                   TextWrapping="Wrap" Margin="0,0,0,4" />
+                        <TextBlock Text="{Binding RecoveryCodesText}" FontFamily="Consolas" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="AuthenticationRecoveryCodes" />
+                        <CheckBox IsChecked="{Binding RecoveryCodesSaved}" Margin="0,12,0,8" AutomationProperties.AutomationId="AuthenticationRecoveryCodesSaved">
+                            <TextBlock Text="{loc:T 'I saved the recovery codes'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </StackPanel>
+                    <TextBlock Text="{Binding MfaCodeLabel}" Margin="0,8,0,4" />
+                    <PasswordBox x:Name="MfaCodeInput" MaxLength="64" Padding="8" KeyDown="OnMfaCodeKeyDown"
+                                 AutomationProperties.Name="{Binding MfaCodeLabel}" AutomationProperties.AutomationId="AuthenticationMfaCode" />
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Content="{loc:T 'Verify code'}" Click="OnVerifyMfa" IsEnabled="{Binding CanSubmitMfa}" Margin="0,0,8,8"
+                                AutomationProperties.AutomationId="AuthenticationVerifyMfa" />
+                        <Button Content="{loc:T 'Cancel'}" Click="OnCancelMfa" Margin="0,0,8,8" AutomationProperties.AutomationId="AuthenticationCancelMfa" />
+                    </WrapPanel>
+                </StackPanel>
+                <Button Content="{loc:T 'Open initial setup as administrator'}" Click="OnElevatedSetup" Margin="0,12,0,0"
+                        AutomationProperties.AutomationId="ElevatedSetupButton">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers><DataTrigger Binding="{Binding RequiresElevation}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="{loc:T 'Open Core recovery'}" Click="OnRecovery" Margin="0,12,0,0" AutomationProperties.AutomationId="AuthenticationRecoveryButton">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding State}" Value="{x:Static auth:AuthenticationState.SetupRequired}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                <DataTrigger Binding="{Binding SetupOnly, ElementName=Root}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                <DataTrigger Binding="{Binding HasMfaChallenge}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
                 </Button>
-                <CheckBox IsChecked="{Binding EnrollMfa}" Margin="0,12,0,0"
-                          Visibility="{Binding CanChooseMfaEnrollment, Converter={StaticResource AuthenticationVisibility}}"
-                          AutomationProperties.AutomationId="AuthenticationEnrollMfa">
-                    <TextBlock Text="{loc:T 'Set up multi-factor authentication'}" TextWrapping="Wrap" />
-                </CheckBox>
-                <Button x:Name="CreateAdministratorButton" Content="{loc:T 'Create administrator'}" Click="OnCreateAdministrator"
-                        Margin="0,16,0,0" IsEnabled="{Binding CanCreateAdministrator}" AutomationProperties.AutomationId="CreateAdministratorButton">
+                <Button Content="{loc:T 'Check again'}" Click="OnRefresh" Margin="0,12,0,0" AutomationProperties.AutomationId="RefreshAuthenticationButton">
                     <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers><DataTrigger Binding="{Binding State}" Value="{x:Static auth:AuthenticationState.SetupRequired}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
-                        </Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers>
+                            <DataTrigger Binding="{Binding HasMfaChallenge}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                        </Style.Triggers></Style>
                     </Button.Style>
                 </Button>
             </StackPanel>
-            <StackPanel Visibility="{Binding HasMfaChallenge, Converter={StaticResource AuthenticationVisibility}}"
-                        AutomationProperties.AutomationId="AuthenticationMfaPanel">
-                <StackPanel Visibility="{Binding IsEnrollingMfa, Converter={StaticResource AuthenticationVisibility}}">
-                    <TextBlock Text="{loc:T 'Add this setup key to your authenticator app.'}" TextWrapping="Wrap" Margin="0,8,0,4" />
-                    <TextBlock Text="{Binding MfaSecret}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,12"
-                               AutomationProperties.AutomationId="AuthenticationMfaSecret" />
-                    <TextBlock Text="{loc:T 'Save these one-time recovery codes in a secure place. They become usable after you verify the setup.'}"
-                               TextWrapping="Wrap" Margin="0,0,0,4" />
-                    <TextBlock Text="{Binding RecoveryCodesText}" FontFamily="Consolas" TextWrapping="Wrap"
-                               AutomationProperties.AutomationId="AuthenticationRecoveryCodes" />
-                    <CheckBox IsChecked="{Binding RecoveryCodesSaved}" Margin="0,12,0,8" AutomationProperties.AutomationId="AuthenticationRecoveryCodesSaved">
-                        <TextBlock Text="{loc:T 'I saved the recovery codes'}" TextWrapping="Wrap" />
-                    </CheckBox>
-                </StackPanel>
-                <TextBlock Text="{Binding MfaCodeLabel}" Margin="0,8,0,4" />
-                <PasswordBox x:Name="MfaCodeInput" MaxLength="64" Padding="8" KeyDown="OnMfaCodeKeyDown"
-                             AutomationProperties.Name="{Binding MfaCodeLabel}" AutomationProperties.AutomationId="AuthenticationMfaCode" />
-                <WrapPanel Margin="0,12,0,0">
-                    <Button Content="{loc:T 'Verify code'}" Click="OnVerifyMfa" IsEnabled="{Binding CanSubmitMfa}" Margin="0,0,8,8"
-                            AutomationProperties.AutomationId="AuthenticationVerifyMfa" />
-                    <Button Content="{loc:T 'Cancel'}" Click="OnCancelMfa" Margin="0,0,8,8" AutomationProperties.AutomationId="AuthenticationCancelMfa" />
-                </WrapPanel>
+        </ScrollViewer>
+        <Grid Margin="0,0,0,12">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSignedIn}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}"
+                           AutomationProperties.AutomationId="AdministratorNameText" AutomationProperties.Name="{Binding DisplayName}" />
+                <TextBlock Text="{Binding RoleName}" Foreground="{DynamicResource SecondaryTextBrush}"
+                           AutomationProperties.AutomationId="OperatorRoleText" />
             </StackPanel>
-            <Button Content="{loc:T 'Open initial setup as administrator'}" Click="OnElevatedSetup" Margin="0,12,0,0"
-                    AutomationProperties.AutomationId="ElevatedSetupButton">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers><DataTrigger Binding="{Binding RequiresElevation}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
-            <Button Content="{loc:T 'Open Core recovery'}" Click="OnRecovery" Margin="0,12,0,0" AutomationProperties.AutomationId="AuthenticationRecoveryButton">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsSignedIn}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                            <DataTrigger Binding="{Binding HasMfaChallenge}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
-            <Button Content="{loc:T 'Check again'}" Click="OnRefresh" Margin="0,12,0,0" AutomationProperties.AutomationId="RefreshAuthenticationButton">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers>
-                        <DataTrigger Binding="{Binding HasMfaChallenge}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                    </Style.Triggers></Style>
-                </Button.Style>
-            </Button>
-            <StackPanel>
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers><DataTrigger Binding="{Binding IsSignedIn}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="{Binding DisplayName}" AutomationProperties.AutomationId="AdministratorNameText" />
-                <TextBlock Text="{Binding RoleName}" AutomationProperties.AutomationId="OperatorRoleText" />
-                <Button Content="{loc:T 'Sign out'}" Click="OnSignOut" Margin="0,12,0,0" AutomationProperties.AutomationId="SignOutButton" />
-            </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+            <Button Grid.Column="1" Content="{loc:T 'Sign out'}" Click="OnSignOut" Margin="12,0,0,0"
+                    VerticalAlignment="Center" AutomationProperties.AutomationId="SignOutButton" />
+        </Grid>
+    </Grid>
 </UserControl>
