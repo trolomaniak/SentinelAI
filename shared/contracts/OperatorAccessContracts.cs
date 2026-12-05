@@ -6,6 +6,8 @@ public static class OperatorAccessContract
     public const string Technician = "technician";
     public const string Reader = "reader";
     public const int MaximumAccounts = 100;
+    // SQLite length(Username) counts Unicode code points in a legacy account.
+    public const int MaximumLegacyUsernameLength = 16 * 1024;
     public const int MaximumUsernameLength = 256;
     public const int MaximumPasswordLength = 1024;
     public const int MinimumNewPasswordLength = 12;

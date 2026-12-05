@@ -6,6 +6,8 @@ Each operator signs in to SentinelAI Desktop with their own local account. A Sen
 
 The initial administrator is the owner and can still use the existing password after upgrade. Select **Set up multi-factor authentication** on the sign-in screen to enroll the owner's authenticator. The owner stays an enabled administrator. Other administrators cannot reset the owner's password or MFA or revoke the owner's sessions. The owner can manage those changes for their own account while signed in.
 
+If an older database contains additional administrator accounts, Core keeps their usernames and existing passwords and leaves MFA optional until they enroll or an administrator resets MFA for them. The administrator manages these accounts in the same **Accounts and sessions** workspace.
+
 In **Accounts and sessions**, an administrator creates accounts for other operators and assigns each person a role. New names contain 3–64 ASCII letters, digits, periods, underscores or hyphens and start with a letter or digit. Passwords contain 12–1,024 characters. Each new operator enrolls an authenticator before opening a session. Use the current Desktop to set up MFA and sign in to MFA-enabled accounts.
 
 Select an account to see its role, enabled state, MFA state, active session count and last successful sign-in in UTC. Use the available controls to change access, reset the password or MFA, or end all sessions for that account. Resetting MFA invalidates the previous authenticator and recovery codes. The operator sets them up again at the next sign-in. If the owner changes their own security settings, the current session ends.

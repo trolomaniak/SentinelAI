@@ -66,6 +66,28 @@ internal static class AccountsSessionsTests
                 json.RootElement.GetProperty("expectedVersion").GetInt64() == Reader.Version &&
                 !json.RootElement.GetProperty("enabled").GetBoolean(), "The access update was not bound to the displayed account version.");
 
+        var legacyName = "Łukasz " + string.Concat(Enumerable.Repeat("\U0001F9EA",
+            OperatorAccessContract.MaximumLegacyUsernameLength - "Łukasz ".Length));
+        var legacy = new OperatorAccountSummary(Guid.NewGuid(), legacyName, OperatorAccessContract.Administrator, false, true,
+            "optional", 1, 0);
+        var caseVariant = legacy with { AccountId = Guid.NewGuid(), Username = "ł" + legacyName[1..] };
+        handler.Answer = () => Json(new OperatorAccountList([Owner, legacy, caseVariant]));
+        var legacyList = await client.ListAccountsAsync(default);
+        Check(legacyList.Value?.Items.SequenceEqual([Owner, legacy, caseVariant]) == true,
+            "The account list rejected migrated administrators with long Unicode names and optional MFA.");
+        count = handler.Count;
+        Check((await client.CreateAccountAsync(legacy.Username, legacy.Role, SyntheticPassword.AsMemory(), default)).Outcome ==
+            ComputerEnrollmentOutcome.Rejected && handler.Count == count, "Accepting migrated names relaxed new-account validation.");
+        var changedLegacy = legacy with { Version = 2, Role = OperatorAccessContract.Technician };
+        handler.Answer = () => Json(changedLegacy);
+        Check((await client.UpdateAccountAsync(legacy.AccountId, new(legacy.Version, changedLegacy.Role, true), default)).Value == changedLegacy,
+            "A role change on a migrated account was reported as invalid.");
+        var resetLegacy = changedLegacy with { Version = 3, MfaState = "enrollmentRequired" };
+        handler.Answer = () => Json(resetLegacy);
+        Check((await client.ResetAccountMfaAsync(legacy.AccountId, changedLegacy.Version, default)).Value == resetLegacy,
+            "An MFA reset on a migrated account was reported as invalid.");
+
+        handler.Answer = () => Json(target);
         Check((await client.ResetAccountPasswordAsync(Reader.AccountId, 1, SyntheticPassword.AsMemory(), default)).Value == target &&
             handler.LastPath == accountPath + "/password" && handler.LastMethod == HttpMethod.Post, "Password reset used an unexpected route.");
         Check((await client.ResetAccountMfaAsync(Reader.AccountId, 1, default)).Value == target &&
@@ -92,7 +114,9 @@ internal static class AccountsSessionsTests
         foreach (var malformed in new OperatorAccountList[]
                  {
                      new([Owner, Owner]), new([Reader]), new([Owner with { Enabled = false }]),
-                     new([Owner, Reader with { MfaState = "optional" }]),
+                     new([Owner, Reader with { MfaState = "unknown" }]),
+                     new([Owner, legacy with { Username = legacyName + "x" }]),
+                     new([Owner, legacy, caseVariant with { Username = legacyName }]),
                      new([Owner, Reader with { LastSignInUtc = Owner.LastSignInUtc!.Value.ToOffset(TimeSpan.FromHours(2)) }])
                  })
         {

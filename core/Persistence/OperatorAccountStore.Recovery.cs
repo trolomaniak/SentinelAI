@@ -5,8 +5,6 @@ namespace SentinelAI.Core.Persistence;
 
 internal sealed partial class OperatorAccountStore
 {
-    private const int MaximumLegacyUsernameLength = 16 * 1024;
-
     internal static async Task ValidateBackupAsync(SqliteConnection connection, CancellationToken cancellationToken) =>
         _ = await ReadRecoveryRegistryAsync(connection, null, cancellationToken);
 
@@ -90,7 +88,7 @@ internal sealed partial class OperatorAccountStore
                 OR (LastSignInUtcTicks IS NOT NULL AND
                     (typeof(LastSignInUtcTicks) <> 'integer' OR LastSignInUtcTicks NOT BETWEEN 1 AND $maxTime))
             LIMIT 1;
-            """, ("$maxName", MaximumLegacyUsernameLength), ("$maxHash", MaximumPasswordHashLength),
+            """, ("$maxName", OperatorAccessContract.MaximumLegacyUsernameLength), ("$maxHash", MaximumPasswordHashLength),
             ("$maxSecret", MaximumProtectedSecretLength), ("$maxTime", DateTimeOffset.MaxValue.UtcTicks)))
         {
             if (await bounds.ExecuteScalarAsync(cancellationToken) is not null) throw InvalidRegistry();

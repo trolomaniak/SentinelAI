@@ -153,10 +153,11 @@ internal static class WindowsMaintenanceApiTests
         Check(await PostAsync(client, device, new StringContent("{")) == HttpStatusCode.UnsupportedMediaType,
             "Core admitted Agent data in an unsupported media type.");
         Check(await PostAsync(client, device, new StringContent("{\"schemaVersion\":1,\"schemaVersion\":1}", Encoding.UTF8,
-                  "application/json")) == HttpStatusCode.BadRequest &&
-              await PostAsync(client, device, new StringContent(new string(' ', WindowsMaintenanceContract.MaximumRequestBytes + 1),
-                  Encoding.UTF8, "application/json")) == HttpStatusCode.RequestEntityTooLarge,
-            "Core accepted duplicate properties or an oversized report.");
+                  "application/json")) == HttpStatusCode.BadRequest, "Core accepted duplicate properties.");
+        // Kestrel may close the connection after returning 413 without draining the rejected body.
+        Check(await PostAsync(client, device, new StringContent(new string(' ', WindowsMaintenanceContract.MaximumRequestBytes + 1),
+                  Encoding.UTF8, "application/json"), closeConnection: true) == HttpStatusCode.RequestEntityTooLarge,
+            "Core accepted an oversized report.");
         var valid = SampleReport(device.EndpointId, now, now);
         Check(await PostReportAsync(client, other, valid) == HttpStatusCode.Unauthorized &&
               await PostReportAsync(client, device, valid with { SchemaVersion = 2 }) == HttpStatusCode.BadRequest &&
@@ -364,11 +365,12 @@ internal static class WindowsMaintenanceApiTests
         PostAsync(client, agent, JsonContent.Create(report, options: WindowsMaintenanceContract.Json));
 
     private static async Task<HttpStatusCode> PostAsync(HttpClient client, Agent? agent, HttpContent content,
-        string route = IngestRoute, string? remoteMode = null)
+        string route = IngestRoute, string? remoteMode = null, bool closeConnection = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = content };
         if (agent is not null) request.Headers.Authorization = new AuthenticationHeaderValue("SentinelAgent", agent.Authorization);
         if (remoteMode is not null) request.Headers.Add("Synthetic-Remote", remoteMode);
+        if (closeConnection) request.Headers.ConnectionClose = true;
         using var response = await client.SendAsync(request);
         return response.StatusCode;
     }

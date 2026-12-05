@@ -2,6 +2,8 @@
 
 Każda osoba pracuje na swoim koncie SentinelAI. Po aktualizacji dotychczasowy administrator pozostaje właścicielem i loguje się swoim hasłem. Aby włączyć MFA na tym koncie, wybiera **Skonfiguruj uwierzytelnianie wieloskładnikowe** na ekranie logowania. Administrator nadaje dostęp pozostałym osobom w widoku **Konta i sesje**.
 
+Jeśli starsza baza zawiera dodatkowe konta administratorów, Core zachowuje ich nazwy i hasła. MFA pozostaje na tych kontach opcjonalne do czasu jego włączenia lub zresetowania konfiguracji przez administratora. Konta są dostępne w widoku **Konta i sesje**.
+
 - **Administrator** zarządza kontami, wdrożeniem, profilami, wyjątkami, rejestrem ryzyk, powiadomieniami, raportami, kopiami i ustawieniami. Może też wykonywać pracę technika.
 - **Technik** przegląda dane, zmienia statusy alertów, prowadzi sprawy i zadania oraz zleca weryfikację napraw.
 - **Czytelnik** przegląda m.in. urządzenia, alerty, ryzyko, pokrycie monitoringu, oprogramowanie, podatności i stan aktualizacji Windows.

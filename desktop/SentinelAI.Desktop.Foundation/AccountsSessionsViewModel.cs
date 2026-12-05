@@ -10,6 +10,7 @@ public sealed record AccountRoleOption(string Value, string Label);
 public sealed record OperatorAccountRow(OperatorAccountSummary Account)
 {
     public string Username => Account.Username;
+    public string DisplayUsername => Username.ReplaceLineEndings(" ");
     public string AccessText => string.Join(" · ", Account.IsOwner ? T("Original administrator") : AccountsSessionsViewModel.RoleLabel(Account.Role),
         T(Account.Enabled ? "Enabled" : "Disabled"), Account.MfaState switch
         {
@@ -18,7 +19,7 @@ public sealed record OperatorAccountRow(OperatorAccountSummary Account)
             _ => T("MFA optional")
         });
     public string SessionText => F("Active sessions · {0}", Account.ActiveSessions);
-    public string ManageAutomationName => F("Manage account {0}", Username);
+    public string ManageAutomationName => F("Manage account {0}", DisplayUsername);
     public string LastSignInText => Account.LastSignInUtc is { } time
         ? F("Last successful sign-in · {0}", time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture))
         : T("No successful sign-in recorded.");

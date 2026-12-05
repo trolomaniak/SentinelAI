@@ -22,8 +22,9 @@ public interface IAccountsSessionsClient
 public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
 {
     private const string OperatorAccountsPath = "api/admin/operators";
-    private const int AccountListBytes = 128 * 1024;
-    private const int AccountSummaryBytes = 4 * 1024;
+    // JSON can encode a supplementary code point as two six-byte UTF-16 escapes.
+    private const int AccountSummaryBytes = OperatorAccessContract.MaximumLegacyUsernameLength * 12 + 1024;
+    private const int AccountListBytes = OperatorAccessContract.MaximumAccounts * AccountSummaryBytes + 1024;
 
     public Task<ComputerEnrollmentResult<OperatorAccountList>> ListAccountsAsync(CancellationToken cancellationToken) =>
         SendEnrollmentAsync(HttpMethod.Get, OperatorAccountsPath, null, AccountListBytes, ParseAccounts, cancellationToken);
@@ -40,7 +41,7 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
             writer.WriteString("role", role);
             writer.WriteString("password", password.Span);
         }, account => account.Username == username && !account.IsOwner &&
-            account.Role == role && account.Enabled, cancellationToken);
+            account.Role == role && account.Enabled && account.MfaState == "enrollmentRequired", cancellationToken);
     }
 
     public Task<ComputerEnrollmentResult<OperatorAccountSummary>> UpdateAccountAsync(Guid accountId, OperatorAccountUpdate update,
@@ -131,7 +132,7 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
             throw new InvalidResponseException();
         var accounts = items.EnumerateArray().Select(ParseAccount).ToArray();
         if (accounts.Select(account => account.AccountId).Distinct().Count() != accounts.Length ||
-            accounts.Select(account => account.Username).Distinct(StringComparer.OrdinalIgnoreCase).Count() != accounts.Length ||
+            accounts.Select(account => account.Username).Distinct(StringComparer.Ordinal).Count() != accounts.Length ||
             accounts.Count(account => account.IsOwner) != 1)
             throw new InvalidResponseException();
         return new(Array.AsReadOnly(accounts));
@@ -144,7 +145,9 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
         var accountId = fields["accountId"].ValueKind == JsonValueKind.String && fields["accountId"].TryGetGuid(out var id) && id != Guid.Empty
             ? id : throw new InvalidResponseException();
         var username = fields["username"].ValueKind == JsonValueKind.String && fields["username"].GetString() is { } name &&
-            ValidUsername(name) ? name : throw new InvalidResponseException();
+            name.Length <= 2 * OperatorAccessContract.MaximumLegacyUsernameLength && !string.IsNullOrWhiteSpace(name) &&
+            name.EnumerateRunes().Count() <= OperatorAccessContract.MaximumLegacyUsernameLength
+            ? name : throw new InvalidResponseException();
         var role = CoverageChoice(fields, "role", OperatorAccessContract.Administrator, OperatorAccessContract.Technician, OperatorAccessContract.Reader);
         var owner = CoverageBoolean(fields, "isOwner");
         var enabled = CoverageBoolean(fields, "enabled");
@@ -152,7 +155,7 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
         var version = fields["version"].ValueKind == JsonValueKind.Number && fields["version"].TryGetInt64(out var number) && number > 0
             ? number : throw new InvalidResponseException();
         var activeSessions = CoverageNumber(fields, "activeSessions", 0, int.MaxValue);
-        if (owner ? role != OperatorAccessContract.Administrator || !enabled : !OperatorAccessContract.IsNewUsername(username) || mfa == "optional")
+        if (owner && (role != OperatorAccessContract.Administrator || !enabled))
             throw new InvalidResponseException();
         return new(accountId, username, role, owner, enabled, mfa, version, activeSessions, OptionalDeviceDate(fields, "lastSignInUtc"));
     }

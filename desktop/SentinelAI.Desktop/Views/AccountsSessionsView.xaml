@@ -63,7 +63,8 @@
                             <DataTemplate>
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Username}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                        <TextBlock Text="{Binding DisplayUsername}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                   AutomationProperties.Name="{Binding DisplayUsername}" />
                                         <TextBlock Text="{Binding AccessText}" Style="{StaticResource Hint}" />
                                         <TextBlock Text="{Binding SessionText}" Style="{StaticResource Hint}" />
                                         <TextBlock Text="{Binding LastSignInText}" Style="{StaticResource Hint}" />
@@ -109,8 +110,10 @@
                         <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource Action}"
                                 IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="AccountsDetailRefresh" />
                     </WrapPanel>
-                    <TextBlock Text="{Binding SelectedAccount.Username, TargetNullValue=''}" Style="{StaticResource Section}"
-                               AutomationProperties.AutomationId="AccountsSelectedUsername" />
+                    <TextBlock Text="{Binding SelectedAccount.DisplayUsername, TargetNullValue=''}" Style="{StaticResource Section}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AutomationId="AccountsSelectedUsername"
+                               AutomationProperties.Name="{Binding SelectedAccount.DisplayUsername}" />
                     <TextBlock Text="{Binding SelectedAccount.AccessText, TargetNullValue=''}" Style="{StaticResource Hint}" />
                     <TextBlock Text="{Binding SelectedAccount.SessionText, TargetNullValue=''}" Style="{StaticResource Hint}" />
                     <TextBlock Text="{Binding SelectedAccount.LastSignInText, TargetNullValue=''}" Style="{StaticResource Hint}" />
