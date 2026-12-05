@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -11,7 +12,7 @@ internal static class RiskHistoryEndpoints
 
     internal static void MapRiskHistoryEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization();
+        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
         group.MapGet("", (HttpContext context, RiskHistoryStore history, CancellationToken cancellationToken) =>
             ReadAsync(app.Logger, history, null, context.Request.Query, cancellationToken));
         group.MapGet("/{endpointId:guid}", (Guid endpointId, HttpContext context, RiskHistoryStore history, CancellationToken cancellationToken) =>

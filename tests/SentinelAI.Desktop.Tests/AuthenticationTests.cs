@@ -18,6 +18,7 @@ internal static class AuthenticationTests
         await AuthenticationLifetimeAsync();
         await ViewModelSetupAsync();
         await ViewModelSessionsAsync();
+        await ViewModelMfaAsync();
         await ViewModelStaleCompletionsAsync();
         return _assertions;
     }
@@ -388,6 +389,59 @@ internal static class AuthenticationTests
         }
     }
 
+    private static async Task ViewModelMfaAsync()
+    {
+        const string key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        const string recovery = "01234567-89ABCDEF-01234567-89ABCDEF";
+        var challenge = new MfaChallenge(Guid.NewGuid(), MfaChallengeMode.Enroll, DateTimeOffset.UtcNow.AddMinutes(2), key, [recovery]);
+        using var client = new ControlledAuthenticationClient { SignInResult = new(AuthenticationOutcome.MfaRequired, Challenge: challenge) };
+        using var model = new AuthenticationViewModel(client, new ControlledSetupClient());
+        await model.InitializeAsync();
+        model.Username = "operator";
+        model.EnrollMfa = true;
+        await model.SignInAsync(Password.AsMemory());
+        Ensure(client.EnrollmentCalls == 1 && model.HasMfaChallenge && model.IsEnrollingMfa && !model.IsSignedIn &&
+            model.MfaSecret == key && model.RecoveryCodesText == recovery && !model.CanSubmitMfa,
+            "Enrollment did not keep the workspace closed or show the one-time material before confirmation.");
+        await model.CompleteMfaAsync("123456".AsMemory());
+        Ensure(client.MfaCalls == 0, "Enrollment transmitted a verification code before the recovery-code acknowledgement.");
+        model.RecoveryCodesSaved = true;
+        client.MfaResult = new(AuthenticationOutcome.InvalidMfaCode);
+        await model.CompleteMfaAsync("000000".AsMemory());
+        Ensure(model.CanSubmitMfa && model.HasMfaChallenge && !model.IsSignedIn && model.ErrorText.Length > 0 &&
+            client.LastChallengeId == challenge.Id, "An incorrect code bypassed or discarded a live challenge.");
+        client.MfaResult = new(AuthenticationOutcome.Authenticated, "operator", OperatorRole.Technician);
+        await model.CompleteMfaAsync("123456".AsMemory());
+        Ensure(model.IsSignedIn && model.Role == OperatorRole.Technician && !model.HasMfaChallenge &&
+            model.MfaSecret.Length == 0 && model.RecoveryCodesText.Length == 0,
+            "MFA verification lost the assigned role or retained enrollment secrets.");
+        var revocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.SignOutOperation = () => revocation.Task;
+        var signOut = model.SignOutAsync();
+        Ensure(!model.IsSignedIn && model.Role is null && client.RevocationCalls == 1 && !signOut.IsCompleted,
+            "Sign-out waited for revocation before clearing the local role.");
+        revocation.SetResult();
+        await signOut;
+
+        client.SignInResult = new(AuthenticationOutcome.MfaRequired, Challenge: challenge with { Mode = MfaChallengeMode.Verify,
+            Secret = null, RecoveryCodes = null });
+        model.Username = "operator";
+        await model.SignInAsync(Password.AsMemory());
+        var proof = new TaskCompletionSource<AuthenticationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.MfaOperation = () => proof.Task;
+        var held = model.CompleteMfaAsync("123456".AsMemory());
+        model.CancelMfa();
+        proof.SetResult(new(AuthenticationOutcome.Authenticated, "operator", OperatorRole.Reader));
+        await held;
+        Ensure(!model.IsSignedIn && !model.HasMfaChallenge && model.MfaSecret.Length == 0 && model.Role is null,
+            "A completion from a cancelled challenge opened the workspace.");
+
+        client.SignInResult = new(AuthenticationOutcome.MfaRequired, Challenge: challenge with { ExpiresUtc = DateTimeOffset.UtcNow.AddTicks(-1) });
+        await model.SignInAsync(Password.AsMemory());
+        Ensure(model.State == AuthenticationState.SignedOut && model.MfaSecret.Length == 0 && model.RecoveryCodesText.Length == 0,
+            "An expired enrollment disclosed the setup key or the recovery codes.");
+    }
+
     private static async Task ViewModelStaleCompletionsAsync()
     {
         var lateLogin = new TaskCompletionSource<AuthenticationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -481,6 +535,13 @@ internal static class AuthenticationTests
         public int SignInCalls { get; private set; }
         public int ValidationCalls { get; private set; }
         public int SignOutCalls { get; private set; }
+        public int EnrollmentCalls { get; private set; }
+        public int MfaCalls { get; private set; }
+        public int RevocationCalls { get; private set; }
+        public AuthenticationResult MfaResult { get; set; } = new(AuthenticationOutcome.InvalidMfaCode);
+        public Func<Task<AuthenticationResult>>? MfaOperation { get; set; }
+        public Func<Task>? SignOutOperation { get; set; }
+        public Guid LastChallengeId { get; private set; }
         public int DisposeCalls { get; private set; }
         public string? LastUsername { get; private set; }
         public int LastPasswordLength { get; private set; }
@@ -498,6 +559,24 @@ internal static class AuthenticationTests
             ValidationCalls++;
             LastCancellation = cancellationToken;
             return Task.FromResult(SessionResult);
+        }
+        public Task<AuthenticationResult> SignInForMfaEnrollmentAsync(string username, ReadOnlyMemory<char> password, CancellationToken cancellationToken)
+        {
+            EnrollmentCalls++;
+            return SignInAsync(username, password, cancellationToken);
+        }
+        public Task<AuthenticationResult> CompleteMfaAsync(Guid challengeId, ReadOnlyMemory<char> code, CancellationToken cancellationToken)
+        {
+            MfaCalls++;
+            LastChallengeId = challengeId;
+            LastCancellation = cancellationToken;
+            return MfaOperation?.Invoke() ?? Task.FromResult(MfaResult);
+        }
+        public Task SignOutAsync(CancellationToken cancellationToken)
+        {
+            RevocationCalls++;
+            SignOut();
+            return SignOutOperation?.Invoke() ?? Task.CompletedTask;
         }
         public void SignOut() => SignOutCalls++;
         public void Dispose() => DisposeCalls++;

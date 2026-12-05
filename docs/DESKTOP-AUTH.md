@@ -1,6 +1,6 @@
-# Desktop administrator setup and sign-in
+# Desktop setup and sign-in
 
-The native desktop creates the first local administrator and signs in through Core. Core remains the authority for account creation, password hashing and verification. The desktop never opens SQLite or stores credentials. Desktop is the only interface: Devices, Alerts/incidents, Risk and Reports provide native workspaces. Settings provides licensing and session AI consent. A newly opened Desktop selects Devices after sign-in; Overview provides a workflow guide with shortcuts to the local workspaces. See [native Risk and Reports](DESKTOP-RISK-REPORTS.md).
+The native Desktop creates the first local administrator during setup. In regular use each operator signs in through Core, which verifies credentials and authorizes operations according to the operator's role. Desktop uses the Core API and keeps session credentials in memory. Devices opens after sign-in, and Overview links to workspaces the operator can use. [Operator accounts, roles and MFA](OPERATOR-ACCESS.md)
 
 ## Fresh installation
 
@@ -14,11 +14,11 @@ After setup, sign in from the normal desktop window. Desktop setup does not inst
 
 ## Existing installation and sessions
 
-Sign in with the existing Core administrator. Desktop uses Core's existing `/api/auth/login` and authenticated `/api/admin/me` routes. Unknown usernames and wrong passwords produce the same generic error. Throttling and unavailable/untrusted Core produce explicit safe errors without echoing server bodies or credentials.
+Sign in with your SentinelAI account. Core checks the password and requires an authenticator or single-use recovery code for enrolled accounts. New accounts enroll their authenticator during first sign-in. The initial administrator can enable MFA on their existing account. Unknown usernames and wrong passwords produce the same generic error. Throttling and unavailable or untrusted Core produce explicit errors without echoing server bodies or credentials.
 
 The fixed local destination accepts no UI-selected host or path. Redirects, proxies, cookies and ambient authentication are disabled. For managed Core, administrator-controlled SCM registration identifies the expected virtual account, executable and live PID. Before HTTP can transmit a password or bearer, the connected TCP peer's exact server-side connection tuple must belong to that Core process. This prevents an unrelated process occupying port 5000 from receiving credentials. Console fallback additionally requires the operator's existing trusted installation access and exact executable/configuration command.
 
-Passwords enter a native `PasswordBox`, are cleared on submission, and pass only through short-lived buffers erased after use. Credential fields are disabled while authentication is pending; each state notification clears the old input once before fresh entry becomes available. There is no password binding, credential file, argument, logging or crash-report collection. Bearers stay private in memory for at most Core's 15-minute session lifetime; refresh tokens are discarded. **Sign out** erases the local session, clears inputs and invalidates pending operations. It does not revoke other Core sessions.
+Passwords enter a native `PasswordBox`, are cleared on submission, and pass only through short-lived buffers erased after use. Credential fields are disabled while authentication is pending. Bearers stay private in memory for Core's 15-minute session lifetime. **Sign out** revokes the current Core session when Core is reachable, erases local session state, clears inputs and invalidates pending operations. Account access changes are applied in Core and can end sessions on other Desktops.
 
 The desktop revalidates an active session every five seconds. Local expiry, Core `401`, Core restart or connection loss returns it to a safe signed-out state. Reconnection requires explicit sign-in; it never replays a saved password. Closing either desktop window clears its own state and leaves Core and Agent running. Closing normal Desktop fully exits it; reopening activates the existing same-user/session UI when present or starts signed out against the same initialized local Core. See [browserless operation](DESKTOP-OPERATION.md). Core rejects remote plaintext login before reading credentials; normal HTTPS authentication remains supported by Core.
 

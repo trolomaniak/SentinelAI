@@ -7,7 +7,7 @@
 | Component | Where it runs | What it does |
 | --- | --- | --- |
 | **Core** | Central computer, Windows service `SentinelAICore` ("SentinelAI Local Core"), account `NT SERVICE\SentinelAICore`, delayed automatic start | Receives Agent data, evaluates the rules and vulnerabilities, keeps alerts, risk, the risk register and the pilot license, serves Desktop. |
-| **Desktop** | Central computer only, runs as the signed-in Windows user | The administration application: Overview, Devices, Alerts, Risk, Risk Register, Reports, Settings. You sign in with the SentinelAI administrator account created during setup. |
+| **Desktop** | Central computer only, runs as the signed-in Windows user | The operator workspace. Sign in with your individual SentinelAI account. Its Administrator, Technician or Reader role determines the workspaces and actions available to you. |
 | **Agent** | Every computer, including the central one; Windows service `SentinelAIAgent` ("SentinelAI Endpoint Agent"), account `NT AUTHORITY\LocalService`, automatic start | Reads the computer's inventory, security settings, security status and selected Windows events and sends them to Core. It writes only its own state files and never changes Windows settings or your files. |
 | **Updater** | Installed with Core and with each Agent | Public-only package verification client. During installation, upgrade and repair, Setup verifies the signed packages with its own embedded copy. On the other computers the scheduled task `\SentinelAI\SentinelAI Agent Update` runs it as SYSTEM to install a newer Agent (section 8). It does not download anything. |
 
@@ -16,7 +16,7 @@
 | Location | Contents |
 | --- | --- |
 | `%ProgramFiles%\SentinelAI\{Core,Agent,Desktop,Updater}` | Program code of the central installation, writable only by Administrators and SYSTEM (see section 10). `Core\pilot-license` holds the pilot public keys and the contact details. |
-| `%ProgramData%\SentinelAI\Core` | Core's SQLite database `sentinelai.db`, configuration and ownership receipts. The database holds the administrator account (password hash), devices, alerts and the pilot key. |
+| `%ProgramData%\SentinelAI\Core` | Core's SQLite database `sentinelai.db`, configuration and ownership receipts. The database holds operator accounts with hashed passwords and protected MFA material, devices, alerts and the pilot key. |
 | `%ProgramData%\SentinelAI\Agent` | The central computer's Agent: enrollment state and its credential, protected with the LocalService account's DPAPI. |
 | `%ProgramData%\SentinelAI\Setup` | Setup's pinned public trust key and ownership receipt. No passwords or tokens. |
 | `%ProgramFiles%\SentinelAI Setup\SentinelAI-Setup.exe` | Installed copy of Setup, run by **Uninstall** of **SentinelAI** in Windows **Settings → Apps → Installed apps** (Windows 10: **Apps & features**). |
@@ -71,6 +71,8 @@ Uninstalling the Agent or the central installation removes the Security log acce
 7. **Keep "Allow Agents on other computers in this local network to connect" selected.** Clearing it makes a local-only installation that monitors only the central computer.
 8. **Select Install SentinelAI.** Setup creates Core's certificate, installs Core, creates the administrator, starts Core and adds the firewall rule, stores the pilot key, installs and enrolls the central computer's own Agent, then installs Desktop, the Updater and the Start menu shortcut. If a step fails, Setup reports the failure and does not report success. The exceptions are the pilot key and the language: if Core cannot store them, installation completes and Setup asks you to set them in Desktop.
 9. **Open Desktop** from Setup or **Start → SentinelAI** and sign in. **Devices** shows the central computer.
+
+Create individual accounts in **Accounts and sessions**. The first administrator can enable MFA using the sign-in screen. New operators enroll a TOTP authenticator and save their single-use recovery codes at first sign-in. Keep the owner's recovery codes available outside the central computer if the owner uses MFA. After migrating Core, the owner uses their password and an unused recovery code to recover access and set up MFA again.
 
 ## 5. Adding computers
 
@@ -239,7 +241,7 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
   - Core runs under its own virtual service account.
   - Program and data folders are writable only by Administrators and SYSTEM, and by each service only where it writes its own state. No folder gives the Windows account that installed SentinelAI its own access, so that account's programs running without elevation cannot change what Core or the Agent runs, and any administrator can maintain the installation.
 - **Signed packages.** Setup verifies the signature and hash of every package against the public key built into it, and replaces program code transactionally with automatic rollback. Automatic Agent updates are verified on each computer with the key pinned at installation, by SYSTEM; the Agent only downloads them and cannot install anything. Updates from the vendor's server are verified the same way on the central computer before anything runs; Core only downloads them.
-- **Administrator access.** Desktop requires the SentinelAI administrator account created during setup.
+- **Operator access.** Desktop requires a named SentinelAI account. Core enforces each account's role and verifies MFA before starting a 15-minute session for an enrolled account.
 - **Minimal data.**
   - Only fixed, listed values and event fields are collected.
   - Passwords, file contents, script text and user names are never collected.

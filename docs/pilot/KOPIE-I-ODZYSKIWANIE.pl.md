@@ -19,7 +19,7 @@ Do odzyskania potrzebne są **archiwum, pasujący plik klucza i hasło**. Kopie 
 3. Wybierz archiwum i plik klucza, wpisz hasło i zweryfikuj punkt przywracania. Podgląd sprawdza pełną kopię przed zatrzymaniem usługi.
 4. Sprawdź datę i organizację. Nowsze dane oraz decyzje mogą zostać utracone. Gdy bieżąca baza jest czytelna, proces zachowuje późniejsze unieważnienia Agentów, zabezpieczenia zegara licencji oraz dane operacyjne kopii.
 5. Ponownie wpisz hasło i przepisz `RESTORE`. Proces zatrzyma własną usługę, zachowa kopię bezpieczeństwa, odtworzy bazę i sprawdzi uruchomiony Core.
-6. Po sukcesie zaloguj się kontem z przywróconej bazy. Przejrzyj ustawienia i ponownie włącz harmonogram kopii.
+6. Po sukcesie zaloguj się do Core. Jeśli bieżący rejestr kont był czytelny, proces zachował aktualne hasła, role, stan MFA i zużyte kody odzyskiwania. W przeciwnym razie użyj dostępu z wybranej kopii i sprawdź późniejsze zmiany uprawnień. Przejrzyj ustawienia i ponownie włącz harmonogram kopii. [Konta, role i MFA](KONTA-ROLE-I-MFA.pl.md)
 
 Niewykorzystane kody dołączania są unieważniane. Lokalny certyfikat i pin, rejestracja usług oraz stan lokalnego Agenta pozostają na miejscu. Urządzenia dołączone dopiero po wykonaniu kopii mogą wymagać ponownej obsługi przez administratora.
 
@@ -30,7 +30,7 @@ Jeżeli operacja została przerwana, ponownie otwórz odzyskiwanie i odśwież s
 1. Przygotuj świeżą centralną instalację SentinelAI z właściwym zaufaniem wydania i kluczem pilota.
 2. Wykonaj migrację przed dołączaniem zdalnych Agentów i rozpoczęciem pracy. Nowa baza musi pochodzić z ostatnich 24 godzin, mieć jednego administratora, najwyżej własnego lokalnego Agenta oraz nie mieć skonfigurowanych kopii ani wcześniejszych decyzji biznesowych.
 3. Wybierz tryb migracji, sprawdź archiwum, ponownie wpisz hasło i potwierdź przez `MIGRATE`.
-4. Po udanym odtworzeniu zaloguj się kontem z kopii. Nowy komputer zachowa własną konfigurację i certyfikat. Jego lokalny Agent zostanie powiązany z odzyskaną organizacją.
+4. Po udanym odtworzeniu zaloguj się kontem właściciela z kopii. Jeśli właściciel włączył MFA, podaj hasło i niewykorzystany kod odzyskiwania z wybranej kopii. Skonfiguruj MFA na nowym komputerze. Nowy komputer zachowa własną konfigurację i certyfikat. Jego lokalny Agent zostanie powiązany z odzyskaną organizacją. [Konta, role i MFA](KONTA-ROLE-I-MFA.pl.md)
 5. Zainstaluj ponownie zdalnych Agentów, używając nowych kodów i nowego pinu. Ich wcześniejsze rekordy zachowują historię; nowe dołączenie tworzy nową tożsamość endpointu.
 
 Certyfikat LAN ma nieeksportowalny klucz Windows. Zaufanie starego komputera nie przenosi się przez skopiowanie bazy. Podczas migracji poprzedni Core powinien pozostawać odłączony od sieci.

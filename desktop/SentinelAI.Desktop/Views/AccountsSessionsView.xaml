@@ -1,0 +1,172 @@
+<UserControl x:Class="SentinelAI.Desktop.Views.AccountsSessionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization"
+             AutomationProperties.AutomationId="AccountsSessionsView">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+        <Style x:Key="Wrapped" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,4" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Margin" Value="0,8,0,4" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Margin" Value="0,4,0,4" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <Style x:Key="Form" TargetType="StackPanel">
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      CanContentScroll="False" AutomationProperties.AutomationId="AccountsSessionsScroll">
+            <StackPanel Margin="0,0,8,12">
+                <TextBlock Text="{loc:T 'Accounts and sessions'}" Style="{StaticResource Wrapped}" FontSize="26" FontWeight="SemiBold"
+                           AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Accounts and sessions'}" />
+                <StackPanel Visibility="{Binding ShowsList, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+                    <WrapPanel>
+                        <Button Content="{loc:T 'New account'}" Click="OnBeginCreate" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanCreate}" AutomationProperties.AutomationId="AccountsNew" />
+                        <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="AccountsRefresh" />
+                    </WrapPanel>
+                    <ItemsControl ItemsSource="{Binding Accounts}" AutomationProperties.AutomationId="AccountsRows"
+                                  AutomationProperties.Name="{loc:T 'Operator accounts'}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayUsername}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                   AutomationProperties.Name="{Binding DisplayUsername}" />
+                                        <TextBlock Text="{Binding AccessText}" Style="{StaticResource Hint}" />
+                                        <TextBlock Text="{Binding SessionText}" Style="{StaticResource Hint}" />
+                                        <TextBlock Text="{Binding LastSignInText}" Style="{StaticResource Hint}" />
+                                        <Button Content="{loc:T 'Manage account'}" Click="OnOpenAccount" Tag="{Binding}"
+                                                IsEnabled="{Binding DataContext.CanEdit, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                Style="{StaticResource Action}" HorizontalAlignment="Left"
+                                                AutomationProperties.AutomationId="AccountsOpen"
+                                                AutomationProperties.Name="{Binding ManageAutomationName}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <StackPanel Visibility="{Binding ShowsCreate, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+                    <WrapPanel>
+                        <Button Content="{loc:T 'Back to accounts'}" Click="OnBack" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="AccountsCreateBack" />
+                        <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="AccountsCreateRefresh" />
+                    </WrapPanel>
+                    <StackPanel Style="{StaticResource Form}">
+                        <TextBlock Text="{loc:T 'New account'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'Username'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding NewUsername, UpdateSourceTrigger=PropertyChanged}" x:Name="NewUsername"
+                                 AutomationProperties.AutomationId="AccountsUsername" AutomationProperties.Name="{loc:T 'Username'}" />
+                        <TextBlock Text="{loc:T 'Role'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding Roles}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding NewRole, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="AccountsCreateRole" AutomationProperties.Name="{loc:T 'Role'}" />
+                        <TextBlock Text="{loc:T 'Initial password'}" Style="{StaticResource Field}" />
+                        <PasswordBox x:Name="CreatePassword" AutomationProperties.AutomationId="AccountsCreatePassword"
+                                     AutomationProperties.Name="{loc:T 'Initial password'}" />
+                        <TextBlock Text="{Binding PasswordHint}" Style="{StaticResource Hint}" />
+                        <Button Content="{loc:T 'Create account'}" Click="OnCreate" Style="{StaticResource Action}"
+                                HorizontalAlignment="Left" IsEnabled="{Binding CanCreate}" AutomationProperties.AutomationId="AccountsCreate" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Visibility="{Binding ShowsDetail, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+                    <WrapPanel>
+                        <Button Content="{loc:T 'Back to accounts'}" Click="OnBack" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="AccountsDetailBack" />
+                        <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="AccountsDetailRefresh" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding SelectedAccount.DisplayUsername, TargetNullValue=''}" Style="{StaticResource Section}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AutomationId="AccountsSelectedUsername"
+                               AutomationProperties.Name="{Binding SelectedAccount.DisplayUsername}" />
+                    <TextBlock Text="{Binding SelectedAccount.AccessText, TargetNullValue=''}" Style="{StaticResource Hint}" />
+                    <TextBlock Text="{Binding SelectedAccount.SessionText, TargetNullValue=''}" Style="{StaticResource Hint}" />
+                    <TextBlock Text="{Binding SelectedAccount.LastSignInText, TargetNullValue=''}" Style="{StaticResource Hint}" />
+                    <TextBlock Text="{loc:T 'The original administrator must remain enabled and keep the Administrator role.'}"
+                               Style="{StaticResource Hint}"
+                               Visibility="{Binding IsOwnerSelected, Converter={StaticResource VisibleWhen}}"
+                               AutomationProperties.AutomationId="AccountsOwnerNotice" />
+                    <StackPanel Style="{StaticResource Form}">
+                        <TextBlock Text="{loc:T 'Account access'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'Role'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding Roles}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding DraftRole, Mode=TwoWay}" IsEnabled="{Binding CanEditAccess}"
+                                  AutomationProperties.AutomationId="AccountsEditRole" AutomationProperties.Name="{loc:T 'Role'}" />
+                        <CheckBox Content="{loc:T 'Account enabled'}" IsChecked="{Binding DraftEnabled, Mode=TwoWay}"
+                                  Margin="0,8,0,8" IsEnabled="{Binding CanEditAccess}"
+                                  AutomationProperties.AutomationId="AccountsEnabled" />
+                        <Button Content="{loc:T 'Save access'}" Click="OnSaveAccess" IsEnabled="{Binding CanSaveAccess}"
+                                Style="{StaticResource Action}" HorizontalAlignment="Left" AutomationProperties.AutomationId="AccountsSaveAccess" />
+                        <TextBlock Text="{loc:T 'Password and MFA'}" Style="{StaticResource Section}" />
+                        <StackPanel IsEnabled="{Binding CanResetCredentials}">
+                            <TextBlock Text="{loc:T 'New password'}" Style="{StaticResource Field}" />
+                            <PasswordBox x:Name="ResetPassword" Margin="0,0,0,8" AutomationProperties.AutomationId="AccountsResetPasswordInput"
+                                         AutomationProperties.Name="{loc:T 'New password'}" />
+                            <TextBlock Text="{Binding PasswordHint}" Style="{StaticResource Hint}" />
+                            <WrapPanel>
+                                <Button Content="{loc:T 'Reset password'}" Click="OnResetPassword" Style="{StaticResource Action}"
+                                        AutomationProperties.AutomationId="AccountsResetPassword" />
+                                <Button Content="{loc:T 'Reset MFA'}" Click="OnPromptMfaReset" Style="{StaticResource Action}"
+                                        AutomationProperties.AutomationId="AccountsResetMfa" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock Text="{loc:T 'Sessions'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'Changes to your own access, password or MFA and revoking your sessions will sign you out.'}"
+                                   Style="{StaticResource Hint}" Visibility="{Binding IsCurrentAccount, Converter={StaticResource VisibleWhen}}" />
+                        <Button Content="{loc:T 'Revoke all sessions'}" Click="OnPromptRevocation" Style="{StaticResource Action}"
+                                IsEnabled="{Binding CanRevokeSessions}" HorizontalAlignment="Left" AutomationProperties.AutomationId="AccountsRevoke" />
+                        <Border x:Name="ConfirmationPanel" Style="{StaticResource Card}" Visibility="{Binding ShowsConfirmation, Converter={StaticResource VisibleWhen}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding ConfirmationText}" Style="{StaticResource Wrapped}"
+                                           AutomationProperties.AutomationId="AccountsConfirmationText" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="{loc:T 'Confirm'}" Click="OnConfirm" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="AccountsConfirm" />
+                                    <Button Content="{loc:T 'Cancel'}" Click="OnCancel" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="AccountsCancel" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <TextBlock Grid.Row="1" Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="0,4,0,0"
+                   AutomationProperties.AutomationId="AccountsStatus" AutomationProperties.LiveSetting="Polite" />
+    </Grid>
+</UserControl>

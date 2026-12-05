@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Globalization;
 using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Contracts.WindowsMaintenance;
@@ -12,7 +13,7 @@ internal static class WindowsMaintenanceEndpoints
 
     internal static void MapWindowsMaintenanceEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization();
+        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
         group.MapGet("", async (HttpContext context, WindowsMaintenanceStore maintenance, CancellationToken cancellationToken) =>
         {
             if (!TryReadQuery(context.Request.Query, out var query, out var offset, out var limit)) return Results.BadRequest();

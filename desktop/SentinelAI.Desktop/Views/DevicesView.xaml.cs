@@ -73,7 +73,8 @@ public partial class DevicesView : UserControl
     }
 
     private DevicesViewModel? Model => DataContext as DevicesViewModel;
-    private ComputerEnrollmentViewModel? Enrollment => (Window.GetWindow(this) as MainWindow)?.ComputerEnrollment;
+    private ComputerEnrollmentViewModel? Enrollment => Window.GetWindow(this) is MainWindow
+        { DataContext: ShellViewModel { CanAdminister: true } } window ? window.ComputerEnrollment : null;
     private DefenderDetectionsViewModel? DefenderDetections => (Window.GetWindow(this) as MainWindow)?.DefenderDetections;
     private DeviceVulnerabilitiesViewModel? Vulnerabilities => (Window.GetWindow(this) as MainWindow)?.DeviceVulnerabilities;
 
@@ -122,7 +123,7 @@ public partial class DevicesView : UserControl
 
     private void OnRemoveComputer(object sender, RoutedEventArgs e)
     {
-        if (Model?.Detail is not { } detail) return;
+        if (Enrollment is null || Model?.Detail is not { } detail) return;
         _removalArmedFor = detail.EndpointId;
         RemoveComputerConfirmation.Visibility = Visibility.Visible;
     }
@@ -167,7 +168,8 @@ public partial class DevicesView : UserControl
 
     private async void OnCreateDefenderCase(object sender, RoutedEventArgs e)
     {
-        if (IsLoaded && DefenderDetections is { } defender) await defender.CreateResponseCaseAsync();
+        if (IsLoaded && Window.GetWindow(this)?.DataContext is ShellViewModel { CanEditTriage: true } &&
+            DefenderDetections is { } defender) await defender.CreateResponseCaseAsync();
     }
 
     private void OnOpenDefenderResponseCase(object sender, RoutedEventArgs e)
