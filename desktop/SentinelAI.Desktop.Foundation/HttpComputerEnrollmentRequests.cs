@@ -133,6 +133,7 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: return new(ComputerEnrollmentOutcome.Unauthenticated);
+            case HttpStatusCode.Forbidden: return new(ComputerEnrollmentOutcome.Forbidden);
             case HttpStatusCode.NotFound: return new(ComputerEnrollmentOutcome.NotFound);
             case HttpStatusCode.Conflict: return new(ComputerEnrollmentOutcome.Conflict);
             case HttpStatusCode.BadRequest: return new(ComputerEnrollmentOutcome.Rejected);
@@ -154,13 +155,21 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
         if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
             throw new InvalidResponseException();
         if (response.Content.Headers.ContentLength > maximumBytes) throw new EnrollmentResponseTooLargeException();
-        var buffer = new byte[maximumBytes + 1];
+        var bufferLimit = maximumBytes + 1;
+        var buffer = new byte[Math.Min(bufferLimit, 4 * 1024)];
         try
         {
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             var length = 0;
-            while (length < buffer.Length)
+            while (length < bufferLimit)
             {
+                if (length == buffer.Length)
+                {
+                    var expanded = new byte[buffer.Length + Math.Min(buffer.Length, bufferLimit - buffer.Length)];
+                    buffer.CopyTo(expanded, 0);
+                    CryptographicOperations.ZeroMemory(buffer);
+                    buffer = expanded;
+                }
                 var count = await stream.ReadAsync(buffer.AsMemory(length), cancellationToken).ConfigureAwait(false);
                 if (count == 0) break;
                 length += count;

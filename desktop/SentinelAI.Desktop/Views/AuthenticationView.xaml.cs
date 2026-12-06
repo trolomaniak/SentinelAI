@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using SentinelAI.Desktop.Foundation;
 using SentinelAI.Desktop.Services;
 using static SentinelAI.Localization.Localizer;
@@ -18,7 +19,7 @@ public partial class AuthenticationView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnContextChanged;
-        Unloaded += (_, _) => PasswordInput.Clear();
+        Unloaded += (_, _) => ClearInputs();
     }
 
     private void OnContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -26,7 +27,7 @@ public partial class AuthenticationView : UserControl
         if (_model is not null) _model.PropertyChanged -= OnModelChanged;
         _model = e.NewValue as AuthenticationViewModel;
         if (_model is not null) _model.PropertyChanged += OnModelChanged;
-        PasswordInput.Clear();
+        ClearInputs();
     }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -35,19 +36,34 @@ public partial class AuthenticationView : UserControl
         {
             // Clear once per state notification, before the next input opportunity.
             // The same update also notifies IsSignedIn, after fresh input may arrive.
-            if (Dispatcher.CheckAccess()) PasswordInput.Clear();
-            else Dispatcher.InvokeAsync(() => PasswordInput.Clear());
+            if (Dispatcher.CheckAccess()) ClearInputs();
+            else Dispatcher.InvokeAsync(ClearInputs);
         }
     }
 
-    private async void OnSignIn(object sender, RoutedEventArgs e) => await SubmitAsync(create: false);
-    private async void OnCreateAdministrator(object sender, RoutedEventArgs e) => await SubmitAsync(create: true);
-
-    private async Task SubmitAsync(bool create)
+    private async void OnSignIn(object sender, RoutedEventArgs e) =>
+        await SubmitAsync(PasswordInput, static (model, value) => model.SignInAsync(value));
+    private async void OnCreateAdministrator(object sender, RoutedEventArgs e) =>
+        await SubmitAsync(PasswordInput, static (model, value) => model.CreateAdministratorAsync(value));
+    private async void OnVerifyMfa(object sender, RoutedEventArgs e) =>
+        await SubmitAsync(MfaCodeInput, static (model, value) => model.CompleteMfaAsync(value));
+    private async void OnMfaCodeKeyDown(object sender, KeyEventArgs e)
     {
-        if (_model is null) return;
-        using var secret = PasswordInput.SecurePassword;
-        PasswordInput.Clear();
+        if (e.Key != Key.Enter || _model?.CanSubmitMfa != true) return;
+        e.Handled = true;
+        await SubmitAsync(MfaCodeInput, static (model, value) => model.CompleteMfaAsync(value));
+    }
+    private void OnCancelMfa(object sender, RoutedEventArgs e)
+    {
+        ClearInputs();
+        _model?.CancelMfa();
+    }
+
+    private async Task SubmitAsync(PasswordBox input, Func<AuthenticationViewModel, ReadOnlyMemory<char>, Task> submit)
+    {
+        if (_model is not { } model) return;
+        using var secret = input.SecurePassword;
+        input.Clear();
         var characters = new char[secret.Length];
         var pointer = Marshal.SecureStringToGlobalAllocUnicode(secret);
         try
@@ -55,15 +71,21 @@ public partial class AuthenticationView : UserControl
             for (var index = 0; index < characters.Length; index++) characters[index] = (char)Marshal.ReadInt16(pointer, index * 2);
         }
         finally { Marshal.ZeroFreeGlobalAllocUnicode(pointer); }
-        try
-        {
-            if (create) await _model.CreateAdministratorAsync(characters);
-            else await _model.SignInAsync(characters);
-        }
+        try { await submit(model, characters); }
         finally { Array.Clear(characters); }
     }
 
-    private void OnSignOut(object sender, RoutedEventArgs e) { PasswordInput.Clear(); _model?.SignOut(); }
+    private void ClearInputs()
+    {
+        PasswordInput.Clear();
+        MfaCodeInput.Clear();
+    }
+
+    private async void OnSignOut(object sender, RoutedEventArgs e)
+    {
+        ClearInputs();
+        if (_model is { } model) await model.SignOutAsync();
+    }
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
         PasswordInput.Clear();

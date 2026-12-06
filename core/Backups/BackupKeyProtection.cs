@@ -15,14 +15,22 @@ public interface IBackupKeyProtection
 public sealed class WindowsBackupKeyProtection : IBackupKeyProtection
 {
     public bool IsSupported => OperatingSystem.IsWindows();
-    public byte[] Protect(ReadOnlySpan<byte> value) => Transform(value, protect: true);
-    public byte[] Unprotect(ReadOnlySpan<byte> value) => Transform(value, protect: false);
-    private static byte[] Transform(ReadOnlySpan<byte> value, bool protect)
+    public byte[] Protect(ReadOnlySpan<byte> value) =>
+        MachineDpapiSecretProtection.Transform(value, "SentinelAI/CoreBackup/recovery-key/v1", "Backup key protection failed.", protect: true);
+
+    public byte[] Unprotect(ReadOnlySpan<byte> value) =>
+        MachineDpapiSecretProtection.Transform(value, "SentinelAI/CoreBackup/recovery-key/v1", "Backup key protection failed.", protect: false);
+}
+
+/// <summary>Machine DPAPI with caller-specific entropy. Store the ciphertext in the Core-only data directory.</summary>
+internal static class MachineDpapiSecretProtection
+{
+    public static byte[] Transform(ReadOnlySpan<byte> value, string purpose, string failureMessage, bool protect)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        if (value.Length is < 1 or > 8192) throw new CryptographicException("Backup key protection failed.");
+        if (value.Length is < 1 or > 8192) throw new CryptographicException(failureMessage);
         var bytes = value.ToArray();
-        var entropyBytes = Encoding.UTF8.GetBytes("SentinelAI/CoreBackup/recovery-key/v1");
+        var entropyBytes = Encoding.UTF8.GetBytes(purpose);
         var inputHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
         var entropyHandle = GCHandle.Alloc(entropyBytes, GCHandleType.Pinned);
         Blob output = default;
@@ -33,7 +41,7 @@ public sealed class WindowsBackupKeyProtection : IBackupKeyProtection
             var success = protect
                 ? CryptProtectData(ref input, null, ref entropy, IntPtr.Zero, IntPtr.Zero, 5, out output)
                 : CryptUnprotectData(ref input, IntPtr.Zero, ref entropy, IntPtr.Zero, IntPtr.Zero, 1, out output);
-            if (!success || output.Length is < 1 or > 8192) throw new CryptographicException("Backup key protection failed.");
+            if (!success || output.Length is < 1 or > 8192) throw new CryptographicException(failureMessage);
             var result = new byte[output.Length];
             Marshal.Copy(output.Data, result, 0, result.Length);
             return result;
@@ -42,7 +50,7 @@ public sealed class WindowsBackupKeyProtection : IBackupKeyProtection
         {
             if (output.Data != IntPtr.Zero)
             {
-                // DPAPI's output may contain the recovery secret after Unprotect.
+                // DPAPI's output may contain the plaintext secret after Unprotect.
                 for (var offset = 0; offset < output.Length; offset++) Marshal.WriteByte(output.Data, offset, 0);
                 _ = LocalFree(output.Data);
             }

@@ -7,7 +7,7 @@
 | Składnik | Gdzie działa | Co robi |
 | --- | --- | --- |
 | **Core** | Komputer centralny, usługa Windows `SentinelAICore` („SentinelAI Local Core”), konto `NT SERVICE\SentinelAICore`, start automatyczny opóźniony | Odbiera dane od Agentów, ocenia reguły i podatności, przechowuje alerty, ryzyko, rejestr ryzyk i licencję pilotażową, obsługuje Desktop. |
-| **Desktop** | Tylko komputer centralny, działa jako zalogowany użytkownik Windows | Aplikacja administracyjna: Przegląd, Urządzenia, Alerty, Ryzyko, Rejestr ryzyk, Raporty, Ustawienia. Logujesz się kontem administratora SentinelAI utworzonym podczas instalacji. |
+| **Desktop** | Tylko komputer centralny, działa jako zalogowany użytkownik Windows | Program dla operatorów. Logujesz się własnym kontem SentinelAI. Rola Administrator, Technik lub Czytelnik określa dostępne widoki i działania. |
 | **Agent** | Każdy komputer, także centralny; usługa Windows `SentinelAIAgent` („SentinelAI Endpoint Agent”), konto `NT AUTHORITY\LocalService`, start automatyczny | Odczytuje inwentarz komputera, ustawienia i stan zabezpieczeń oraz wybrane zdarzenia Windows i wysyła je do Core. Zapisuje tylko własne pliki stanu i nigdy nie zmienia ustawień Windows ani Waszych plików. |
 | **Updater** | Instalowany razem z Core i z każdym Agentem | Klient weryfikacji paczek używający tylko kluczy publicznych. Podczas instalacji, aktualizacji i naprawy instalator weryfikuje podpisane paczki własną wbudowaną kopią. Na pozostałych komputerach zadanie harmonogramu `\SentinelAI\SentinelAI Agent Update` uruchamia go jako SYSTEM, aby zainstalować nowszego Agenta (punkt 8). Niczego nie pobiera. |
 
@@ -16,7 +16,7 @@
 | Lokalizacja | Zawartość |
 | --- | --- |
 | `%ProgramFiles%\SentinelAI\{Core,Agent,Desktop,Updater}` | Kod programu instalacji centralnej, zapisywalny tylko dla Administratorów i SYSTEM (zob. punkt 10). `Core\pilot-license` zawiera klucze publiczne pilotażu i dane kontaktowe. |
-| `%ProgramData%\SentinelAI\Core` | Baza SQLite Core `sentinelai.db`, konfiguracja i potwierdzenia własności. Baza zawiera konto administratora (skrót hasła), urządzenia, alerty i klucz pilotażowy. |
+| `%ProgramData%\SentinelAI\Core` | Baza SQLite Core `sentinelai.db`, konfiguracja i potwierdzenia własności. Baza zawiera konta operatorów ze skrótami haseł i chronionymi danymi MFA, urządzenia, alerty i klucz pilotażowy. |
 | `%ProgramData%\SentinelAI\Agent` | Agent komputera centralnego: stan dołączenia i jego dane uwierzytelniające, chronione przez DPAPI konta LocalService. |
 | `%ProgramData%\SentinelAI\Setup` | Przypięty publiczny klucz zaufania instalatora i potwierdzenie własności. Bez haseł i tokenów. |
 | `%ProgramFiles%\SentinelAI Setup\SentinelAI-Setup.exe` | Zainstalowana kopia instalatora, uruchamiana przez **Odinstaluj** przy **SentinelAI** w **Ustawienia → Aplikacje → Zainstalowane aplikacje** (Windows 10: **Aplikacje i funkcje**). |
@@ -71,6 +71,8 @@ Odinstalowanie Agenta albo instalacji centralnej usuwa dostęp do dziennika Zabe
 7. **Pozostaw zaznaczone „Pozwól łączyć się Agentom z innych komputerów w tej sieci lokalnej”.** Odznaczenie tworzy instalację tylko lokalną, która monitoruje wyłącznie komputer centralny.
 8. **Wybierz Zainstaluj SentinelAI.** Instalator tworzy certyfikat Core, instaluje Core, tworzy administratora, uruchamia Core i dodaje regułę zapory, zapisuje klucz pilotażowy, instaluje i dołącza własnego Agenta komputera centralnego, a następnie instaluje Desktop, Updater i skrót w menu Start. Jeśli krok się nie powiedzie, instalator zgłosi błąd i nie zgłosi sukcesu. Wyjątki to klucz pilotażowy i język: jeśli Core nie może ich zapisać, instalacja się kończy, a instalator prosi o ich ustawienie w Desktopie.
 9. **Otwórz Desktop** z instalatora albo przez **Start → SentinelAI** i zaloguj się. **Urządzenia** pokazują komputer centralny.
+
+Utwórz osobne konta w widoku **Konta i sesje**. Pierwszy administrator może włączyć MFA na ekranie logowania. Nowi operatorzy konfigurują aplikację TOTP i zapisują jednorazowe kody odzyskiwania podczas pierwszego logowania. Jeśli właściciel włączy MFA, przechowuj jego kody poza komputerem centralnym. Po przeniesieniu Core właściciel odzyskuje dostęp hasłem i niewykorzystanym kodem, a następnie ponownie konfiguruje MFA.
 
 ## 5. Dodawanie komputerów
 
@@ -244,7 +246,7 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
   - Core działa na własnym wirtualnym koncie usługi.
   - Foldery programu i danych są zapisywalne tylko dla Administratorów i SYSTEM, a dla każdej usługi tylko tam, gdzie zapisuje własny stan. Żaden folder nie daje osobnego dostępu kontu Windows, które zainstalowało SentinelAI, więc programy tego konta uruchomione bez podniesienia uprawnień nie mogą zmienić tego, co uruchamia Core lub Agent, a instalację może konserwować dowolny administrator.
 - **Podpisane paczki.** Instalator weryfikuje podpis i skrót każdej paczki kluczem publicznym wbudowanym w instalator i wymienia kod programu transakcyjnie, z automatycznym wycofaniem zmian. Automatyczne aktualizacje Agenta weryfikuje na każdym komputerze SYSTEM kluczem przypiętym podczas instalacji; Agent tylko je pobiera i nie może niczego zainstalować. Aktualizacje z serwera dostawcy są tak samo weryfikowane na komputerze centralnym, zanim cokolwiek zostanie uruchomione; Core tylko je pobiera.
-- **Dostęp administracyjny.** Desktop wymaga konta administratora SentinelAI utworzonego podczas instalacji.
+- **Dostęp operatorów.** Desktop wymaga imiennego konta SentinelAI. Core sprawdza jego rolę i weryfikuje MFA przed rozpoczęciem 15-minutowej sesji dla konta z włączonym MFA.
 - **Minimum danych.**
   - Zbierane są tylko stałe, wymienione wartości i pola zdarzeń.
   - Hasła, treść plików, treść skryptów i nazwy użytkowników nigdy nie są zbierane.

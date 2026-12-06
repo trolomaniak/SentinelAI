@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -18,10 +19,12 @@ using SentinelAI.Contracts.EndpointTelemetry;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Contracts.WindowsMaintenance;
+using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
 using SentinelAI.Core.Notifications;
+using SentinelAI.Core.OperatorAccess;
 using SentinelAI.Localization;
 using SentinelAI.Core.Reports;
 using SentinelAI.Licensing;
@@ -179,13 +182,32 @@ public static class CoreHost
                 options.BearerTokenExpiration = TimeSpan.FromMinutes(15);
                 options.RefreshTokenExpiration = TimeSpan.FromMinutes(15);
             });
-        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<OperatorAccountStore>();
+        builder.Services.AddSingleton<OperatorPasswordVerifier>();
+        builder.Services.AddSingleton<OperatorSessionRegistry>();
+        builder.Services.AddSingleton<OperatorChallengeRegistry>();
+        builder.Services.AddSingleton<IOperatorMfaSecretProtection, WindowsOperatorMfaSecretProtection>();
+        builder.Services.AddAuthorization(options =>
+        {
+            options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser()
+                .RequireRole(OperatorAccessContract.Administrator).Build();
+            options.AddPolicy(OperatorAccessEndpoints.ReadPolicy, policy => policy.RequireAuthenticatedUser()
+                .RequireRole(OperatorAccessContract.Administrator, OperatorAccessContract.Technician, OperatorAccessContract.Reader));
+            options.AddPolicy(OperatorAccessEndpoints.WorkPolicy, policy => policy.RequireAuthenticatedUser()
+                .RequireRole(OperatorAccessContract.Administrator, OperatorAccessContract.Technician));
+        });
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddFixedWindowLimiter("login", policy =>
             {
                 policy.PermitLimit = 5;
+                policy.Window = TimeSpan.FromMinutes(1);
+                policy.QueueLimit = 0;
+            });
+            options.AddFixedWindowLimiter("operator-mfa", policy =>
+            {
+                policy.PermitLimit = 15;
                 policy.Window = TimeSpan.FromMinutes(1);
                 policy.QueueLimit = 0;
             });
@@ -274,9 +296,7 @@ public static class CoreHost
 
         configureBuilder?.Invoke(builder);
         var app = builder.Build();
-        var fallbackAdmin = new AdminRecord(string.Empty, string.Empty);
-        var fallbackHash = app.Services.GetRequiredService<IPasswordHasher<AdminRecord>>()
-            .HashPassword(fallbackAdmin, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+        _ = app.Services.GetRequiredService<OperatorPasswordVerifier>();
 
         // The local-network listener serves the Agent routes only. This runs first, so health,
         // authentication and administrator routes never answer there.
@@ -315,14 +335,17 @@ public static class CoreHost
                     return;
                 }
             }
-            // Reject remote plaintext before minimal-API body binding reads a password.
-            if ((context.Request.Path.StartsWithSegments("/api/auth/login") ||
-                 context.Request.Path.StartsWithSegments("/api/admin/me")) &&
-                !IsLocalOrHttps(context))
+            // Apply the credential transport guard before binding or reading any authentication body.
+            if (context.Request.Path.StartsWithSegments("/api/auth") ||
+                context.Request.Path.StartsWithSegments("/api/admin/me") ||
+                context.Request.Path.StartsWithSegments(OperatorAccessEndpoints.AccountRoute))
             {
                 context.Response.Headers.CacheControl = "no-store";
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
+                if (!IsLocalOrHttps(context))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
             }
             if (context.Request.Path.StartsWithSegments("/api/admin/license") ||
                 context.Request.Path.StartsWithSegments("/api/admin/reports") ||
@@ -334,8 +357,10 @@ public static class CoreHost
         });
         app.UseRateLimiter();
         app.UseAuthentication();
+        app.Use(OperatorAccessEndpoints.ValidateSessionAsync);
         app.UseAuthorization();
 
+        app.MapOperatorAccess();
         app.MapBackupEndpoints(IsLocalOrHttps);
         app.MapNotificationEndpoints();
         app.MapMonitoringCoverageEndpoints();
@@ -691,44 +716,6 @@ public static class CoreHost
             .AllowAnonymous()
             .RequireRateLimiting("agent-update");
 
-        app.MapPost("/api/auth/login", async (
-                LoginRequest? request,
-                AdminStore admins,
-                IPasswordHasher<AdminRecord> passwordHasher,
-                HttpContext context,
-                CancellationToken cancellationToken) =>
-            {
-                context.Response.Headers.CacheControl = "no-store";
-                var admin = await admins.FindByUsernameAsync(request?.Username ?? string.Empty, cancellationToken);
-                var password = request?.Password ?? string.Empty;
-                var verification = passwordHasher.VerifyHashedPassword(
-                    admin ?? fallbackAdmin,
-                    admin?.PasswordHash ?? fallbackHash,
-                    password);
-                if (admin is null || string.IsNullOrEmpty(password) || verification == PasswordVerificationResult.Failed)
-                {
-                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    return;
-                }
-
-                var identity = new ClaimsIdentity(
-                    [new Claim(ClaimTypes.NameIdentifier, admin.Username), new Claim(ClaimTypes.Name, admin.Username)],
-                    BearerTokenDefaults.AuthenticationScheme);
-                await context.SignInAsync(
-                    BearerTokenDefaults.AuthenticationScheme,
-                    new ClaimsPrincipal(identity));
-            })
-            .AllowAnonymous()
-            .RequireRateLimiting("login")
-            .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
-
-        app.MapGet("/api/admin/me", (HttpContext context, ClaimsPrincipal user) =>
-            {
-                context.Response.Headers.CacheControl = "no-store";
-                return Results.Ok(new { username = user.Identity?.Name, role = "administrator" });
-            })
-            .RequireAuthorization();
-
         // Addresses, port and certificate fingerprint an administrator compares with an Agent's pin.
         app.MapGet("/api/admin/local-network", (HttpContext context, LocalNetworkState localNetwork) =>
             {
@@ -752,7 +739,7 @@ public static class CoreHost
 
                 return Results.Ok(await devices.ListAsync(cancellationToken));
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapGet("/api/admin/devices/{endpointId:guid}", async (
                 Guid endpointId,
@@ -769,7 +756,7 @@ public static class CoreHost
                 var device = await devices.FindAsync(endpointId, cancellationToken);
                 return device is null ? Results.NotFound() : Results.Ok(device);
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         // Status only (states, counters, record numbers and gap metadata), never observation content.
         app.MapGet("/api/admin/devices/{endpointId:guid}/event-sources", async (
@@ -792,7 +779,7 @@ public static class CoreHost
 
                 return Results.Ok(await events.GetSourcesViewAsync(endpointId, cancellationToken));
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         // Safe malware metadata only: no raw observation, file path, account or event XML.
         app.MapGet("/api/admin/devices/{endpointId:guid}/defender-detections", async (
@@ -814,7 +801,7 @@ public static class CoreHost
                 if (await devices.FindAsync(endpointId, cancellationToken) is null) return Results.NotFound();
                 return Results.Ok(await detections.ReadAsync(endpointId, pageOffset, pageLimit, cancellationToken));
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapGet("/api/admin/devices/{endpointId:guid}/alerts", async (
                 Guid endpointId,
@@ -847,7 +834,7 @@ public static class CoreHost
                         : rules.Evaluate(EndpointState.FromInventory(inventory))
                 });
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapGet("/api/admin/risk", async (
                 HttpContext context,
@@ -867,7 +854,7 @@ public static class CoreHost
 
                 return Results.Ok(await risk.ListAsync(offset, limit, cancellationToken));
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapGet("/api/admin/devices/{endpointId:guid}/risk", async (
                 Guid endpointId,
@@ -884,7 +871,7 @@ public static class CoreHost
                 var result = await risk.FindAsync(endpointId, cancellationToken);
                 return result is null ? Results.NotFound() : Results.Ok(result);
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         // TASK-032: the Risk Register. Business records only: saving, accepting or closing one never changes an alert,
         // a detection rule or a technical score. Writes name the version the administrator reviewed.
@@ -1078,7 +1065,7 @@ public static class CoreHost
 
                 return Results.Ok(await alerts.ListAsync(severity, status, offset, limit, cancellationToken, endpointId));
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapGet("/api/admin/alerts/{alertId:guid}", async (
                 Guid alertId,
@@ -1095,7 +1082,7 @@ public static class CoreHost
                 var alert = await alerts.FindAsync(alertId, cancellationToken);
                 return alert is null ? Results.NotFound() : Results.Ok(alert);
             })
-            .RequireAuthorization();
+            .RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapPut("/api/admin/alerts/{alertId:guid}/status", async (
                 Guid alertId,
@@ -1130,7 +1117,7 @@ public static class CoreHost
                     _ => Results.Ok(result.Alert)
                 };
             })
-            .RequireAuthorization()
+            .RequireAuthorization(OperatorAccessEndpoints.WorkPolicy)
             .WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapPost("/api/admin/alerts/{alertId:guid}/explanation", async (
@@ -1250,7 +1237,7 @@ public static class CoreHost
                 if (await devices.FindAsync(endpointId, cancellationToken) is null) return Results.NotFound();
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(await vulnerabilities.AssessAsync(endpointId, cancellationToken));
-            }).RequireAuthorization();
+            }).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
         app.MapPost("/api/admin/license/renew", async (HttpContext context, LicenseStateService licensing,
                 CancellationToken cancellationToken) =>
@@ -1357,7 +1344,6 @@ public static class CoreHost
         return app;
     }
 
-    private sealed record LoginRequest(string? Username, string? Password);
 
     private static bool TryReadRiskQuery(IQueryCollection query, out int offset, out int limit)
     {

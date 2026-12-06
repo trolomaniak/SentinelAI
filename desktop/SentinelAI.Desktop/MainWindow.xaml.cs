@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.ComponentModel;
 using System.Threading;
 using System.Windows.Threading;
@@ -36,6 +37,7 @@ public partial class MainWindow : Window
     public SoftwareCatalogViewModel? SoftwareCatalog { get; }
     public VulnerabilityCenterViewModel? VulnerabilityCenter { get; }
     public WindowsMaintenanceViewModel? WindowsMaintenance { get; }
+    public AccountsSessionsViewModel? AccountsSessions { get; }
     public bool CanOpenMaintenanceCase => ResponseCases is not null;
     public ResponseCasesViewModel? ResponseCases { get; }
     public AiExplanationViewModel? AiExplanation { get; }
@@ -44,6 +46,7 @@ public partial class MainWindow : Window
     public WindowsDesktopTray? DesktopTray { get; set; }
     private bool _closed;
     private bool _workspaceAuthorized;
+    private bool _changingWorkspaceAccess;
     private long _workspaceSessionGeneration;
     private Guid? _pendingResponseCaseId;
 
@@ -77,7 +80,8 @@ public partial class MainWindow : Window
         NotificationsViewModel? notifications = null, MonitoringCoverageViewModel? monitoringCoverage = null,
         OperationsOverviewViewModel? overview = null, SoftwareCatalogViewModel? softwareCatalog = null,
         VulnerabilityCenterViewModel? vulnerabilityCenter = null, ResponseCasesViewModel? responseCases = null,
-        SecurityProfilesViewModel? securityProfiles = null, WindowsMaintenanceViewModel? windowsMaintenance = null)
+        SecurityProfilesViewModel? securityProfiles = null, WindowsMaintenanceViewModel? windowsMaintenance = null,
+        AccountsSessionsViewModel? accountsSessions = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
@@ -105,6 +109,7 @@ public partial class MainWindow : Window
         SoftwareCatalog = softwareCatalog;
         VulnerabilityCenter = vulnerabilityCenter;
         WindowsMaintenance = windowsMaintenance;
+        AccountsSessions = accountsSessions;
         ResponseCases = responseCases;
         AiExplanation = aiExplanation;
         DesktopIntegration = desktopIntegration;
@@ -136,6 +141,7 @@ public partial class MainWindow : Window
         if (softwareCatalog is not null) softwareCatalog.SessionExpired += OnWorkspaceSessionExpired;
         if (vulnerabilityCenter is not null) vulnerabilityCenter.SessionExpired += OnWorkspaceSessionExpired;
         if (windowsMaintenance is not null) windowsMaintenance.SessionExpired += OnWorkspaceSessionExpired;
+        if (accountsSessions is not null) accountsSessions.SessionExpired += OnWorkspaceSessionExpired;
         if (responseCases is not null) responseCases.SessionExpired += OnWorkspaceSessionExpired;
         if (pilot is not null)
         {
@@ -188,6 +194,9 @@ public partial class MainWindow : Window
         var authorizationChanged = authorized != _workspaceAuthorized;
         if (authorizationChanged) Interlocked.Increment(ref _workspaceSessionGeneration);
         _workspaceAuthorized = authorized;
+        _changingWorkspaceAccess = true;
+        try { _viewModel.SetWorkspaceRole(_authentication?.Role); }
+        finally { _changingWorkspaceAccess = false; }
         NavigationList.IsEnabled = authorized;
         PageContent.Visibility = authorized ? Visibility.Visible : Visibility.Collapsed;
         AuthenticationRow.Height = authorized ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
@@ -202,6 +211,7 @@ public partial class MainWindow : Window
             SoftwareCatalog?.Clear();
             VulnerabilityCenter?.Clear();
             WindowsMaintenance?.Clear();
+            AccountsSessions?.CloseWorkspace();
             _pendingResponseCaseId = null;
             ResponseCases?.Clear();
             SecurityProfiles?.Clear();
@@ -210,9 +220,16 @@ public partial class MainWindow : Window
         else if (authorizationChanged)
         {
             RefreshCurrentPage();
-            if (License is not null && _viewModel.CurrentPage.Id is not (PageId.Settings or PageId.Alerts))
+            if (_viewModel.CanAdminister && License is not null && _viewModel.CurrentPage.Id is not (PageId.Settings or PageId.Alerts))
                 _ = License.RefreshAsync();
         }
+    }
+
+    private void OnNavigationSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_changingWorkspaceAccess || !ReferenceEquals(e.Source, sender) || DataContext is not ShellViewModel model ||
+            sender is not ListBox { SelectedItem: NavigationPage page } || !model.Pages.Contains(page)) return;
+        model.CurrentPage = page;
     }
 
     private void OnShellPageChanged(object? sender, PropertyChangedEventArgs e)
@@ -226,6 +243,7 @@ public partial class MainWindow : Window
             if (_viewModel.CurrentPage.Id != PageId.SoftwareCatalog) SoftwareCatalog?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.VulnerabilityCenter) VulnerabilityCenter?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.WindowsMaintenance) WindowsMaintenance?.Clear();
+            if (_viewModel.CurrentPage.Id != PageId.AccountsSessions) AccountsSessions?.CloseWorkspace();
             if (_viewModel.CurrentPage.Id != PageId.ResponseCases)
             {
                 _pendingResponseCaseId = null;
@@ -237,7 +255,7 @@ public partial class MainWindow : Window
             if (_viewModel.CurrentPage.Id != PageId.Devices) DefenderDetections?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.Alerts) AiExplanation?.SetAlert(null);
             SetPagePresentation();
-            RefreshCurrentPage();
+            if (!_changingWorkspaceAccess) RefreshCurrentPage();
         }
     }
 
@@ -255,20 +273,21 @@ public partial class MainWindow : Window
         Reports is not null && _viewModel.CurrentPage.Id == PageId.Reports ? "ReportsTemplate" :
         Notifications is not null && _viewModel.CurrentPage.Id == PageId.Notifications ? "NotificationsTemplate" :
         MonitoringCoverage is not null && _viewModel.CurrentPage.Id == PageId.MonitoringCoverage ? "MonitoringCoverageTemplate" :
+        AccountsSessions is not null && _viewModel.CurrentPage.Id == PageId.AccountsSessions ? "AccountsSessionsTemplate" :
         License is not null && _viewModel.CurrentPage.Id == PageId.Settings ? "SettingsTemplate" : "PlaceholderTemplate");
 
     private async void RefreshCurrentPage()
     {
         if (_closed || !(_authentication?.IsSignedIn ?? true)) return;
         // License availability never delays the local security pages.
-        if (License is not null && _viewModel.CurrentPage.Id is PageId.Settings or PageId.Alerts)
+        if (_viewModel.CanAdminister && License is not null && _viewModel.CurrentPage.Id is (PageId.Settings or PageId.Alerts))
             _ = License.RefreshAsync();
         if (LocalNetwork is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = LocalNetwork.RefreshAsync();
         if (CentralUpdate is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = CentralUpdate.RefreshAsync();
         if (VulnerabilityFeed is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = VulnerabilityFeed.RefreshAsync();
         if (Backups is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = Backups.RefreshAsync();
         // The pilot notice belongs to every page; Core reads the key offline, so this stays local and cheap.
-        if (Pilot is not null) _ = Pilot.RefreshAsync();
+        if (_viewModel.CanAdminister && Pilot is not null) _ = Pilot.RefreshAsync();
         if (Overview is not null && _viewModel.CurrentPage.Id == PageId.Overview) await Overview.RefreshAsync();
         else if (Devices is not null && _viewModel.CurrentPage.Id == PageId.Devices) await Devices.RefreshAsync();
         else if (SecurityProfiles is not null && _viewModel.CurrentPage.Id == PageId.SecurityProfiles) await SecurityProfiles.RefreshAsync();
@@ -287,11 +306,13 @@ public partial class MainWindow : Window
         else if (RiskRegister is not null && _viewModel.CurrentPage.Id == PageId.RiskRegister) await RiskRegister.RefreshAsync();
         else if (Notifications is not null && _viewModel.CurrentPage.Id == PageId.Notifications) await Notifications.RefreshAsync();
         else if (MonitoringCoverage is not null && _viewModel.CurrentPage.Id == PageId.MonitoringCoverage) await MonitoringCoverage.RefreshAsync();
+        else if (AccountsSessions is not null && _viewModel.CurrentPage.Id == PageId.AccountsSessions)
+            await AccountsSessions.RefreshAsync(_authentication?.DisplayName);
     }
 
     internal void OpenDefenderResponseCase(Guid caseId)
     {
-        if (_closed || !(_authentication?.IsSignedIn ?? true) || ResponseCases is null ||
+        if (_closed || !(_authentication?.IsSignedIn ?? true) || !_viewModel.CanEditTriage || ResponseCases is null ||
             _viewModel.CurrentPage.Id != PageId.Devices || caseId == Guid.Empty || DefenderDetections?.ResponseCaseId != caseId) return;
 
         _pendingResponseCaseId = caseId;
@@ -300,7 +321,7 @@ public partial class MainWindow : Window
 
     internal void OpenWindowsMaintenanceCase(Guid caseId)
     {
-        if (_closed || !(_authentication?.IsSignedIn ?? true) || ResponseCases is null ||
+        if (_closed || !(_authentication?.IsSignedIn ?? true) || !_viewModel.CanEditTriage || ResponseCases is null ||
             _viewModel.CurrentPage.Id != PageId.WindowsMaintenance ||
             WindowsMaintenance?.Cases.Any(item => item.CaseId == caseId) != true) return;
 
@@ -324,7 +345,7 @@ public partial class MainWindow : Window
         if (e.PropertyName is not (nameof(AlertsViewModel.Detail) or nameof(AlertsViewModel.DetailState) or
             nameof(AlertsViewModel.NeedsDetailRefresh))) return;
         DispatchWorkspaceUpdate(() => AiExplanation?.SetAlert(
-            _viewModel.CurrentPage.Id == PageId.Alerts && Alerts is { DetailState: AlertDetailState.Ready, NeedsDetailRefresh: false }
+            _viewModel.CanAdminister && _viewModel.CurrentPage.Id == PageId.Alerts && Alerts is { DetailState: AlertDetailState.Ready, NeedsDetailRefresh: false }
                 ? Alerts.Detail?.Detail : null));
     }
 
@@ -338,7 +359,7 @@ public partial class MainWindow : Window
 
     private void OnPilotTick(object? sender, EventArgs e)
     {
-        if (!_closed && _workspaceAuthorized && Pilot is not null) _ = Pilot.RefreshAsync();
+        if (!_closed && _workspaceAuthorized && _viewModel.CanAdminister && Pilot is not null) _ = Pilot.RefreshAsync();
     }
 
     private void OnHidePilotNotice(object sender, RoutedEventArgs e) => Pilot?.HideNotice();
@@ -394,6 +415,7 @@ public partial class MainWindow : Window
         if (SoftwareCatalog is not null) { SoftwareCatalog.SessionExpired -= OnWorkspaceSessionExpired; SoftwareCatalog.Dispose(); }
         if (VulnerabilityCenter is not null) { VulnerabilityCenter.SessionExpired -= OnWorkspaceSessionExpired; VulnerabilityCenter.Dispose(); }
         if (WindowsMaintenance is not null) { WindowsMaintenance.SessionExpired -= OnWorkspaceSessionExpired; WindowsMaintenance.Dispose(); }
+        if (AccountsSessions is not null) { AccountsSessions.SessionExpired -= OnWorkspaceSessionExpired; AccountsSessions.Dispose(); }
         if (ResponseCases is not null) { ResponseCases.SessionExpired -= OnWorkspaceSessionExpired; ResponseCases.Dispose(); }
         _pilotTimer.Stop();
         _pilotTimer.Tick -= OnPilotTick;

@@ -4,7 +4,8 @@ This records the current pilot's controls and limits, not an independent audit o
 
 ## Authority and local state
 
-- Core owns administrator authentication, enrollment, SQLite state, deterministic detections and scores. Desktop is a separately authenticated local client and does not control service lifetime.
+- Core owns operator authentication and authorization, enrollment, SQLite state, deterministic detections and scores. Desktop is a separately authenticated local client and does not control service lifetime.
+- Operator sessions use in-memory bearer credentials and expire after 15 minutes. MFA uses TOTP secrets protected by Windows and hashed single-use recovery codes. Recovery and local administrator controls are described in [operator access](OPERATOR-ACCESS.md).
 - Core runs as its limited virtual service account; Agent runs as LocalService with its own service SID for the configured Windows event access. Protected Program Files code is separate from ProgramData state. Administrators and SYSTEM control installation and maintenance; these controls do not protect against a malicious local administrator.
 - Agent enrollment credentials use current-user Windows DPAPI under the service account. Changing that account is not an enrollment migration. Enrollment codes are secrets, displayed once; Core retains token hashes and refuses expired, used or revoked codes.
 - Installation and update ownership receipts, configuration, signing trust and update transactions are protected from ordinary users. Maintenance refuses ambiguous ownership and unsafe filesystem links instead of adopting unknown installations.

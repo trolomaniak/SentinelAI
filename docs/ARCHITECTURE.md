@@ -10,7 +10,7 @@ The Core service always keeps its loopback HTTP listener; the central role of MV
 
 # Desktop authentication
 
-The WPF shell uses a portable authentication state model and Core's existing login/session authority. Bearers remain private in memory, refresh tokens are discarded, and passwords are never model-bound or persisted. Sign-out invalidates pending completions; expiry, `401`, restart or connection loss closes the local session. Workspace navigation is gated behind authentication.
+The WPF shell uses a portable authentication state model and Core's login and session authority. Core authenticates each operator and enforces role permissions at each protected operation. Bearers remain private in memory with a fixed 15-minute lifetime and Core-side revocation. Sign-out invalidates pending completions. Expiry, `401`, restart or connection loss closes the local session. Desktop enables workspaces and actions according to the authenticated role. [Operator accounts, roles and MFA](OPERATOR-ACCESS.md)
 
 First-run detection and creation use one-shot commands in the trusted installed Core executable against the existing protected configuration. Creation accepts bounded credentials through private redirected stdin, uses the same hasher/atomic SQLite transaction, and cannot replace an administrator. The helper starts no HTTP listener. UAC is confined to a separate initial-setup window when required; normal sign-in remains unelevated and does not require access to SQLite or protected setup files.
 

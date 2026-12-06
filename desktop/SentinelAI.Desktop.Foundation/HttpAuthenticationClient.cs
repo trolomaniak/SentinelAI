@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using SentinelAI.Contracts.OperatorAccess;
 
 namespace SentinelAI.Desktop.Foundation;
 
@@ -27,7 +28,10 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
     private long _generation;
     private byte[]? _token;
     private string? _username;
+    private OperatorRole _role;
     private DateTimeOffset _expiresAt;
+    private PendingMfaChallenge? _pendingMfa;
+    private bool _completingMfa;
     private bool _disposed;
 
     public HttpAuthenticationClient(ICoreEndpointTrust trust)
@@ -63,8 +67,14 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
         _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public async Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password,
-        CancellationToken cancellationToken)
+    public Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password,
+        CancellationToken cancellationToken) => SignInAsync(username, password, enrollMfa: false, cancellationToken);
+
+    public Task<AuthenticationResult> SignInForMfaEnrollmentAsync(string username, ReadOnlyMemory<char> password,
+        CancellationToken cancellationToken) => SignInAsync(username, password, enrollMfa: true, cancellationToken);
+
+    private async Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password,
+        bool enrollMfa, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var operation = BeginOperation(invalidateSession: true, cancellationToken);
@@ -73,9 +83,19 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
         username = username?.Trim() ?? string.Empty;
         if (!ValidUsername(username) || password.Length is < 1 or > MaximumPasswordCharacters)
             return new(AuthenticationOutcome.InvalidCredentials);
+        return await SendAuthenticationAsync("api/auth/login", operation, writer =>
+        {
+            writer.WriteString("username", username);
+            writer.WriteString("password", password.Span);
+            if (enrollMfa) writer.WriteBoolean("enrollMfa", true);
+        }, enrollMfa ? AuthenticationStep.EnrollmentRequest : AuthenticationStep.Credentials, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<AuthenticationResult> SendAuthenticationAsync(string path, Operation operation,
+        Action<Utf8JsonWriter> writeProof, AuthenticationStep step, CancellationToken cancellationToken)
+    {
         operation.Cancellation.CancelAfter(TimeSpan.FromSeconds(15));
         var startedAt = _time.GetUtcNow();
-        byte[]? candidateToken = null;
         using var requestBuffer = new RequestBuffer();
         try
         {
@@ -86,28 +106,55 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
             using (var writer = new Utf8JsonWriter(requestBuffer))
             {
                 writer.WriteStartObject();
-                writer.WriteString("username", username);
-                writer.WriteString("password", password.Span);
+                writeProof(writer);
                 writer.WriteEndObject();
                 writer.Flush();
             }
-            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_origin, "api/auth/login"));
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_origin, path));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Content = new ByteArrayContent(requestBuffer.Buffer, 0, requestBuffer.Length);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
                 operation.Token).ConfigureAwait(false);
-            // Request content has completed transmission; erase the owned password bytes
+            // Request content has completed transmission; erase the owned proof bytes
             // before reading or validating any response or making a bearer request.
             requestBuffer.Clear();
             operation.Token.ThrowIfCancellationRequested();
             if (response.StatusCode == HttpStatusCode.Unauthorized)
-                return new(AuthenticationOutcome.InvalidCredentials);
+                return new(step == AuthenticationStep.MfaProof ? AuthenticationOutcome.InvalidMfaCode : AuthenticationOutcome.InvalidCredentials);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 return new(AuthenticationOutcome.Throttled);
+            if (response.StatusCode == HttpStatusCode.Gone && step == AuthenticationStep.MfaProof)
+                return new(AuthenticationOutcome.MfaExpired);
+            if (response.StatusCode == HttpStatusCode.Accepted && step != AuthenticationStep.MfaProof)
+                return await ReadMfaChallengeAsync(response, operation, startedAt).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
                 return new(AuthenticationOutcome.Unavailable);
+            return step == AuthenticationStep.EnrollmentRequest ? new(AuthenticationOutcome.InvalidResponse)
+                : await EstablishSessionAsync(response, operation, startedAt).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(AuthenticationOutcome.Unavailable);
+        }
+        catch (InvalidResponseException)
+        {
+            return new(AuthenticationOutcome.InvalidResponse);
+        }
+        catch (Exception)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(AuthenticationOutcome.Unavailable);
+        }
+    }
 
+    private async Task<AuthenticationResult> EstablishSessionAsync(HttpResponseMessage response, Operation operation,
+        DateTimeOffset startedAt)
+    {
+        byte[]? candidateToken = null;
+        try
+        {
             DateTimeOffset expiresAt;
             using (var json = await ReadJsonAsync(response, operation.Token).ConfigureAwait(false))
             {
@@ -119,11 +166,11 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
                     !properties.TryGetValue("expiresIn", out var expiry) || expiry.ValueKind != JsonValueKind.Number ||
                     !expiry.TryGetInt64(out var seconds) || seconds <= 0 ||
                     properties.TryGetValue("refreshToken", out var refresh) && refresh.ValueKind != JsonValueKind.String)
-                    return new(AuthenticationOutcome.InvalidResponse);
+                    throw new InvalidResponseException();
                 var tokenText = token.GetString()!;
                 if (tokenText.Length is < 1 or > MaximumTokenCharacters ||
                     tokenText.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_' and not '.'))
-                    return new(AuthenticationOutcome.InvalidResponse);
+                    throw new InvalidResponseException();
                 candidateToken = Encoding.ASCII.GetBytes(tokenText);
                 expiresAt = startedAt.AddSeconds(Math.Min(seconds, 900));
                 // The refresh token is deliberately never extracted or retained.
@@ -141,29 +188,15 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
                 _token = candidateToken;
                 candidateToken = null;
                 _username = session.Username;
+                _role = session.Role;
                 _expiresAt = expiresAt;
-                return new(AuthenticationOutcome.Authenticated, _username);
+                return new(AuthenticationOutcome.Authenticated, _username, _role);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return new(AuthenticationOutcome.Unavailable);
-        }
-        catch (InvalidResponseException)
-        {
-            return new(AuthenticationOutcome.InvalidResponse);
-        }
-        catch (Exception)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return new(AuthenticationOutcome.Unavailable);
         }
         finally
         {
             if (candidateToken is not null)
                 CryptographicOperations.ZeroMemory(candidateToken);
-            requestBuffer.Clear();
         }
     }
 
@@ -219,13 +252,13 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
                 ResetGenerationLocked();
                 return new(SessionStatus.Expired);
             }
-            // The bearer cannot change its administrator identity during a session.
-            if (!string.Equals(result.Username, _username, StringComparison.Ordinal))
+            // A changed identity or role requires a new sign-in.
+            if (!string.Equals(result.Username, _username, StringComparison.Ordinal) || result.Role != _role)
             {
                 ResetGenerationLocked();
                 return new(SessionStatus.Unavailable);
             }
-            return new(SessionStatus.Authenticated, _username);
+            return new(SessionStatus.Authenticated, _username, _role);
         }
     }
 
@@ -250,9 +283,16 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
         var properties = ReadProperties(json.Document.RootElement, ["username", "role"]);
         if (!properties.TryGetValue("username", out var username) || username.ValueKind != JsonValueKind.String ||
             !properties.TryGetValue("role", out var role) || role.ValueKind != JsonValueKind.String ||
-            role.GetString() != "administrator" || !ValidUsername(username.GetString()))
+            !ValidUsername(username.GetString()))
             throw new InvalidResponseException();
-        return new(SessionStatus.Authenticated, username.GetString());
+        var operatorRole = role.GetString() switch
+        {
+            OperatorAccessContract.Administrator => OperatorRole.Administrator,
+            OperatorAccessContract.Technician => OperatorRole.Technician,
+            OperatorAccessContract.Reader => OperatorRole.Reader,
+            _ => throw new InvalidResponseException()
+        };
+        return new(SessionStatus.Authenticated, username.GetString(), operatorRole);
     }
 
     private static Dictionary<string, JsonElement> ReadProperties(JsonElement root, string[] allowed)
@@ -306,10 +346,12 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
         {
             if (_disposed) return null;
             if (invalidateSession) ResetGenerationLocked();
-            return new Operation(_generation,
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _generationCancellation.Token));
+            return CreateOperationLocked(cancellationToken);
         }
     }
+
+    private Operation CreateOperationLocked(CancellationToken cancellationToken) => new(_generation,
+        CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _generationCancellation.Token));
 
     private void ResetGenerationLocked()
     {
@@ -317,7 +359,10 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
         if (_token is not null) CryptographicOperations.ZeroMemory(_token);
         _token = null;
         _username = null;
+        _role = default;
         _expiresAt = default;
+        _pendingMfa = null;
+        _completingMfa = false;
         _generationCancellation.Cancel();
         _generationCancellation.Dispose();
         _generationCancellation = new CancellationTokenSource();

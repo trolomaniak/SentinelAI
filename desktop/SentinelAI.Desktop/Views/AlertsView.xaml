@@ -100,6 +100,9 @@
                                 <DataTrigger Binding="{Binding IsSavingStatus}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
                                 <DataTrigger Binding="{Binding IsLoadingDetail}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
                                 <DataTrigger Binding="{Binding NeedsDetailRefresh}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                                <DataTrigger Binding="{Binding DataContext.CanEditTriage, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </ComboBox.Style>
@@ -109,7 +112,15 @@
                     <ComboBoxItem Content="{loc:T 'Resolved'}" Tag="resolved" />
                 </ComboBox>
                 <Button Content="{loc:T 'Save status'}" Click="OnSaveStatus" IsEnabled="{Binding CanSaveStatus}" Margin="0,0,8,8"
-                        AutomationProperties.AutomationId="SaveAlertStatusButton" />
+                        AutomationProperties.AutomationId="SaveAlertStatusButton">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.CanEditTriage, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers></Style>
+                    </Button.Style>
+                </Button>
             </WrapPanel>
         </ScrollViewer>
         <ScrollViewer x:Name="PageScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
@@ -234,7 +245,15 @@
                         <TextBlock Text="{Binding Detail.Name}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,16"
                                    AutomationProperties.AutomationId="AlertDetailTitle" />
                         <views:AiExplanationView Margin="0,0,0,16"
-                            DataContext="{Binding AiExplanation, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            DataContext="{Binding AiExplanation, RelativeSource={RelativeSource AncestorType=Window}}">
+                            <views:AiExplanationView.Style>
+                                <Style TargetType="views:AiExplanationView"><Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CanAdminister, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers></Style>
+                            </views:AiExplanationView.Style>
+                        </views:AiExplanationView>
                         <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
                             <StackPanel>
                                 <ItemsControl ItemsSource="{Binding Detail.Facts}" ItemTemplate="{StaticResource AlertFactTemplate}"

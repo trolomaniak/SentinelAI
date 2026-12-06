@@ -77,6 +77,9 @@
                                 <DataTrigger Binding="{Binding}" Value="{x:Null}">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding DataContext.CanAdminister, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Expander.Style>
@@ -361,8 +364,22 @@
                                     </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <Button Content="{loc:T 'Create response case'}" Click="OnCreateDefenderCase" HorizontalAlignment="Left"
-                                        Margin="0,8,0,8" Visibility="{Binding ShowCreateCase, Converter={StaticResource DefenderVisibility}}"
-                                        IsEnabled="{Binding CanCreateCase}" AutomationProperties.AutomationId="CreateDefenderCase" />
+                                        Margin="0,8,0,8" IsEnabled="{Binding CanCreateCase}" AutomationProperties.AutomationId="CreateDefenderCase">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding ShowCreateCase}" Value="True" />
+                                                        <Condition Binding="{Binding DataContext.CanEditTriage, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
                                 <TextBlock Text="{Binding CaseText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                            AutomationProperties.AutomationId="DefenderCaseStatus" />
                                 <Button Content="{loc:T 'Open response case'}" Click="OnOpenDefenderResponseCase" HorizontalAlignment="Left"
@@ -374,6 +391,9 @@
                                                     <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding ResponseCases, RelativeSource={RelativeSource AncestorType=Window}}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding DataContext.CanEditTriage, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
                                                     <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -437,6 +457,9 @@
                             <Style TargetType="Border">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding DataContext.CanAdminister, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>
                                 </Style.Triggers>

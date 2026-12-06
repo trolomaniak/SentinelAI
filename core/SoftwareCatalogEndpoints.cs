@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -13,7 +14,7 @@ internal static class SoftwareCatalogEndpoints
 
     internal static void MapSoftwareCatalogEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization();
+        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
         group.MapGet("", (HttpContext context, SoftwareCatalogReadStore catalog, CancellationToken cancellationToken) =>
         {
             var query = context.Request.Query;

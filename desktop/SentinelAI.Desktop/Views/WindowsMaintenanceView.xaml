@@ -140,8 +140,22 @@
                                     <TextBlock Text="{Binding Evidence}" Style="{StaticResource Hint}" />
                                     <Button Content="{loc:T 'Open case'}" Tag="{Binding CaseId}" Click="OnOpenCase"
                                             HorizontalAlignment="Left" Margin="0,4,0,0"
-                                            Visibility="{Binding CanOpenMaintenanceCase, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhenTrue}}"
-                                            AutomationProperties.AutomationId="WindowsMaintenanceCase" />
+                                            AutomationProperties.AutomationId="WindowsMaintenanceCase">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding CanOpenMaintenanceCase, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                                            <Condition Binding="{Binding DataContext.CanEditTriage, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

@@ -1,3 +1,4 @@
+using SentinelAI.Core.OperatorAccess;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
@@ -26,7 +27,7 @@ internal static class ResponseCaseEndpoints
 
     internal static void MapResponseCaseEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization();
+        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.WorkPolicy);
         group.MapGet("", async (HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
         {
             if (!TryReadQuery(context.Request.Query, out var query)) return Results.BadRequest();
