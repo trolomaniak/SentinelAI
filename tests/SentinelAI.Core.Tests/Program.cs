@@ -200,6 +200,9 @@ try
     OperatorMfaTests.Run();
     await OperatorAccountStoreTests.RunAsync();
     await OperatorAccessApiTests.RunAsync(username, password);
+    await OperatorAuditStoreTests.RunAsync();
+    await OperatorAuditApiTests.RunAsync(username, password);
+    await SupportDiagnosticTests.RunAsync();
     await SoftwareCatalogApiTests.VerifyAsync(username, password);
     await AgentUpdateApiTests.VerifyAsync();
     await CentralUpdateTests.VerifyAsync();

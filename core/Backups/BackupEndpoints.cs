@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SentinelAI.Contracts.Backups;
+using SentinelAI.Core.Auditing;
 
 namespace SentinelAI.Core.Backups;
 
@@ -32,7 +33,7 @@ internal static class BackupEndpoints
             }
             catch (Exception) { return Results.StatusCode(503); }
             finally { CryptographicOperations.ZeroMemory(key); }
-        }).RequireAuthorization();
+        }).RequireAuthorization().WithAudit("backup.key", "backup");
         app.MapPut("/api/admin/backups/policy", async (HttpContext context, BackupService service, CancellationToken token) =>
         {
             Headers(context);
@@ -65,7 +66,7 @@ internal static class BackupEndpoints
             }
             catch (Exception) { return Results.StatusCode(503); }
             finally { CryptographicOperations.ZeroMemory(bytes); }
-        }).RequireAuthorization();
+        }).RequireAuthorization().WithAudit("backup.policy", "backup");
         app.MapPost("/api/admin/backups", async (HttpContext context, BackupService service, CancellationToken token) =>
         {
             Headers(context);
@@ -73,7 +74,7 @@ internal static class BackupEndpoints
             if (HasBody(context)) return Results.BadRequest();
             try { return Mutation(await service.StartJobAsync(null, token), acceptedCode: 202); }
             catch (Exception) { return Results.StatusCode(503); }
-        }).RequireAuthorization();
+        }).RequireAuthorization().WithAudit("backup.create", "backup");
         app.MapPost("/api/admin/backups/{archiveId:guid}/verify", async (Guid archiveId, HttpContext context, BackupService service, CancellationToken token) =>
         {
             Headers(context);
@@ -81,7 +82,7 @@ internal static class BackupEndpoints
             if (archiveId == Guid.Empty || HasBody(context)) return Results.BadRequest();
             try { return Mutation(await service.StartJobAsync(archiveId, token), acceptedCode: 202); }
             catch (Exception) { return Results.StatusCode(503); }
-        }).RequireAuthorization();
+        }).RequireAuthorization().WithAudit("backup.verify", "backup", "archiveId");
         app.MapGet("/api/admin/backups/{archiveId:guid}/download", async (Guid archiveId, HttpContext context, BackupService service, CancellationToken token) =>
         {
             Headers(context);
@@ -96,7 +97,7 @@ internal static class BackupEndpoints
             }
             catch (FileNotFoundException) { return Results.NotFound(); }
             catch (Exception) { return Results.StatusCode(503); }
-        }).RequireAuthorization();
+        }).RequireAuthorization().WithAudit("backup.download", "backup", "archiveId");
     }
     private static IResult Mutation(BackupMutation result, int acceptedCode) => result.Outcome switch
     {

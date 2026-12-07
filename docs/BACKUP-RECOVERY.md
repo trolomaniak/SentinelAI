@@ -37,6 +37,8 @@ Unused enrollment codes are invalidated. Where healthy current state is availabl
 
 A same-computer restore preserves the readable current operator registry, including password changes, disabled accounts, authenticator state, accepted TOTP steps and unused recovery codes. This applies when the archive predates operator access. If the current registry is missing or unreadable, Core uses the archive's registry. A restore point that predates operator access can initialize the archived legacy administrator when no current registry is available. Review account access, MFA and recovery codes against changes made after that restore point.
 
+The archive also carries the audit history retained at backup time. Same-computer recovery preserves readable current audit entries and includes additional archived entries beyond the current sequence. The retention limits continue to apply. If the current audit history is unavailable, the archive supplies the retained history. Older archives can be restored without audit data. A successful recovery records the archive identifier after Core passes its health check and the operation commits. [Audit and diagnostics](AUDIT-AND-DIAGNOSTICS.md#backup-and-recovery)
+
 Recovery has a journal and safety copy. If an operation is unfinished, reopen recovery, refresh its status and review the identified restore point. **Undo unfinished restore** requires the corresponding confirmation word and restores the previous data. Do not delete the journal, safety copy, SQLite sidecars or identity anchor manually. A failed health check attempts rollback; a corrupt pre-existing database may remain stopped after rollback and still require recovery.
 
 ## Migrate after loss of the central computer
@@ -47,6 +49,8 @@ Recovery has a journal and safety copy. If an operation is unfinished, reopen re
 4. Re-enter the password and type `MIGRATE`. This explicitly replaces the new installation's database with the recovered organization.
 5. After successful recovery, sign in using the restored owner account. If it uses MFA, use the owner's password and an unused recovery code, then enroll an authenticator on the new Core. The new machine retains its own configuration and LAN certificate. Its newly enrolled local Agent is preserved and rebound to the recovered organization. [Operator access after migration](OPERATOR-ACCESS.md#sign-in-and-recovery)
 6. Reinstall remote Agents using new enrollment codes and the new certificate pin. Old remote enrollments are retired; historical observations remain associated with their previous endpoint records. Review those records when comparing reports.
+
+Migration brings the archived audit history within current retention and adds the committed recovery entry on the destination. [Audit and diagnostics](AUDIT-AND-DIAGNOSTICS.md#backup-and-recovery)
 
 The former LAN certificate uses a non-exportable Windows key. Copying a database does not reproduce its trust on a different machine. Recovery does not automatically repin remote Agents or copy their DPAPI secrets. Keep the previous machine off the network during migration to avoid running two active Cores for the same recovered organization.
 

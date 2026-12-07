@@ -52,6 +52,9 @@
         <DataTemplate x:Key="AccountsSessionsTemplate">
             <views:AccountsSessionsView DataContext="{Binding AccountsSessions, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>
+        <DataTemplate x:Key="AuditDiagnosticsTemplate">
+            <views:AuditDiagnosticsView DataContext="{Binding Audit, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </DataTemplate>
     </Window.Resources>
     <Grid>
         <Grid.ColumnDefinitions>

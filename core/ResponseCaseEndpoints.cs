@@ -8,6 +8,7 @@ using Microsoft.Data.Sqlite;
 using SentinelAI.Contracts.ResponseCases;
 using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Core.Auditing;
 
 namespace SentinelAI.Core;
 
@@ -43,27 +44,27 @@ internal static class ResponseCaseEndpoints
         var requestLimit = new RequestSizeLimitAttribute(ResponseCaseContract.MaximumRequestBytes);
         group.MapPost("", (HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
             WriteAsync<ResponseCaseCreate>(context, app.Logger, (input, actor) => input.CaseId != Guid.Empty && Prepare(input.Case) is { } data
-                ? cases.CreateAsync(input.CaseId, data, actor, cancellationToken) : null, cancellationToken)).WithMetadata(requestLimit);
+                ? cases.CreateAsync(input.CaseId, data, actor, cancellationToken) : null, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.create", "case");
         group.MapPut("/{caseId:guid}", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
             WriteAsync<ResponseCaseUpdate>(context, app.Logger, (input, actor) => ValidVersion(caseId, input.ExpectedVersion) && Prepare(input.Case) is { } data
-                ? cases.UpdateAsync(caseId, input.ExpectedVersion, data, actor, cancellationToken) : null, cancellationToken)).WithMetadata(requestLimit);
+                ? cases.UpdateAsync(caseId, input.ExpectedVersion, data, actor, cancellationToken) : null, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.edit", "case", "caseId");
 
         group.MapPost("/{caseId:guid}/tasks", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
-            WriteTaskAsync(caseId, null, context, cases, app.Logger, cancellationToken)).WithMetadata(requestLimit);
+            WriteTaskAsync(caseId, null, context, cases, app.Logger, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.task.create", "case", "caseId");
         group.MapPut("/{caseId:guid}/tasks/{taskId:guid}", (Guid caseId, Guid taskId, HttpContext context, ResponseCaseStore cases,
             CancellationToken cancellationToken) => WriteTaskAsync(caseId, taskId, context, cases, app.Logger, cancellationToken))
-            .WithMetadata(requestLimit);
+            .WithMetadata(requestLimit).WithAudit("case.task.edit", "case", "caseId");
 
         group.MapPost("/{caseId:guid}/comments", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
             WriteAsync<ResponseCommentWrite>(context, app.Logger, (input, actor) => ValidVersion(caseId, input.ExpectedVersion) &&
                 ResponseCaseContract.IsComment(input.Text)
                 ? cases.CommentAsync(caseId, input.ExpectedVersion, input.Text!.ReplaceLineEndings("\n").Trim(), actor, cancellationToken)
-                : null, cancellationToken)).WithMetadata(requestLimit);
+                : null, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.comment", "case", "caseId");
         group.MapPut("/{caseId:guid}/links", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
             WriteAsync<ResponseLinkWrite>(context, app.Logger, (input, actor) => ValidVersion(caseId, input.ExpectedVersion) &&
                 ResponseCaseContract.IsLinkKind(input.Kind) && input.TargetId != Guid.Empty && input.Linked is { } linked
                 ? cases.SetLinkAsync(caseId, input.ExpectedVersion, input.Kind!, input.TargetId, linked, actor, cancellationToken)
-                : null, cancellationToken)).WithMetadata(requestLimit);
+                : null, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.links", "case", "caseId");
 
         group.MapGet("/{caseId:guid}/verification", async (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
         {
@@ -76,7 +77,7 @@ internal static class ResponseCaseEndpoints
                 if (!ValidVersion(caseId, input.ExpectedVersion) || input.AlertId == Guid.Empty) return Results.BadRequest();
                 var result = await cases.RequestVerificationAsync(caseId, input.ExpectedVersion, input.AlertId, actor, cancellationToken);
                 return WriteResult(result.Outcome, result.Workspace);
-            }, cancellationToken)).WithMetadata(requestLimit);
+            }, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.verify", "case", "caseId");
     }
 
     private static Task<IResult> WriteTaskAsync(Guid caseId, Guid? taskId, HttpContext context, ResponseCaseStore cases,

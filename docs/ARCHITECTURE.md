@@ -16,6 +16,10 @@ First-run detection and creation use one-shot commands in the trusted installed 
 
 SCM's administrator-controlled registration identifies the managed Core process. The native authentication transport verifies ownership of the actual connected TCP tuple before HTTP can write secrets, closing the port-occupation race of a simple pre-request listener check. Console fallback retains existing operator filesystem trust. Service identity/ACL/bootstrap policy remain unchanged, and remote plaintext login is rejected before credential body binding. See [desktop authentication](DESKTOP-AUTH.md).
 
+# Audit and diagnostics
+
+Core uses route metadata to select the operations covered by audit. It records the UTC start in SQLite after session validation, then records the observed request outcome. Verified authentication can associate the resulting account with the audit entry. The loopback administrator workspace pages the bounded current history and generates a support ZIP from fixed status and aggregate activity projections. Desktop writes the ZIP to the file selected by the operator. [Audit and diagnostics](AUDIT-AND-DIAGNOSTICS.md)
+
 # Native Desktop devices
 
 Devices uses read-only administrator API calls through the same private authentication client and connected-peer-verified transport. No bearer is exposed to views/view models, and Desktop never reads SQLite or enrollment credentials. Core remains authoritative for healthy/warning/offline/unknown; configured security posture and inventory observation times are displayed separately.

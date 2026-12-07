@@ -103,6 +103,8 @@ internal static class OperatorAccessApiTests
         foreach (var bearer in new[] { readerToken, techToken })
         {
             await ExpectAsync(client, HttpMethod.Get, Accounts, HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Get, "/api/admin/audit", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Post, "/api/admin/diagnostics", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/license", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/enrollment-codes", HttpStatusCode.Forbidden, bearer,
                 new { count = 1, lifetimeHours = 24 });

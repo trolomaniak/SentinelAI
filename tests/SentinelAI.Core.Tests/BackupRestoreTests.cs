@@ -59,6 +59,7 @@ internal static partial class BackupRestoreTests
                 archivedMaintenance);
             await VerifyLegacyArchiveAsync(root, snapshot, keyFile, key, source);
             await VerifyOperatorAccessRecoveryAsync(root, snapshot, keyFile, key, source.Identity);
+            await VerifyAuditRecoveryAsync(root, snapshot, keyFile, key, source.Identity);
             foreach (var phase in new[] { "capturing", "captured", "prepared", "databaseReplaced", "applied" })
                 await VerifyInterruptedAsync(root, snapshot, archive, keyFile, key, phase);
             await VerifyTerminalCleanupAsync(root, snapshot, archive, keyFile, key);

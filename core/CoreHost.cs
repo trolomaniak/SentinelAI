@@ -20,6 +20,7 @@ using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Contracts.WindowsMaintenance;
 using SentinelAI.Contracts.OperatorAccess;
+using SentinelAI.Core.Auditing;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
@@ -95,6 +96,8 @@ public static class CoreHost
         });
         builder.Services.AddSingleton<IPasswordHasher<AdminRecord>, PasswordHasher<AdminRecord>>();
         builder.Services.AddSingleton<AdminStore>();
+        builder.Services.AddSingleton<OperatorAuditStore>();
+        builder.Services.AddSingleton<SupportDiagnosticService>();
         builder.Services.AddSingleton<IBackupKeyProtection, WindowsBackupKeyProtection>();
         builder.Services.AddSingleton<BackupStore>();
         builder.Services.AddSingleton<IBackupSnapshotSource, SqliteBackupSnapshotSource>();
@@ -166,6 +169,7 @@ public static class CoreHost
             new AiGatewayClient(services.GetRequiredService<AiOptions>()));
         builder.Services.AddSingleton<AiExplanationService>();
         builder.Services.AddHostedService<AdminInitializationService>();
+        builder.Services.AddHostedService<OperatorAuditRetentionWorker>();
         builder.Services.AddHostedService<SoftwareInventoryBackfillWorker>();
         builder.Services.AddHostedService<RiskHistoryWorker>();
         builder.Services.AddHostedService<NotificationWorker>();
@@ -326,6 +330,8 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(DefenderResponseEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(ResponseCaseEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(SecurityProfileEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(OperatorAuditEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(SupportDiagnosticEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(WindowsMaintenanceEndpoints.Route))
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -358,9 +364,12 @@ public static class CoreHost
         app.UseRateLimiter();
         app.UseAuthentication();
         app.Use(OperatorAccessEndpoints.ValidateSessionAsync);
+        app.Use(OperatorAuditEndpoints.RecordAsync);
         app.UseAuthorization();
 
         app.MapOperatorAccess();
+        app.MapOperatorAudit();
+        app.MapSupportDiagnostics();
         app.MapBackupEndpoints(IsLocalOrHttps);
         app.MapNotificationEndpoints();
         app.MapMonitoringCoverageEndpoints();
@@ -394,6 +403,7 @@ public static class CoreHost
                 return Results.Ok(new InstallationLanguageView(UiLanguages.Code(language.Current)));
             })
             .RequireAuthorization()
+            .WithAudit("settings.language")
             .WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapPost("/api/agent/heartbeat", async (
@@ -904,7 +914,7 @@ public static class CoreHost
                     return Results.Unauthorized();
                 return RiskRegisterResponse(await register.CreateAsync(request, actor, cancellationToken), created: true);
             })
-            .RequireAuthorization()
+            .RequireAuthorization().WithAudit("risk.create", "risk")
             .WithMetadata(new RequestSizeLimitAttribute(RiskRegisterPolicy.MaximumRequestBytes));
 
         app.MapPut("/api/admin/risk-register/{riskId:guid}", async (Guid riskId, UpdateRiskRecordRequest? request, HttpContext context,
@@ -917,7 +927,7 @@ public static class CoreHost
                     return Results.Unauthorized();
                 return RiskRegisterResponse(await register.UpdateAsync(riskId, request.ExpectedVersion, record, actor, cancellationToken), created: false);
             })
-            .RequireAuthorization()
+            .RequireAuthorization().WithAudit("risk.edit", "risk", "riskId")
             .WithMetadata(new RequestSizeLimitAttribute(RiskRegisterPolicy.MaximumRequestBytes));
 
         app.MapPost("/api/admin/risk-register/{riskId:guid}/review", async (Guid riskId, ReviewRiskRecordRequest? request, HttpContext context,
@@ -931,7 +941,7 @@ public static class CoreHost
                 return RiskRegisterResponse(await register.ReviewAsync(riskId, request.ExpectedVersion, request.NextReviewDate, request.Note, actor,
                     cancellationToken), created: false);
             })
-            .RequireAuthorization()
+            .RequireAuthorization().WithAudit("risk.review", "risk", "riskId")
             .WithMetadata(new RequestSizeLimitAttribute(8 * 1024));
 
         // MVP-2 "Add computers": addresses a code may carry, batches of one-use codes, unused codes and revocation.
@@ -983,7 +993,7 @@ public static class CoreHost
                     new SentinelAI.Enrollment.EnrollmentCode(request.Address, network.Port, network.CertificateSha256, code.Token).Encode(),
                     code.ExpiresUtc)).ToArray()));
             })
-            .RequireAuthorization()
+            .RequireAuthorization().WithAudit("enrollment.issue", "enrollment-code")
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
 
         app.MapGet("/api/admin/enrollment-codes", async (HttpContext context, EnrollmentStore enrollments, CancellationToken cancellationToken) =>
@@ -1009,7 +1019,7 @@ public static class CoreHost
 
                 return await enrollments.RevokeCodeAsync(id, cancellationToken) ? Results.NoContent() : Results.NotFound();
             })
-            .RequireAuthorization();
+            .RequireAuthorization().WithAudit("enrollment.revoke", "enrollment-code", "id");
 
         // "Remove computer": revokes the endpoint's Agent credential and hides it; its history is kept.
         app.MapDelete("/api/admin/devices/{endpointId:guid}", async (
@@ -1029,7 +1039,7 @@ public static class CoreHost
                     _ => Results.NotFound()
                 };
             })
-            .RequireAuthorization();
+            .RequireAuthorization().WithAudit("device.retire", "device", "endpointId");
 
         app.MapPost("/api/admin/enrollment-tokens", async (
                 HttpContext context,
@@ -1044,7 +1054,7 @@ public static class CoreHost
 
                 return Results.Ok(await enrollments.IssueTokenAsync(cancellationToken: cancellationToken));
             })
-            .RequireAuthorization();
+            .RequireAuthorization().WithAudit("enrollment.legacy.issue");
 
         app.MapGet("/api/admin/alerts", async (
                 HttpContext context,
@@ -1117,7 +1127,7 @@ public static class CoreHost
                     _ => Results.Ok(result.Alert)
                 };
             })
-            .RequireAuthorization(OperatorAccessEndpoints.WorkPolicy)
+            .RequireAuthorization(OperatorAccessEndpoints.WorkPolicy).WithAudit("alert.status", "alert", "alertId")
             .WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapPost("/api/admin/alerts/{alertId:guid}/explanation", async (
@@ -1143,7 +1153,7 @@ public static class CoreHost
                     AiExplanationOutcome.UnsupportedContext => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
                     _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
                 };
-            }).RequireAuthorization().RequireRateLimiting("ai-explanation")
+            }).RequireAuthorization().WithAudit("alert.explanation", "alert", "alertId").RequireRateLimiting("ai-explanation")
             .WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapGet("/api/admin/license", async (HttpContext context, LicenseStateService licensing,
@@ -1174,7 +1184,7 @@ public static class CoreHost
                     PilotKeyOutcome.Unavailable => Results.NotFound(),
                     _ => Results.BadRequest()
                 };
-            }).RequireAuthorization().RequireRateLimiting("license-verification")
+            }).RequireAuthorization().WithAudit("license.pilot").RequireRateLimiting("license-verification")
             .WithMetadata(new RequestSizeLimitAttribute(4096));
 
         // MVP-7: the optional central update from the owner's update server; checking is off until enabled here.
@@ -1193,7 +1203,7 @@ public static class CoreHost
                 if (request?.CheckEnabled is not { } checkEnabled || request.AutoInstall is not { } autoInstall) return Results.BadRequest();
                 var status = await updates.SetSettingsAsync(checkEnabled, autoInstall, cancellationToken);
                 return status is null ? Results.NotFound() : Results.Ok(status);
-            }).RequireAuthorization().WithMetadata(new RequestSizeLimitAttribute(1024));
+            }).RequireAuthorization().WithAudit("update.settings").WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapPost("/api/admin/updates/check", async (HttpContext context, CentralUpdateService updates,
                 CancellationToken cancellationToken) =>
@@ -1203,7 +1213,7 @@ public static class CoreHost
                 // 409: this build has no update server, or an administrator has not enabled checking.
                 var status = await updates.CheckNowAsync(cancellationToken);
                 return status is null ? Results.Conflict() : Results.Ok(status);
-            }).RequireAuthorization().WithMetadata(new RequestSizeLimitAttribute(1024));
+            }).RequireAuthorization().WithAudit("update.check").WithMetadata(new RequestSizeLimitAttribute(1024));
 
         // TASK-030: vulnerability feed status (freshness and source attribution), import and one endpoint's assessment.
         app.MapGet("/api/admin/vulnerabilities", (HttpContext context, VulnerabilityService vulnerabilities) =>
@@ -1227,7 +1237,7 @@ public static class CoreHost
                     VulnerabilityImportResult.Untrusted => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
                     _ => Results.UnprocessableEntity(status)
                 };
-            }).RequireAuthorization().WithMetadata(new RequestSizeLimitAttribute(VulnerabilityRequests.MaximumImportRequestBytes));
+            }).RequireAuthorization().WithAudit("vulnerability.feed").WithMetadata(new RequestSizeLimitAttribute(VulnerabilityRequests.MaximumImportRequestBytes));
 
         app.MapGet("/api/admin/devices/{endpointId:guid}/vulnerabilities", async (Guid endpointId, HttpContext context,
                 VulnerabilityService vulnerabilities, DeviceReadStore devices, CancellationToken cancellationToken) =>
@@ -1254,7 +1264,7 @@ public static class CoreHost
                 catch (BadHttpRequestException) { return Results.StatusCode(StatusCodes.Status413PayloadTooLarge); }
                 if (!licensing.Configured) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
                 return Results.Ok(await licensing.RenewAsync(cancellationToken));
-            }).RequireAuthorization().RequireRateLimiting("license-verification")
+            }).RequireAuthorization().WithAudit("license.renew").RequireRateLimiting("license-verification")
             .WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapGet("/api/admin/incidents/export", async (HttpContext context, AlertStore alerts,
@@ -1266,7 +1276,7 @@ public static class CoreHost
                     return Results.BadRequest();
                 // Emergency access has no licensing gate, in every state including failed renewal.
                 return Results.Ok(await alerts.ExportAsync(offset, limit, clock.GetUtcNow(), cancellationToken));
-            }).RequireAuthorization();
+            }).RequireAuthorization().WithAudit("incident.export");
 
         app.MapGet("/api/admin/reports/security", async (HttpContext context, SecurityReportReadStore reports,
                 InstallationLanguageStore language, CancellationToken cancellationToken) =>
@@ -1301,7 +1311,7 @@ public static class CoreHost
                     return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
                         title: "The report dataset exceeds local generation limits.");
                 }
-            }).RequireAuthorization();
+            }).RequireAuthorization().WithAudit("report.generate");
 
         app.MapPost("/api/admin/license/verify", async (
                 HttpContext context,
@@ -1337,7 +1347,7 @@ public static class CoreHost
                 };
                 return Results.Ok(new { status, result.Claims, result.KeyId });
             })
-            .RequireAuthorization()
+            .RequireAuthorization().WithAudit("license.verify")
             .RequireRateLimiting("license-verification")
             .WithMetadata(new RequestSizeLimitAttribute(LicenseVerificationRequestReader.MaximumRequestBytes));
 

@@ -34,6 +34,7 @@ public partial class App : Application
     private VulnerabilityCenterViewModel? _vulnerabilityCenter;
     private WindowsMaintenanceViewModel? _windowsMaintenance;
     private AccountsSessionsViewModel? _accountsSessions;
+    private AuditViewModel? _audit;
     private ResponseCasesViewModel? _responseCases;
     private RiskRegisterViewModel? _riskRegister;
     private LanguageSettingsViewModel? _language;
@@ -89,7 +90,8 @@ public partial class App : Application
             _securityProfiles = new SecurityProfilesViewModel((ISecurityProfilesClient)authenticationClient);
             _alerts = new AlertsViewModel((IAlertsClient)authenticationClient, (IDevicesClient)authenticationClient);
             _risk = new RiskViewModel((IRiskClient)authenticationClient, (IRiskHistoryClient)authenticationClient);
-            _reports = new ReportsViewModel((IReportsClient)authenticationClient, new WindowsReportSaveService(() => MainWindow));
+            var fileSaver = new WindowsReportSaveService(() => MainWindow);
+            _reports = new ReportsViewModel((IReportsClient)authenticationClient, fileSaver);
             _license = new LicenseViewModel((ILicenseClient)authenticationClient);
             _localNetwork = new LocalNetworkViewModel((ILocalNetworkClient)authenticationClient);
             _computerEnrollment = new ComputerEnrollmentViewModel((IComputerEnrollmentClient)authenticationClient);
@@ -110,6 +112,7 @@ public partial class App : Application
             _vulnerabilityCenter = new VulnerabilityCenterViewModel((IVulnerabilityCenterClient)authenticationClient);
             _windowsMaintenance = new WindowsMaintenanceViewModel((IWindowsMaintenanceClient)authenticationClient);
             _accountsSessions = new AccountsSessionsViewModel((IAccountsSessionsClient)authenticationClient);
+            _audit = new AuditViewModel((IAuditClient)authenticationClient, fileSaver);
             _responseCases = new ResponseCasesViewModel((IResponseCasesClient)authenticationClient);
             // TASK-032: business risks; Core validates, versions and keeps their history.
             _riskRegister = new RiskRegisterViewModel((IRiskRegisterClient)authenticationClient, (IDevicesClient)authenticationClient,
@@ -127,7 +130,7 @@ public partial class App : Application
             var window = new MainWindow(_shell, _authentication, _devices, _alerts, _risk, _reports, _license, _aiExplanation,
                 integration, _serviceStatus, _localNetwork, _computerEnrollment, _pilot, _centralUpdate, _vulnerabilityFeed, _deviceVulnerabilities,
                 _riskRegister, _language, _defenderDetections, _backups, _notifications, _monitoringCoverage, _overview, _softwareCatalog,
-                _vulnerabilityCenter, _responseCases, _securityProfiles, _windowsMaintenance, _accountsSessions);
+                _vulnerabilityCenter, _responseCases, _securityProfiles, _windowsMaintenance, _accountsSessions, _audit);
             MainWindow = window;
             _tray = new WindowsDesktopTray(window, integration, _serviceStatus, OpenSentinelAi, () => Shutdown());
             window.DesktopTray = _tray;
@@ -187,6 +190,7 @@ public partial class App : Application
         _vulnerabilityCenter?.Dispose();
         _windowsMaintenance?.Dispose();
         _accountsSessions?.Dispose();
+        _audit?.Dispose();
         _responseCases?.Dispose();
         _riskRegister?.Dispose();
         _aiExplanation?.Dispose();

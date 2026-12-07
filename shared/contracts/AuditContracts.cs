@@ -1,0 +1,46 @@
+namespace SentinelAI.Contracts.Auditing;
+
+public static class AuditContract
+{
+    public const int DefaultPageSize = 50;
+    public const int MaximumPageSize = 100;
+    public const int MaximumActorNameLength = 128;
+    public const int RetentionDays = 90;
+    public const int MaximumEntries = 20_000;
+    public const int MaximumAuthenticationAttemptsWithoutSession = 1_000;
+    public const int MaximumDiagnosticBytes = 256 * 1024;
+
+    public static IReadOnlyList<string> Actions { get; } = Array.AsReadOnly(new[]
+    {
+        "auth.login", "auth.mfa", "auth.logout",
+        "operator.create", "operator.access", "operator.password", "operator.mfa.reset", "operator.sessions.revoke",
+        "enrollment.issue", "enrollment.revoke", "enrollment.legacy.issue", "device.retire",
+        "alert.status", "alert.explanation",
+        "case.create", "case.edit", "case.task.create", "case.task.edit", "case.comment", "case.links", "case.verify", "case.defender",
+        "risk.create", "risk.edit", "risk.review",
+        "profile.create", "profile.edit", "profile.assign", "profile.exception",
+        "backup.key", "backup.policy", "backup.create", "backup.verify", "backup.download", "backup.restore",
+        "notification.read", "notification.policy", "settings.language",
+        "license.pilot", "license.renew", "license.verify", "update.settings", "update.check",
+        "vulnerability.feed", "report.generate", "incident.export", "diagnostics.export"
+    });
+
+    public static IReadOnlyList<string> Outcomes { get; } = Array.AsReadOnly(new[]
+    {
+        "started", "succeeded", "accepted", "rejected", "failed", "interrupted"
+    });
+
+    public static bool IsAction(string? action) => action is not null && Actions.Contains(action, StringComparer.Ordinal);
+    public static bool IsOutcome(string? outcome) => outcome is not null && Outcomes.Contains(outcome, StringComparer.Ordinal);
+    public static bool IsTargetKind(string? kind) => kind is "operator" or "device" or "enrollment-code" or "alert" or
+        "case" or "risk" or "profile" or "backup" or "notification";
+}
+
+public sealed record AuditActor(Guid? AccountId, string? Username, string? Role);
+
+public sealed record AuditEntry(Guid EventId, long Sequence, DateTimeOffset OccurredUtc, string Action,
+    string? TargetKind, Guid? TargetId, AuditActor? Actor, string Outcome, int? StatusCode);
+
+public sealed record AuditPage(IReadOnlyList<AuditEntry> Items, long? NextBefore);
+
+public sealed record AuditActionCount(string Action, string Outcome, int Count);

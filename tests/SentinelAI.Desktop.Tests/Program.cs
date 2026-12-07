@@ -38,6 +38,7 @@ assertions += await SoftwareCatalogTests.RunAsync();
 assertions += await VulnerabilityCenterTests.RunAsync();
 assertions += await WindowsMaintenanceTests.RunAsync();
 assertions += await AccountsSessionsTests.RunAsync();
+assertions += await AuditTests.RunAsync();
 assertions += await OperationsOverviewTests.RunAsync();
 assertions += await RiskRegisterTests.RunAsync();
 assertions += await ResponseCasesTests.RunAsync();
