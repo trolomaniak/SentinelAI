@@ -286,6 +286,7 @@ internal static partial class LocalNetworkTests
                      (HttpMethod.Post, "/api/auth/mfa", false), (HttpMethod.Post, "/api/auth/logout", true),
                      (HttpMethod.Get, "/api/admin/me", true), (HttpMethod.Get, "/api/admin/devices", true),
                      (HttpMethod.Get, "/api/admin/operators", true), (HttpMethod.Post, "/api/admin/operators", true),
+                     (HttpMethod.Get, "/api/admin/audit", true), (HttpMethod.Post, "/api/admin/diagnostics", true),
                      (HttpMethod.Get, "/api/admin/local-network", true), (HttpMethod.Post, "/api/admin/enrollment-tokens", true),
                      (HttpMethod.Get, "/api/admin/license", true), (HttpMethod.Get, "/api/admin/software-catalog", true),
                      (HttpMethod.Get, "/api/admin/software-catalog/changes", true),

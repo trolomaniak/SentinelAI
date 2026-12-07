@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Data.Sqlite;
 using SentinelAI.Contracts.DefenderDetections;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Core.Auditing;
 
 namespace SentinelAI.Core;
 
@@ -59,7 +60,7 @@ internal static class DefenderResponseEndpoints
                 app.Logger.LogWarning("Defender case creation failed ({ErrorType}).", error.GetType().Name);
                 return Results.StatusCode(StatusCodes.Status500InternalServerError);
             }
-        }).RequireAuthorization(OperatorAccessEndpoints.WorkPolicy);
+        }).RequireAuthorization(OperatorAccessEndpoints.WorkPolicy).WithAudit("case.defender", "device", "endpointId");
     }
 
     private static bool TryReadPage(IQueryCollection query, out int offset, out int limit)

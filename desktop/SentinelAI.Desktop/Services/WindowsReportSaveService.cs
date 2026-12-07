@@ -6,19 +6,39 @@ using static SentinelAI.Localization.Localizer;
 
 namespace SentinelAI.Desktop.Services;
 
-public sealed class WindowsReportSaveService(Func<Window?> owner) : IReportSaveService
+public sealed class WindowsReportSaveService : IReportSaveService, IDiagnosticsSaveService
 {
-    public async Task<ReportSaveResult> SaveAsync(SecurityReportDocument document, CancellationToken cancellationToken)
+    private readonly Func<Window?> _owner;
+    private readonly Func<SaveFileDialog, Window, bool?> _showDialog;
+
+    public WindowsReportSaveService(Func<Window?> owner) : this(owner, (dialog, window) => dialog.ShowDialog(window)) { }
+
+    internal WindowsReportSaveService(Func<Window?> owner, Func<SaveFileDialog, Window, bool?> showDialog)
+    {
+        _owner = owner;
+        _showDialog = showDialog;
+    }
+
+    public Task<ReportSaveResult> SaveAsync(SecurityReportDocument document, CancellationToken cancellationToken) =>
+        SaveAsync(document.SuggestedFileName, ".html", T("Save security report"), T("HTML security report (*.html)|*.html"),
+            (path, overwrite) => ReportFileWriter.SaveAsync(path, document, overwrite, cancellationToken), cancellationToken);
+
+    public Task<ReportSaveResult> SaveAsync(DiagnosticsDocument document, CancellationToken cancellationToken) =>
+        SaveAsync(document.SuggestedFileName, ".zip", T("Save support package"), T("ZIP support package (*.zip)|*.zip"),
+            (path, overwrite) => ReportFileWriter.SaveAsync(path, document, overwrite, cancellationToken), cancellationToken);
+
+    private async Task<ReportSaveResult> SaveAsync(string suggestedFileName, string extension, string title, string filter,
+        Func<string, bool, Task<ReportSaveResult>> save, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var window = owner();
+        var window = _owner();
         if (window is null || !window.Dispatcher.CheckAccess()) return new(ReportSaveOutcome.Failed);
         var dialog = new SaveFileDialog
         {
-            Title = T("Save security report"),
-            FileName = document.SuggestedFileName,
-            DefaultExt = ".html",
-            Filter = T("HTML security report (*.html)|*.html"),
+            Title = title,
+            FileName = suggestedFileName,
+            DefaultExt = extension,
+            Filter = filter,
             AddExtension = true,
             OverwritePrompt = true,
             CheckPathExists = true,
@@ -26,10 +46,10 @@ public sealed class WindowsReportSaveService(Func<Window?> owner) : IReportSaveS
         };
         var replaceConfirmedDestination = false;
         dialog.FileOk += (_, _) => replaceConfirmedDestination = File.Exists(dialog.FileName);
-        if (dialog.ShowDialog(window) != true) return new(ReportSaveOutcome.Cancelled);
+        if (_showDialog(dialog, window) != true) return new(ReportSaveOutcome.Cancelled);
         cancellationToken.ThrowIfCancellationRequested();
         // The dialog confirms replacing an existing file. A new destination that
         // appears during the write is preserved by the no-overwrite move.
-        return await ReportFileWriter.SaveAsync(dialog.FileName, document, replaceConfirmedDestination, cancellationToken);
+        return await save(dialog.FileName, replaceConfirmedDestination);
     }
 }

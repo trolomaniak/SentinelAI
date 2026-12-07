@@ -23,6 +23,8 @@ Do odzyskania potrzebne są **archiwum, pasujący plik klucza i hasło**. Kopie 
 
 Niewykorzystane kody dołączania są unieważniane. Lokalny certyfikat i pin, rejestracja usług oraz stan lokalnego Agenta pozostają na miejscu. Urządzenia dołączone dopiero po wykonaniu kopii mogą wymagać ponownej obsługi przez administratora.
 
+Jeśli można odczytać bieżącą historię audytu, odzyskiwanie zachowuje jej wpisy i uzupełnia ją o kwalifikujące się nowsze wpisy z kopii. Jeśli bieżąca historia jest niedostępna lub Core trafia na nowy komputer, źródłem historii jest kopia. Po pomyślnym uruchomieniu Core i zatwierdzeniu operacji audyt zapisuje odtworzenie i identyfikator użytej kopii. [Audyt i diagnostyka](AUDYT-I-DIAGNOSTYKA.pl.md)
+
 Jeżeli operacja została przerwana, ponownie otwórz odzyskiwanie i odśwież stan. Przed kolejną próbą użyj opcji cofnięcia niedokończonego odtworzenia, sprawdzając jego punkt i wymagane słowo potwierdzenia. Pozostaw dziennik operacji i kopię bezpieczeństwa do obsługi przez program. Cofnięcie do uszkodzonej wcześniejszej bazy nie naprawi jej samoistnie.
 
 ## Przeniesienie na nowy komputer

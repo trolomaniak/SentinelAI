@@ -203,6 +203,7 @@ internal static partial class Program
         await SecurityProfilesViewsAsync();
         await WindowsMaintenanceViewsAsync();
         await AccountsSessionsViewsAsync();
+        await AuditDiagnosticsViewsAsync();
         await PolishViewsAsync();
         await BrowserlessViewsAsync();
         await LocalServiceStatusAsync();
@@ -310,6 +311,7 @@ internal static partial class Program
     {
         private SessionResult _identity = new(SessionStatus.SignedOut);
         public bool AllowSignIn, Disposed;
+        public OperatorRole Role { get; set; } = OperatorRole.Administrator;
         public bool SignedIn => _identity.Status == SessionStatus.Authenticated;
         public int LastPasswordLength, SignInCalls;
         public Task<AuthenticationResult>? NextSignIn;
@@ -321,7 +323,7 @@ internal static partial class Program
             var next = NextSignIn;
             NextSignIn = null;
             var result = next is not null ? await next : AllowSignIn
-                ? new AuthenticationResult(AuthenticationOutcome.Authenticated, username)
+                ? new AuthenticationResult(AuthenticationOutcome.Authenticated, username, Role)
                 : new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
             _identity = result is { Outcome: AuthenticationOutcome.Authenticated, Username: { } authenticatedUsername }
                 ? new(SessionStatus.Authenticated, authenticatedUsername, result.Role)

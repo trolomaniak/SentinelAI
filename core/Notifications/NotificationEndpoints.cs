@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using SentinelAI.Contracts.Notifications;
+using SentinelAI.Core.Auditing;
 
 namespace SentinelAI.Core.Notifications;
 
@@ -34,7 +35,8 @@ internal static class NotificationEndpoints
             return Results.Ok(await store.ListAsync(offset,limit,unread,cancellationToken));
         });
         group.MapPut("/{id:guid}/read",async (Guid id,NotificationStore store,CancellationToken cancellationToken)=>
-            await store.MarkReadAsync(id,cancellationToken)?Results.NoContent():Results.NotFound());
+            await store.MarkReadAsync(id,cancellationToken)?Results.NoContent():Results.NotFound())
+            .WithAudit("notification.read", "notification", "id");
         group.MapGet("/deliveries",async (HttpContext context,NotificationStore store,CancellationToken cancellationToken)=>
         {
             if (!TryPage(context,out var offset,out var limit)) return Results.BadRequest();
@@ -79,7 +81,7 @@ internal static class NotificationEndpoints
             catch (JsonException) { return Results.BadRequest(); }
             catch (ArgumentException error) { return Results.BadRequest(new { code=error.Message is "invalid_policy" or "invalid_webhook" or "invalid_email" or "invalid_secret" or "credentials_unavailable"?error.Message:"invalid_policy" }); }
             finally { CryptographicOperations.ZeroMemory(bytes); }
-        }).WithMetadata(new RequestSizeLimitAttribute(NotificationContract.MaximumPolicyBytes));
+        }).WithAudit("notification.policy").WithMetadata(new RequestSizeLimitAttribute(NotificationContract.MaximumPolicyBytes));
     }
 
     private static bool TryPage(HttpContext context,out int offset,out int limit)

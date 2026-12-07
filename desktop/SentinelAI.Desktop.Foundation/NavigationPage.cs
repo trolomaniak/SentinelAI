@@ -16,7 +16,8 @@ public enum PageId
     ResponseCases,
     SecurityProfiles,
     WindowsMaintenance,
-    AccountsSessions
+    AccountsSessions,
+    AuditDiagnostics
 }
 
 public sealed record NavigationPage(PageId Id, string Title, string Description);

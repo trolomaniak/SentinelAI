@@ -2,20 +2,35 @@ using System.Security.Cryptography;
 
 namespace SentinelAI.Desktop.Foundation;
 
-/// <summary>Writes only an explicitly confirmed report destination.</summary>
+/// <summary>Writes an export only to an explicitly confirmed destination.</summary>
 public static class ReportFileWriter
 {
     public static async Task<ReportSaveResult> SaveAsync(string destination, SecurityReportDocument document,
         bool allowOverwrite, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
+        return await SaveCoreAsync(destination, ".html", ".sentinelai-report-", document.CopyContent, null, allowOverwrite,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public static Task<ReportSaveResult> SaveAsync(string destination, DiagnosticsDocument document,
+        bool allowOverwrite, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return SaveCoreAsync(destination, ".zip", ".sentinelai-support-", document.CopyContent, document.Publish, allowOverwrite, cancellationToken);
+    }
+
+    private static async Task<ReportSaveResult> SaveCoreAsync(string destination, string extension, string temporaryPrefix,
+        Func<byte[]> copyContent, Action<Action, CancellationToken>? publish,
+        bool allowOverwrite, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         byte[]? content = null;
         string? temporary = null;
         try
         {
             if (!Path.IsPathFullyQualified(destination) ||
-                !string.Equals(Path.GetExtension(destination), ".html", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(Path.GetExtension(destination), extension, StringComparison.OrdinalIgnoreCase))
                 return new(ReportSaveOutcome.Failed);
             var path = Path.GetFullPath(destination);
             var directory = Path.GetDirectoryName(path);
@@ -24,9 +39,9 @@ public static class ReportFileWriter
 
             // Confirmation precedes copying: clearing the document while a native
             // picker is open prevents an obsolete download from being saved.
-            content = document.CopyContent();
+            content = copyContent();
             cancellationToken.ThrowIfCancellationRequested();
-            temporary = Path.Combine(directory, ".sentinelai-report-" + Guid.NewGuid().ToString("N") + ".tmp");
+            temporary = Path.Combine(directory, temporaryPrefix + Guid.NewGuid().ToString("N") + ".tmp");
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
@@ -35,7 +50,8 @@ public static class ReportFileWriter
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (!ValidTarget(path, allowOverwrite)) return new(ReportSaveOutcome.Failed);
-            File.Move(temporary, path, overwrite: allowOverwrite);
+            if (publish is null) File.Move(temporary, path, overwrite: allowOverwrite);
+            else publish(() => File.Move(temporary, path, overwrite: allowOverwrite), cancellationToken);
             temporary = null;
             return new(ReportSaveOutcome.Saved, Path.GetFileName(path));
         }

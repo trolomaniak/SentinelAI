@@ -10,6 +10,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Win32.SafeHandles;
 using SentinelAI.Backup;
 using SentinelAI.Contracts.Backups;
+using SentinelAI.Core.Auditing;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Hosting;
@@ -78,11 +79,23 @@ internal static class BackupRestoreCommand
         SetPrivateUnix(lockPath);
         var journalPath = Path.Combine(root, JournalName);
         var journal = ReadJournal(journalPath);
+        RecoveryJournal? previousCommit = null;
         if (journal is { Phase: "committed" or "rolledBack" })
         {
             var outcome = journal.Phase == "committed" ? BackupRecoveryContract.Committed : BackupRecoveryContract.RolledBack;
-            CleanupCommitted(root, journalPath, journal);
-            return new(outcome, journal.Preview);
+            if (journal.Phase != "committed" || await TryRecordCommittedAuditAsync(database, journal, cancellationToken))
+            {
+                CleanupCommitted(root, journalPath, journal);
+                return new(outcome, journal.Preview);
+            }
+            if (request.Operation is not (BackupRecoveryContract.Preview or BackupRecoveryContract.Restore) ||
+                cancellationToken.IsCancellationRequested)
+                return new(outcome, journal.Preview);
+
+            // A terminal audit retry cannot make a new explicit recovery inaccessible when the restored
+            // database has since been lost or corrupted. Keep it until the new archive is verified.
+            previousCommit = journal;
+            journal = null;
         }
         if (request.Operation == BackupRecoveryContract.Status)
             return journal is null ? new(Sidecars.Any(suffix => File.Exists(Path.Combine(root, OldName + suffix)))
@@ -99,9 +112,15 @@ internal static class BackupRestoreCommand
                 var current = await ReadCurrentDatabaseInfoAsync(database, cancellationToken);
                 if (current.CoreInstallationId != journal.Preview.CoreInstallationId || current.OrganizationId != journal.Preview.OrganizationId)
                     return new(BackupRecoveryContract.IdentityMismatch, journal.Preview, journal.Preview.ArchiveId);
-                WriteJournal(journalPath, journal with { Phase = "committed" });
+                journal = journal with
+                {
+                    Phase = "committed",
+                    AuditCommittedUtc = journal.AuditEventId is null ? null : DateTimeOffset.UtcNow
+                };
+                WriteJournal(journalPath, journal);
                 environment.Checkpoint?.Invoke("committed");
-                CleanupCommitted(root, journalPath, journal);
+                if (await TryRecordCommittedAuditAsync(database, journal, cancellationToken))
+                    CleanupCommitted(root, journalPath, journal);
                 return new(BackupRecoveryContract.Committed, journal.Preview);
             }
             if (environment.ServiceState() != RecoveryServiceState.Stopped)
@@ -162,10 +181,15 @@ internal static class BackupRestoreCommand
             }
             var preview = new BackupRecoveryPreview(manifest.ArchiveId, manifest.CreatedUtc, manifest.CoreInstallationId,
                 manifest.OrganizationId, recovered.AdministratorCount, recovered.EndpointCount, archiveHash, request.Mode);
-            if (request.Operation == BackupRecoveryContract.Preview) return new(BackupRecoveryContract.Verified, preview);
+            if (request.Operation == BackupRecoveryContract.Preview)
+            {
+                if (previousCommit is not null) CleanupCommitted(root, journalPath, previousCommit);
+                return new(BackupRecoveryContract.Verified, preview);
+            }
             if (request.ConfirmedArchiveId != preview.ArchiveId || request.ExpectedArchiveSha256 != archiveHash ||
                 request.Confirmation != Confirmation(request.Mode)) return new(BackupRecoveryContract.Rejected);
             if (environment.ServiceState() != RecoveryServiceState.Stopped) return new(BackupRecoveryContract.ServiceRunning);
+            if (previousCommit is not null) CleanupCommitted(root, journalPath, previousCommit);
 
             // No active SQLite pool may retain old file handles through replacement.
             SqliteConnection.ClearAllPools();
@@ -181,7 +205,7 @@ internal static class BackupRestoreCommand
             _ = await CoreBackupDatabase.InspectAsync(stagedDatabase, cancellationToken);
             var originals = await DescribeOriginalsAsync(database, root, cancellationToken);
             journal = new RecoveryJournal(1, "capturing", preview, originals,
-                File.Exists(Path.Combine(root, "backup-identity.json")), null);
+                File.Exists(Path.Combine(root, "backup-identity.json")), null, Guid.NewGuid());
             WriteJournal(journalPath, journal);
             environment.Checkpoint?.Invoke("capturing");
             await CopyOriginalsAsync(database, root, originals, cancellationToken);
@@ -251,7 +275,31 @@ internal static class BackupRestoreCommand
 
     private sealed record OriginalFile(string Suffix, long Size, string Sha256, string? Security);
     private sealed record RecoveryJournal(int Version, string Phase, BackupRecoveryPreview Preview,
-        IReadOnlyList<OriginalFile> Originals, bool OriginalAnchorExists, string? NewAnchorSha256);
+        IReadOnlyList<OriginalFile> Originals, bool OriginalAnchorExists, string? NewAnchorSha256,
+        Guid? AuditEventId = null, DateTimeOffset? AuditCommittedUtc = null);
+
+    private static async Task<bool> TryRecordCommittedAuditAsync(string database, RecoveryJournal journal, CancellationToken cancellationToken)
+    {
+        if (journal.AuditEventId is not { } eventId || journal.AuditCommittedUtc is not { } committedUtc) return true;
+        try
+        {
+            // A retry can follow a crash after the journal became terminal. Recheck the live file and identity
+            // before recording completion on the database actually restored by this operation.
+            var current = await ReadCurrentDatabaseInfoAsync(database, cancellationToken);
+            if (current.CoreInstallationId != journal.Preview.CoreInstallationId || current.OrganizationId != journal.Preview.OrganizationId)
+                return false;
+            await using var connection = OpenDatabase(database, writable: true);
+            await OperatorAuditStore.RecordCompletedRecoveryAsync(connection, eventId, journal.Preview.ArchiveId,
+                committedUtc, DateTimeOffset.UtcNow, cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or SqliteException or
+                                           UnauthorizedAccessException or OperationCanceledException)
+        {
+            // Keep the terminal journal for an idempotent retry. Failure to record the audit does not undo recovery.
+            return false;
+        }
+    }
 
     private static BackupRecoveryResult Pending(RecoveryJournal journal) =>
         new(BackupRecoveryContract.Pending, journal.Preview, journal.Preview.ArchiveId);
@@ -370,6 +418,10 @@ internal static class BackupRestoreCommand
                 }
                 if (!string.IsNullOrEmpty(catalog.CommandText)) await catalog.ExecuteNonQueryAsync(cancellationToken);
             }
+            await using (var currentAudit = mode == BackupRecoveryContract.SameMachine && File.Exists(current)
+                             ? OpenDatabase(current, writable: false) : null)
+                await OperatorAuditStore.PrepareForRecoveryAsync(connection, transaction, currentAudit, DateTimeOffset.UtcNow, cancellationToken);
+
             // Restoring older business state must never move a trusted clock floor backwards or erase a
             // previously detected rollback. The authenticated archive time also survives loss of the old DB.
             var clockFloor = Math.Max(DateTimeOffset.UtcNow.UtcTicks, archiveCreatedUtc.UtcTicks);
@@ -597,6 +649,9 @@ internal static class BackupRestoreCommand
             journal.Originals.Select(item => item.Suffix).Distinct(StringComparer.Ordinal).Count() != journal.Originals.Count ||
             journal.Originals.Any(item => !Sidecars.Contains(item.Suffix, StringComparer.Ordinal) || item.Size < 0 ||
                 item.Size > BackupArchive.MaximumPayloadBytes || !HashText(item.Sha256) || item.Security?.Length > 8192) ||
+            journal.AuditEventId == Guid.Empty ||
+            (journal.AuditCommittedUtc.HasValue != (journal.Phase == "committed" && journal.AuditEventId.HasValue)) ||
+            journal.AuditCommittedUtc is { } committed && (committed.Offset != TimeSpan.Zero || committed <= DateTimeOffset.UnixEpoch) ||
             journal.NewAnchorSha256 is { } anchor && !HashText(anchor)) throw new InvalidDataException();
         foreach (var original in journal.Originals)
             if (original.Security is not null && OperatingSystem.IsWindows()) ValidateSecurity(original.Security);

@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using SentinelAI.Contracts.Auditing;
 using SentinelAI.Contracts.OperatorAccess;
+using SentinelAI.Core.Auditing;
 using SentinelAI.Core.Persistence;
 
 namespace SentinelAI.Core.OperatorAccess;
@@ -22,15 +24,15 @@ internal static class OperatorAccessEndpoints
 
     internal static void MapOperatorAccess(this WebApplication app)
     {
-        app.MapPost("/api/auth/login", SignInAsync).AllowAnonymous().RequireRateLimiting("login")
+        app.MapPost("/api/auth/login", SignInAsync).AllowAnonymous().RequireRateLimiting("login").WithAudit("auth.login")
             .WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
-        app.MapPost("/api/auth/mfa", VerifyMfaAsync).AllowAnonymous().RequireRateLimiting("operator-mfa")
+        app.MapPost("/api/auth/mfa", VerifyMfaAsync).AllowAnonymous().RequireRateLimiting("operator-mfa").WithAudit("auth.mfa")
             .WithMetadata(new RequestSizeLimitAttribute(2048));
         app.MapPost("/api/auth/logout", (ClaimsPrincipal user, OperatorSessionRegistry sessions) =>
         {
             if (TryReadIdentity(user, out var session, out _, out _)) sessions.Revoke(session);
             return Results.NoContent();
-        }).RequireAuthorization(ReadPolicy).WithMetadata(new RequestSizeLimitAttribute(1024));
+        }).RequireAuthorization(ReadPolicy).WithAudit("auth.logout").WithMetadata(new RequestSizeLimitAttribute(1024));
 
         app.MapGet("/api/admin/me", (ClaimsPrincipal user) => Results.Ok(new
         {
@@ -42,7 +44,8 @@ internal static class OperatorAccessEndpoints
         accounts.MapGet("", async (OperatorAccountStore store, OperatorSessionRegistry sessions, CancellationToken token) =>
             Results.Ok(new OperatorAccountList((await store.ListAsync(token)).Select(account => ToSummary(account, sessions)).ToArray())));
 
-        accounts.MapPost("", CreateAccountAsync).WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
+        accounts.MapPost("", CreateAccountAsync).WithAudit("operator.create", "operator")
+            .WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
         accounts.MapPut("/{accountId:guid}", (Guid accountId, OperatorAccountUpdate? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
         {
@@ -50,9 +53,9 @@ internal static class OperatorAccessEndpoints
                 return Task.FromResult(Results.BadRequest());
             return ChangeAccountAsync(accountId, user, sessions, challenges,
                 actor => store.UpdateAsync(accountId, request.ExpectedVersion, request.Role!, enabled, token, actor));
-        }).WithMetadata(new RequestSizeLimitAttribute(1024));
+        }).WithAudit("operator.access", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
 
-        accounts.MapPost("/{accountId:guid}/password", ResetPasswordAsync)
+        accounts.MapPost("/{accountId:guid}/password", ResetPasswordAsync).WithAudit("operator.password", "operator", "accountId")
             .WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
         accounts.MapPost("/{accountId:guid}/mfa/reset", (Guid accountId, OperatorAccountAction? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
@@ -60,15 +63,20 @@ internal static class OperatorAccessEndpoints
             if (request is not { ExpectedVersion: > 0 }) return Task.FromResult(Results.BadRequest());
             return ChangeAccountAsync(accountId, user, sessions, challenges,
                 actor => store.ResetMfaAsync(accountId, request.ExpectedVersion, token, actor));
-        }).WithMetadata(new RequestSizeLimitAttribute(1024));
+        }).WithAudit("operator.mfa.reset", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
         accounts.MapPost("/{accountId:guid}/sessions/revoke", (Guid accountId, OperatorAccountAction? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
         {
             if (request is not { ExpectedVersion: > 0 }) return Task.FromResult(Results.BadRequest());
             return ChangeAccountAsync(accountId, user, sessions, challenges,
                 actor => store.RevokeSessionsAsync(accountId, request.ExpectedVersion, token, actor));
-        }).WithMetadata(new RequestSizeLimitAttribute(1024));
+        }).WithAudit("operator.sessions.revoke", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
     }
+
+    internal static AuditActor? ReadAuditActor(ClaimsPrincipal user) =>
+        user.Identity?.IsAuthenticated == true && TryReadIdentity(user, out _, out var account, out _) &&
+        user.FindFirstValue(ClaimTypes.Role) is { } role && OperatorAccessContract.IsRole(role)
+            ? new AuditActor(account, user.Identity.Name, role) : null;
 
     internal static async Task ValidateSessionAsync(HttpContext context, Func<Task> next)
     {
@@ -88,7 +96,7 @@ internal static class OperatorAccessEndpoints
         await next();
     }
 
-    private static async Task<IResult> SignInAsync(OperatorLoginRequest? request, OperatorAccountStore store,
+    private static async Task<IResult> SignInAsync(OperatorLoginRequest? request, HttpContext context, OperatorAccountStore store,
         OperatorPasswordVerifier passwords, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges,
         IOperatorMfaSecretProtection protection, TimeProvider time, CancellationToken token)
     {
@@ -100,6 +108,7 @@ internal static class OperatorAccessEndpoints
         var account = await store.FindByUsernameAsync(username, token);
         if (!passwords.Verify(account, password) || account is not { Enabled: true })
             return Results.Unauthorized();
+        OperatorAuditEndpoints.NoteVerifiedActor(context, new AuditActor(account.AccountId, account.Username, account.Role));
 
         if (account.ProtectedTotpSecret is not null)
         {
@@ -135,7 +144,7 @@ internal static class OperatorAccessEndpoints
         }
     }
 
-    private static async Task<IResult> VerifyMfaAsync(OperatorMfaSubmission? request, OperatorAccountStore store,
+    private static async Task<IResult> VerifyMfaAsync(OperatorMfaSubmission? request, HttpContext context, OperatorAccountStore store,
         OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, TimeProvider time, CancellationToken token)
     {
         if (request is not { Code.Length: > 0 and <= 128 } || request.ChallengeId == Guid.Empty)
@@ -175,6 +184,7 @@ internal static class OperatorAccessEndpoints
                 return Results.Unauthorized();
             }
 
+            OperatorAuditEndpoints.NoteVerifiedActor(context, new AuditActor(account.AccountId, account.Username, account.Role));
             handedOff = true;
             return await IssueSessionAsync(account, store, sessions, time, token, session);
         }

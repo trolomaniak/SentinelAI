@@ -13,6 +13,7 @@
     <Description>SentinelAI native Windows desktop workspace</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SentinelAI.Desktop.Windows.Tests" />
     <ProjectReference Include="../SentinelAI.Desktop.Foundation/SentinelAI.Desktop.Foundation.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.12" />
   </ItemGroup>

@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Contracts.SecurityProfiles;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Core.Auditing;
 
 namespace SentinelAI.Core;
 
@@ -45,24 +46,24 @@ internal static class SecurityProfileEndpoints
         group.MapPost("", (HttpContext context, SecurityProfileStore profiles, CancellationToken cancellationToken) =>
             WriteAsync<SecurityProfileCreate>(context, app.Logger, (input, actor) => input.ProfileId != Guid.Empty &&
                 Prepare(input.Profile) is { } profile ? profiles.CreateAsync(input.ProfileId, profile, actor, cancellationToken) : null,
-                cancellationToken)).WithMetadata(sizeLimit);
+                cancellationToken)).WithMetadata(sizeLimit).WithAudit("profile.create", "profile");
         group.MapPut("/{profileId:guid}", (Guid profileId, HttpContext context, SecurityProfileStore profiles,
             CancellationToken cancellationToken) =>
             WriteAsync<SecurityProfileUpdate>(context, app.Logger, (input, actor) => ValidVersion(profileId, input.ExpectedVersion) &&
                 Prepare(input.Profile) is { } profile ? profiles.UpdateAsync(profileId, input.ExpectedVersion, profile, actor, cancellationToken) : null,
-                cancellationToken)).WithMetadata(sizeLimit);
+                cancellationToken)).WithMetadata(sizeLimit).WithAudit("profile.edit", "profile", "profileId");
         group.MapPut("/{profileId:guid}/assignment", (Guid profileId, HttpContext context, SecurityProfileStore profiles,
             CancellationToken cancellationToken) =>
             WriteAsync<SecurityProfileAssignmentWrite>(context, app.Logger, (input, actor) =>
                 ValidVersion(profileId, input.ExpectedVersion) && input.EndpointId != Guid.Empty
                     ? profiles.AssignAsync(profileId, input, actor, cancellationToken) : null,
-                cancellationToken)).WithMetadata(sizeLimit);
+                cancellationToken)).WithMetadata(sizeLimit).WithAudit("profile.assign", "profile", "profileId");
         group.MapPut("/{profileId:guid}/exception", (Guid profileId, HttpContext context, SecurityProfileStore profiles,
             CancellationToken cancellationToken) =>
             WriteAsync<SecurityProfileExceptionWrite>(context, app.Logger, (input, actor) =>
                 ValidVersion(profileId, input.ExpectedVersion) && Prepare(input) is { } exception
                     ? profiles.SetExceptionAsync(profileId, exception, actor, cancellationToken) : null,
-                cancellationToken)).WithMetadata(sizeLimit);
+                cancellationToken)).WithMetadata(sizeLimit).WithAudit("profile.exception", "profile", "profileId");
     }
 
     private static async Task<IResult> ReadAsync<T>(ILogger logger, Func<Task<T>> read)
