@@ -7,7 +7,7 @@ public static class AuditContract
     public const int MaximumActorNameLength = 128;
     public const int RetentionDays = 90;
     public const int MaximumEntries = 20_000;
-    public const int MaximumAnonymousAuthenticationEntries = 1_000;
+    public const int MaximumAuthenticationAttemptsWithoutSession = 1_000;
     public const int MaximumDiagnosticBytes = 256 * 1024;
 
     public static IReadOnlyList<string> Actions { get; } = Array.AsReadOnly(new[]

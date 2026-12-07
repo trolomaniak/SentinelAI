@@ -9,6 +9,10 @@ namespace SentinelAI.Core.Auditing;
 internal sealed partial class OperatorAuditStore(AdminStore admins, TimeProvider time)
 {
     private const string TableName = "OperatorAudit";
+    private const int ProtectedEntries = AuditContract.MaximumEntries - AuditContract.MaximumAuthenticationAttemptsWithoutSession;
+    private const string AuthenticationWithoutSession = """
+        (Action IN ('auth.login', 'auth.mfa') AND (ActorAccountId IS NULL OR Outcome <> 'succeeded'))
+        """;
     private const string SelectEntries = """
         SELECT EventId, Sequence, OccurredUtcTicks, Action, TargetKind, TargetId, ActorAccountId, ActorUsername, ActorRole,
                Outcome, StatusCode FROM OperatorAudit
@@ -80,14 +84,19 @@ internal sealed partial class OperatorAuditStore(AdminStore admins, TimeProvider
 
         actor = NormalizeActor(actor);
         await using var connection = await OpenAsync(cancellationToken);
-        await using var command = Command(connection, null, """
+        using var transaction = connection.BeginTransaction(deferred: false);
+        await using var command = Command(connection, transaction, """
             UPDATE OperatorAudit SET Outcome = $outcome, StatusCode = $status,
                 ActorAccountId = COALESCE(ActorAccountId, $actorId),
                 ActorUsername = COALESCE(ActorUsername, $username), ActorRole = COALESCE(ActorRole, $role)
             WHERE EventId = $id AND Outcome = 'started';
             """, ("$id", eventId.ToString("D")), ("$outcome", outcome), ("$status", statusCode),
             ("$actorId", actor?.AccountId?.ToString("D")), ("$username", actor?.Username), ("$role", actor?.Role));
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        var completed = await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        // Completing a successful authentication with a known actor moves it into the protected history.
+        if (completed && outcome == "succeeded") await PruneAsync(connection, transaction, time.GetUtcNow(), cancellationToken);
+        transaction.Commit();
+        return completed;
     }
 
     internal async Task<AuditPage> ReadAsync(int limit, long? before, string? action, CancellationToken cancellationToken = default)
@@ -154,15 +163,16 @@ internal sealed partial class OperatorAuditStore(AdminStore admins, TimeProvider
     private static async Task PruneAsync(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        await using var command = Command(connection, transaction, """
+        await using var command = Command(connection, transaction, $"""
             DELETE FROM OperatorAudit WHERE OccurredUtcTicks < $cutoff;
-            DELETE FROM OperatorAudit WHERE Action IN ('auth.login', 'auth.mfa') AND ActorAccountId IS NULL AND Sequence <= (
-                SELECT Sequence FROM OperatorAudit WHERE Action IN ('auth.login', 'auth.mfa') AND ActorAccountId IS NULL
-                ORDER BY Sequence DESC LIMIT 1 OFFSET $maxAnonymous);
-            DELETE FROM OperatorAudit WHERE Sequence <= (
-                SELECT Sequence FROM OperatorAudit ORDER BY Sequence DESC LIMIT 1 OFFSET $limit);
-            """, ("$cutoff", Cutoff(now)), ("$maxAnonymous", AuditContract.MaximumAnonymousAuthenticationEntries),
-            ("$limit", AuditContract.MaximumEntries));
+            DELETE FROM OperatorAudit WHERE {AuthenticationWithoutSession} AND Sequence <= (
+                SELECT Sequence FROM OperatorAudit WHERE {AuthenticationWithoutSession}
+                ORDER BY Sequence DESC LIMIT 1 OFFSET $maxAttempts);
+            DELETE FROM OperatorAudit WHERE NOT {AuthenticationWithoutSession} AND Sequence <= (
+                SELECT Sequence FROM OperatorAudit WHERE NOT {AuthenticationWithoutSession}
+                ORDER BY Sequence DESC LIMIT 1 OFFSET $maxProtected);
+            """, ("$cutoff", Cutoff(now)), ("$maxAttempts", AuditContract.MaximumAuthenticationAttemptsWithoutSession),
+            ("$maxProtected", ProtectedEntries));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

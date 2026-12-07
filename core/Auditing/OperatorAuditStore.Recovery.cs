@@ -70,14 +70,15 @@ internal sealed partial class OperatorAuditStore
         await using var schema = Command(connection, transaction, Schema);
         await schema.ExecuteNonQueryAsync(cancellationToken);
         await PruneAsync(connection, transaction, now, cancellationToken);
-        await using var exists = Command(connection, transaction, """
+        await using var exists = Command(connection, transaction, $"""
             SELECT 1 FROM OperatorAudit WHERE EventId = $id
             UNION ALL
             SELECT 1 FROM OperatorAudit WHERE Sequence = (
-                SELECT Sequence FROM OperatorAudit ORDER BY Sequence DESC LIMIT 1 OFFSET $last)
+                SELECT Sequence FROM OperatorAudit WHERE NOT {AuthenticationWithoutSession}
+                ORDER BY Sequence DESC LIMIT 1 OFFSET $last)
                 AND OccurredUtcTicks > $committed
             LIMIT 1;
-            """, ("$id", eventId.ToString("D")), ("$last", AuditContract.MaximumEntries - 1), ("$committed", committedUtc.UtcTicks));
+            """, ("$id", eventId.ToString("D")), ("$last", ProtectedEntries - 1), ("$committed", committedUtc.UtcTicks));
         if (committedUtc.UtcTicks >= Cutoff(now) && await exists.ExecuteScalarAsync(cancellationToken) is null)
         {
             await InsertAsync(connection, transaction,

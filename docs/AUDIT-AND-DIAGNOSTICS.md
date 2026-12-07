@@ -15,7 +15,7 @@ Core records a start entry before executing an operation in the audit catalog, t
 | Failed | Core observed a failure while handling the operation. |
 | Interrupted | The request was disconnected, or Core restarted with an unfinished entry. Review the current state before retrying. |
 
-Audit results describe the operation Core could observe. For example, an update check is an application request, and the Windows installer has its own lifecycle checks and receipts. Check the relevant workspaces for the subsequent outcome of queued work. If Core cannot write the required start record, the request returns `503`. Sign-out can still revoke the session. Core applies both retention limits of 90 days and 20,000 entries, including at most 1,000 anonymous authentication attempts. It prunes records when writing new entries and every hour. [Setup](SETUP.md)
+Audit results describe the operation Core could observe. For example, an update check is an application request, and the Windows installer has its own lifecycle checks and receipts. Check the relevant workspaces for the subsequent outcome of queued work. If Core cannot write the required start record, the request returns `503`. Sign-out can still revoke the session. Core retains up to 90 days of history, with 1,000 places for sign-in and MFA attempts that have yet to open or did not open a session and 19,000 for other entries. It prunes records when writing new entries and every hour. [Setup](SETUP.md)
 
 ## Backup and recovery
 
