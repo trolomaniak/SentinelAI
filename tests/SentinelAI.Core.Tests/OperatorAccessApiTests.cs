@@ -94,7 +94,7 @@ internal static class OperatorAccessApiTests
         var readerToken = await FinishAsync(client, readerChallenge, Code(readerChallenge.Secret!, clock.GetUtcNow()));
         var readerSession = await ReadAsync<Session>(client, "/api/admin/me", readerToken);
         Check(readerSession.Username == reader.Username && readerSession.Role == "reader", "The session did not retain the named account and role.");
-        foreach (var route in new[] { "/api/admin/devices", "/api/admin/alerts", "/api/admin/overview", "/api/windows-maintenance" })
+        foreach (var route in new[] { "/api/admin/devices", "/api/admin/alerts", "/api/admin/overview", "/api/windows-maintenance", "/api/admin/fleet" })
             await ExpectAsync(client, HttpMethod.Get, route, HttpStatusCode.OK, readerToken);
         await ExpectAsync(client, HttpMethod.Get, "/api/admin/response-cases", HttpStatusCode.OK, techToken);
         await ExpectAsync(client, HttpMethod.Get, "/api/admin/response-cases", HttpStatusCode.Forbidden, readerToken);
@@ -105,6 +105,8 @@ internal static class OperatorAccessApiTests
             await ExpectAsync(client, HttpMethod.Get, Accounts, HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/audit", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/diagnostics", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Post, "/api/admin/fleet/groups", HttpStatusCode.Forbidden, bearer,
+                new { name = "Synthetic denied group" });
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/license", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/enrollment-codes", HttpStatusCode.Forbidden, bearer,
                 new { count = 1, lifetimeHours = 24 });

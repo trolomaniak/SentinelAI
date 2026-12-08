@@ -9,6 +9,8 @@ public static class AuditContract
     public const int MaximumEntries = 20_000;
     public const int MaximumAuthenticationAttemptsWithoutSession = 1_000;
     public const int MaximumDiagnosticBytes = 256 * 1024;
+    public const string CatalogHeader = "X-SentinelAI-Audit-Catalog";
+    public const string ExtendedCatalog = "2";
 
     public static IReadOnlyList<string> Actions { get; } = Array.AsReadOnly(new[]
     {
@@ -22,7 +24,8 @@ public static class AuditContract
         "backup.key", "backup.policy", "backup.create", "backup.verify", "backup.download", "backup.restore",
         "notification.read", "notification.policy", "settings.language",
         "license.pilot", "license.renew", "license.verify", "update.settings", "update.check",
-        "vulnerability.feed", "report.generate", "incident.export", "diagnostics.export"
+        "vulnerability.feed", "report.generate", "incident.export", "diagnostics.export",
+        "fleet.group.create", "fleet.group.rename", "fleet.group.delete", "fleet.device.assign", "fleet.enrollment.issue"
     });
 
     public static IReadOnlyList<string> Outcomes { get; } = Array.AsReadOnly(new[]
@@ -31,9 +34,10 @@ public static class AuditContract
     });
 
     public static bool IsAction(string? action) => action is not null && Actions.Contains(action, StringComparer.Ordinal);
+    public static bool IsExtendedAction(string action) => action.StartsWith("fleet.", StringComparison.Ordinal);
     public static bool IsOutcome(string? outcome) => outcome is not null && Outcomes.Contains(outcome, StringComparer.Ordinal);
     public static bool IsTargetKind(string? kind) => kind is "operator" or "device" or "enrollment-code" or "alert" or
-        "case" or "risk" or "profile" or "backup" or "notification";
+        "case" or "risk" or "profile" or "backup" or "notification" or "fleet-group";
 }
 
 public sealed record AuditActor(Guid? AccountId, string? Username, string? Role);

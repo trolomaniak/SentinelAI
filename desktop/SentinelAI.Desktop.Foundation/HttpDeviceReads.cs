@@ -40,7 +40,7 @@ public sealed partial class HttpAuthenticationClient
     }
 
     private async Task<DeviceReadResult<T>> ReadDeviceResourceAsync<T>(string path, int maximumBytes,
-        Func<JsonElement, T> parse, bool allowNotFound, CancellationToken cancellationToken)
+        Func<JsonElement, T> parse, bool allowNotFound, CancellationToken cancellationToken, Action<HttpRequestMessage>? configureRequest = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Operation operation;
@@ -63,7 +63,7 @@ public sealed partial class HttpAuthenticationClient
             DeviceReadResult<T> result;
             try
             {
-                result = await RequestDeviceResourceAsync(path, maximumBytes, parse, allowNotFound, token, operation.Token).ConfigureAwait(false);
+                result = await RequestDeviceResourceAsync(path, maximumBytes, parse, allowNotFound, token, operation.Token, configureRequest).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -101,7 +101,7 @@ public sealed partial class HttpAuthenticationClient
     }
 
     private async Task<DeviceReadResult<T>> RequestDeviceResourceAsync<T>(string path, int maximumBytes,
-        Func<JsonElement, T> parse, bool allowNotFound, byte[] token, CancellationToken cancellationToken)
+        Func<JsonElement, T> parse, bool allowNotFound, byte[] token, CancellationToken cancellationToken, Action<HttpRequestMessage>? configureRequest)
     {
         if (!await _trust.IsTrustedAsync(_origin, cancellationToken).ConfigureAwait(false))
             return new(DeviceReadOutcome.UntrustedConnection);
@@ -109,6 +109,7 @@ public sealed partial class HttpAuthenticationClient
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_origin, path));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Encoding.ASCII.GetString(token));
+        configureRequest?.Invoke(request);
         try
         {
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);

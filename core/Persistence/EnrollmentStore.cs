@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using SentinelAI.Contracts.Enrollment;
+using SentinelAI.Contracts.Fleet;
+using SentinelAI.Core.Fleet;
 
 namespace SentinelAI.Core.Persistence;
 
@@ -103,17 +105,27 @@ public sealed class EnrollmentStore(AdminStore admins)
 
     // Issues 1 to 50 one-use codes valid for 1 hour to 7 days, in one transaction. Only token hashes are stored.
     public async Task<IReadOnlyList<IssuedEnrollmentCode>> IssueCodesAsync(
-        int count, TimeSpan lifetime, CancellationToken cancellationToken = default)
+        int count, TimeSpan lifetime, CancellationToken cancellationToken = default) =>
+        (await IssueCodesCoreAsync(count, lifetime, null, cancellationToken))!;
+
+    internal Task<IReadOnlyList<IssuedEnrollmentCode>?> IssuePlannedCodesAsync(int count, TimeSpan lifetime,
+        FleetPlacement placement, CancellationToken cancellationToken) => IssueCodesCoreAsync(count, lifetime, placement, cancellationToken);
+
+    private async Task<IReadOnlyList<IssuedEnrollmentCode>?> IssueCodesCoreAsync(
+        int count, TimeSpan lifetime, FleetPlacement? placement, CancellationToken cancellationToken)
     {
         if (count is < 1 or > MaximumCodesPerBatch) throw new ArgumentOutOfRangeException(nameof(count));
         if (lifetime < MinimumCodeLifetime || lifetime > MaximumCodeLifetime) throw new ArgumentOutOfRangeException(nameof(lifetime));
         var identity = await GetCoreIdentityAsync(cancellationToken);
-        var now = DateTimeOffset.UtcNow;
-        var expires = now.Add(lifetime);
         var codes = new List<IssuedEnrollmentCode>(count);
         await using var connection = CreateConnection();
         await connection.OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: false);
+        var now = DateTimeOffset.UtcNow;
+        var expires = now.Add(lifetime);
+        if (placement is not null &&
+            (!await FleetStore.ValidatePlacementAsync(connection, transaction, placement, cancellationToken) ||
+             !await HasPlannedCodeCapacityAsync(connection, transaction, count, now.UtcTicks, cancellationToken))) return null;
         for (var index = 0; index < count; index++)
         {
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -132,11 +144,53 @@ public sealed class EnrollmentStore(AdminStore admins)
             insert.Parameters.AddWithValue("$id", id.ToString("D"));
             insert.Parameters.AddWithValue("$created", now.UtcDateTime.Ticks);
             await insert.ExecuteNonQueryAsync(cancellationToken);
+            if (placement is not null)
+                await SavePlannedCodeAsync(connection, transaction, id, placement, cancellationToken);
             codes.Add(new IssuedEnrollmentCode(id, token, expires));
         }
 
         transaction.Commit();
         return codes;
+    }
+
+    private static async Task<bool> HasPlannedCodeCapacityAsync(SqliteConnection connection, SqliteTransaction transaction,
+        int count, long nowTicks, CancellationToken cancellationToken)
+    {
+        await using var prune = connection.CreateCommand();
+        prune.Transaction = transaction;
+        prune.CommandText = """
+            DELETE FROM FleetEnrollmentPlacements AS plan WHERE NOT EXISTS (
+                SELECT 1 FROM EnrollmentTokens AS token WHERE token.TokenId = plan.TokenId
+                    AND token.RevokedUtcTicks IS NULL AND token.ConsumedUtcTicks IS NULL AND token.ExpiresUtcTicks > $now);
+            """;
+        prune.Parameters.AddWithValue("$now", nowTicks);
+        await prune.ExecuteNonQueryAsync(cancellationToken);
+        await using var available = connection.CreateCommand();
+        available.Transaction = transaction;
+        // Keep planned issuance within the existing client's bounded list of usable codes.
+        available.CommandText = """
+            SELECT COUNT(*) FROM EnrollmentTokens WHERE TokenId IS NOT NULL AND ConsumedUtcTicks IS NULL
+                AND RevokedUtcTicks IS NULL AND ExpiresUtcTicks > $now;
+            """;
+        available.Parameters.AddWithValue("$now", nowTicks);
+        var existing = (long)(await available.ExecuteScalarAsync(cancellationToken) ?? 0L);
+        return existing <= FleetContract.MaximumPendingCodes - count;
+    }
+
+    private static async Task SavePlannedCodeAsync(SqliteConnection connection, SqliteTransaction transaction, Guid id,
+        FleetPlacement placement, CancellationToken cancellationToken)
+    {
+        await using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT INTO FleetEnrollmentPlacements (TokenId, GroupId, Owner, Criticality)
+            VALUES ($id, $group, $owner, $criticality);
+            """;
+        insert.Parameters.AddWithValue("$id", id.ToString("D"));
+        insert.Parameters.AddWithValue("$group", (object?)placement.GroupId?.ToString("D") ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$owner", (object?)placement.Owner ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$criticality", (object?)placement.Criticality ?? DBNull.Value);
+        await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 
     // Codes that can still enroll a computer: not used, not revoked and not expired.
@@ -283,19 +337,20 @@ public sealed class EnrollmentStore(AdminStore admins)
         }
 
         var tokenHash = SHA256.HashData(tokenBytes);
-        var nowTicks = DateTimeOffset.UtcNow.UtcDateTime.Ticks;
         await using var connection = CreateConnection();
         await connection.OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: false);
+        var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
 
         long expiresTicks;
         string coreInstallationId;
         string organizationId;
+        Guid? tokenId;
         await using (var tokenQuery = connection.CreateCommand())
         {
             tokenQuery.Transaction = transaction;
             tokenQuery.CommandText = """
-                SELECT ExpiresUtcTicks, CoreInstallationId, OrganizationId
+                SELECT ExpiresUtcTicks, CoreInstallationId, OrganizationId, TokenId
                 FROM EnrollmentTokens
                 WHERE TokenHash = $hash AND ConsumedUtcTicks IS NULL AND RevokedUtcTicks IS NULL;
                 """;
@@ -309,6 +364,7 @@ public sealed class EnrollmentStore(AdminStore admins)
             expiresTicks = reader.GetInt64(0);
             coreInstallationId = reader.GetString(1);
             organizationId = reader.GetString(2);
+            tokenId = !reader.IsDBNull(3) && Guid.TryParseExact(reader.GetString(3), "D", out var parsedId) ? parsedId : null;
         }
 
         if (expiresTicks <= nowTicks)
@@ -372,6 +428,16 @@ public sealed class EnrollmentStore(AdminStore admins)
             {
                 throw new InvalidOperationException("The enrollment credential could not be consumed.");
             }
+        }
+
+        if (tokenId is { } plannedCodeId)
+        {
+            await FleetStore.ApplyEnrollmentPlacementAsync(connection, transaction, plannedCodeId, endpointId, cancellationToken);
+            await using var clearPlan = connection.CreateCommand();
+            clearPlan.Transaction = transaction;
+            clearPlan.CommandText = "DELETE FROM FleetEnrollmentPlacements WHERE TokenId = $id;";
+            clearPlan.Parameters.AddWithValue("$id", plannedCodeId.ToString("D"));
+            await clearPlan.ExecuteNonQueryAsync(cancellationToken);
         }
 
         transaction.Commit();

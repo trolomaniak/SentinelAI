@@ -201,6 +201,8 @@ try
     await OperatorAccountStoreTests.RunAsync();
     await OperatorAccessApiTests.RunAsync(username, password);
     await OperatorAuditStoreTests.RunAsync();
+    await FleetStoreTests.RunAsync();
+    await FleetReadStoreTests.RunAsync();
     await OperatorAuditApiTests.RunAsync(username, password);
     await SupportDiagnosticTests.RunAsync();
     await SoftwareCatalogApiTests.VerifyAsync(username, password);

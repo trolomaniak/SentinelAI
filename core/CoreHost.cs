@@ -21,6 +21,7 @@ using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Contracts.WindowsMaintenance;
 using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Core.Auditing;
+using SentinelAI.Core.Fleet;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
@@ -98,6 +99,9 @@ public static class CoreHost
         builder.Services.AddSingleton<AdminStore>();
         builder.Services.AddSingleton<OperatorAuditStore>();
         builder.Services.AddSingleton<SupportDiagnosticService>();
+        builder.Services.AddSingleton<FleetStore>();
+        builder.Services.AddSingleton<FleetReadStore>();
+        builder.Services.AddSingleton<FleetAgentRelease>();
         builder.Services.AddSingleton<IBackupKeyProtection, WindowsBackupKeyProtection>();
         builder.Services.AddSingleton<BackupStore>();
         builder.Services.AddSingleton<IBackupSnapshotSource, SqliteBackupSnapshotSource>();
@@ -332,6 +336,7 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(SecurityProfileEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(OperatorAuditEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(SupportDiagnosticEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(FleetEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(WindowsMaintenanceEndpoints.Route))
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -370,6 +375,7 @@ public static class CoreHost
         app.MapOperatorAccess();
         app.MapOperatorAudit();
         app.MapSupportDiagnostics();
+        app.MapFleet();
         app.MapBackupEndpoints(IsLocalOrHttps);
         app.MapNotificationEndpoints();
         app.MapMonitoringCoverageEndpoints();
@@ -989,9 +995,7 @@ public static class CoreHost
                 }
 
                 var issued = await enrollments.IssueCodesAsync(request.Count, TimeSpan.FromHours(request.ValidityHours), cancellationToken);
-                return Results.Ok(new EnrollmentCodeBatch(issued.Select(code => new EnrollmentCodeItem(code.Id,
-                    new SentinelAI.Enrollment.EnrollmentCode(request.Address, network.Port, network.CertificateSha256, code.Token).Encode(),
-                    code.ExpiresUtc)).ToArray()));
+                return EnrollmentCodeResult(issued, request.Address, network);
             })
             .RequireAuthorization().WithAudit("enrollment.issue", "enrollment-code")
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
@@ -1480,6 +1484,11 @@ public static class CoreHost
         RiskRegisterOutcome.Conflict => Results.Conflict(),
         _ => Results.UnprocessableEntity(new RiskValidationResponse(result.Errors ?? []))
     };
+
+    internal static IResult EnrollmentCodeResult(IReadOnlyList<IssuedEnrollmentCode> issued, string address, LocalNetworkOptions network) =>
+        Results.Ok(new EnrollmentCodeBatch(issued.Select(code => new EnrollmentCodeItem(code.Id,
+            new SentinelAI.Enrollment.EnrollmentCode(address, network.Port, network.CertificateSha256, code.Token).Encode(),
+            code.ExpiresUtc)).ToArray()));
 
     private static bool IsLocalOrHttps(HttpContext context) =>
         context.Request.IsHttps || IsLoopback(context.Connection.RemoteIpAddress);

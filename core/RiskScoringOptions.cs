@@ -1,3 +1,4 @@
+using SentinelAI.Contracts.Fleet;
 using SentinelAI.Scoring;
 
 namespace SentinelAI.Core;
@@ -21,6 +22,14 @@ public sealed class RiskScoringOptions
     public EndpointScoringContext ContextFor(Guid endpointId, DateTimeOffset? inventoryCollectedUtc) =>
         (_contexts.TryGetValue(endpointId, out var configured) ? configured : new EndpointScoringContext())
             with { LatestInventoryUtc = inventoryCollectedUtc };
+
+    internal EndpointScoringContext ContextFor(Guid endpointId, DateTimeOffset? inventoryCollectedUtc, string? fleetCriticality)
+    {
+        var context = ContextFor(endpointId, inventoryCollectedUtc);
+        return FleetContract.IsCriticality(fleetCriticality)
+            ? context with { AssetCriticality = fleetCriticality!, AssetCriticalitySource = "userDeclared" }
+            : context;
+    }
 
     public static RiskScoringOptions Load(IConfiguration configuration)
     {

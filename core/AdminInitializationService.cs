@@ -1,5 +1,6 @@
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Auditing;
+using SentinelAI.Core.Fleet;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
 using SentinelAI.Core.Notifications;
@@ -12,6 +13,7 @@ internal sealed class AdminInitializationService(
     OperatorAuditStore audit,
     DeviceStore devices,
     EnrollmentStore enrollments,
+    FleetStore fleet,
     InventoryStore inventories,
     SecurityEventStore securityEvents,
     AlertStore alerts,
@@ -37,6 +39,7 @@ internal sealed class AdminInitializationService(
         await audit.InitializeAsync(cancellationToken);
         await devices.InitializeAsync(cancellationToken);
         await enrollments.InitializeAsync(cancellationToken);
+        await fleet.InitializeAsync(cancellationToken);
         await inventories.InitializeAsync(cancellationToken);
         await securityEvents.InitializeAsync(cancellationToken);
         await alerts.InitializeAsync(cancellationToken);

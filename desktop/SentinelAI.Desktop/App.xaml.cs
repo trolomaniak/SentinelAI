@@ -35,6 +35,7 @@ public partial class App : Application
     private WindowsMaintenanceViewModel? _windowsMaintenance;
     private AccountsSessionsViewModel? _accountsSessions;
     private AuditViewModel? _audit;
+    private FleetViewModel? _fleet;
     private ResponseCasesViewModel? _responseCases;
     private RiskRegisterViewModel? _riskRegister;
     private LanguageSettingsViewModel? _language;
@@ -113,6 +114,7 @@ public partial class App : Application
             _windowsMaintenance = new WindowsMaintenanceViewModel((IWindowsMaintenanceClient)authenticationClient);
             _accountsSessions = new AccountsSessionsViewModel((IAccountsSessionsClient)authenticationClient);
             _audit = new AuditViewModel((IAuditClient)authenticationClient, fileSaver);
+            _fleet = new FleetViewModel((IFleetClient)authenticationClient, (IComputerEnrollmentClient)authenticationClient);
             _responseCases = new ResponseCasesViewModel((IResponseCasesClient)authenticationClient);
             // TASK-032: business risks; Core validates, versions and keeps their history.
             _riskRegister = new RiskRegisterViewModel((IRiskRegisterClient)authenticationClient, (IDevicesClient)authenticationClient,
@@ -130,7 +132,7 @@ public partial class App : Application
             var window = new MainWindow(_shell, _authentication, _devices, _alerts, _risk, _reports, _license, _aiExplanation,
                 integration, _serviceStatus, _localNetwork, _computerEnrollment, _pilot, _centralUpdate, _vulnerabilityFeed, _deviceVulnerabilities,
                 _riskRegister, _language, _defenderDetections, _backups, _notifications, _monitoringCoverage, _overview, _softwareCatalog,
-                _vulnerabilityCenter, _responseCases, _securityProfiles, _windowsMaintenance, _accountsSessions, _audit);
+                _vulnerabilityCenter, _responseCases, _securityProfiles, _windowsMaintenance, _accountsSessions, _audit, _fleet);
             MainWindow = window;
             _tray = new WindowsDesktopTray(window, integration, _serviceStatus, OpenSentinelAi, () => Shutdown());
             window.DesktopTray = _tray;
@@ -191,6 +193,7 @@ public partial class App : Application
         _windowsMaintenance?.Dispose();
         _accountsSessions?.Dispose();
         _audit?.Dispose();
+        _fleet?.Dispose();
         _responseCases?.Dispose();
         _riskRegister?.Dispose();
         _aiExplanation?.Dispose();

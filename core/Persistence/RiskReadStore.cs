@@ -76,14 +76,14 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
             cancellationToken.ThrowIfCancellationRequested();
             var endpoint = snapshot[index];
             endpoints[index] = ScoreEndpoint(endpoint.EndpointId, endpoint.InventoryCollectedUtc, endpoint.Alerts,
-                now, endpoint.Telemetry?.CollectedUtc);
+                now, endpoint.Telemetry?.CollectedUtc, endpoint.FleetCriticality);
         }
         return (now, options.Scorer.ScoreOrganization(endpoints), options.Scorer.Policy, endpoints);
     }
 
     private EndpointRiskDetail Score(SnapshotEndpoint endpoint, DateTimeOffset now) =>
         ScoreSnapshot(endpoint.EndpointId, endpoint.EndpointName, endpoint.InventoryCollectedUtc,
-            endpoint.Inventory, endpoint.Alerts, now, endpoint.EventChannels, endpoint.Telemetry);
+            endpoint.Inventory, endpoint.Alerts, now, endpoint.EventChannels, endpoint.Telemetry, endpoint.FleetCriticality);
 
     /// <summary>
     /// <paramref name="eventChannels"/> is null when the caller did not read event channel status;
@@ -92,23 +92,23 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
     internal EndpointRiskDetail ScoreSnapshot(Guid endpointId, string endpointName,
         DateTimeOffset? inventoryCollectedUtc, InventoryReport? inventory,
         IReadOnlyList<RiskAlertView> alerts, DateTimeOffset now, IReadOnlyList<EventChannelState>? eventChannels = null,
-        TelemetryState? telemetry = null) => new(
+        TelemetryState? telemetry = null, string? fleetCriticality = null) => new(
         endpointId,
         endpointName,
         inventoryCollectedUtc,
-        ScoreEndpoint(endpointId, inventoryCollectedUtc, alerts, now, telemetry?.CollectedUtc),
+        ScoreEndpoint(endpointId, inventoryCollectedUtc, alerts, now, telemetry?.CollectedUtc, fleetCriticality),
         AssessCoverage(inventory, eventChannels, telemetry, now),
         alerts,
         options.Scorer.Policy,
         options.InventoryFreshForHours);
 
     private EndpointRiskScore ScoreEndpoint(Guid endpointId, DateTimeOffset? inventoryCollectedUtc,
-        IReadOnlyList<RiskAlertView> alerts, DateTimeOffset now, DateTimeOffset? telemetryCollectedUtc) =>
+        IReadOnlyList<RiskAlertView> alerts, DateTimeOffset now, DateTimeOffset? telemetryCollectedUtc, string? fleetCriticality) =>
         options.Scorer.ScoreEndpoint(endpointId,
             alerts.Select(alert => new ScoringAlert(alert.AlertId, alert.RuleId, alert.Severity,
                 alert.Status, alert.LastObservedUtc, EventRuleEngine.DefaultRuleIds.Contains(alert.RuleId),
                 TelemetryRuleEngine.DefaultRuleIds.Contains(alert.RuleId) || VulnerabilityRules.RuleIds.Contains(alert.RuleId), telemetryCollectedUtc)),
-            options.ContextFor(endpointId, inventoryCollectedUtc), now);
+            options.ContextFor(endpointId, inventoryCollectedUtc, fleetCriticality), now);
 
     private static EndpointRiskSummary Summarize(EndpointRiskDetail endpoint)
     {
@@ -224,9 +224,10 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
         {
             query.Transaction = transaction;
             query.CommandText = """
-                SELECT e.EndpointId, i.CollectedUtcTicks, CASE WHEN $scoringOnly = 0 THEN i.ReportJson END
+                SELECT e.EndpointId, i.CollectedUtcTicks, CASE WHEN $scoringOnly = 0 THEN i.ReportJson END, fleet.Criticality
                 FROM EndpointEnrollments AS e
                 LEFT JOIN EndpointInventories AS i ON i.EndpointId = e.EndpointId
+                LEFT JOIN FleetDeviceAssignments AS fleet ON fleet.EndpointId = e.EndpointId
                 WHERE e.RemovedUtcTicks IS NULL AND ($endpointId IS NULL OR e.EndpointId = $endpointId)
                 ORDER BY e.EndpointId;
                 """;
@@ -242,7 +243,8 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
                     : JsonSerializer.Deserialize<InventoryReport>(reader.GetString(2));
                 endpoints.Add(id, new SnapshotEndpoint(id,
                     scoringOnly ? string.Empty : inventory?.Hostname ?? $"Endpoint {id.ToString("N")[..8]}",
-                    reader.IsDBNull(1) ? null : new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero), inventory, [], []));
+                    reader.IsDBNull(1) ? null : new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero), inventory, [], [],
+                    reader.IsDBNull(3) ? null : reader.GetString(3)));
             }
         }
 
@@ -317,7 +319,7 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
 
     private sealed record SnapshotEndpoint(Guid EndpointId, string EndpointName,
         DateTimeOffset? InventoryCollectedUtc, InventoryReport? Inventory, List<RiskAlertView> Alerts,
-        List<EventChannelState> EventChannels, TelemetryState? Telemetry = null);
+        List<EventChannelState> EventChannels, string? FleetCriticality, TelemetryState? Telemetry = null);
 }
 
 /// <summary>The latest reported state of one event channel and Core's receipt time of that report.</summary>

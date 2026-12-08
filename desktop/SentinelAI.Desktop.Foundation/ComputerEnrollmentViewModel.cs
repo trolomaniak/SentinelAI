@@ -109,7 +109,10 @@ public sealed class ComputerEnrollmentViewModel : INotifyPropertyChanged, IDispo
         finally { End(generation); }
     }
 
-    public async Task IssueAsync()
+    public Task IssueAsync() => IssueAsync(_client.IssueCodesAsync);
+
+    internal async Task IssueAsync(Func<int, int, string, CancellationToken,
+        Task<ComputerEnrollmentResult<IReadOnlyList<IssuedComputerCode>>>> issue)
     {
         string address;
         int count, hours;
@@ -121,7 +124,7 @@ public sealed class ComputerEnrollmentViewModel : INotifyPropertyChanged, IDispo
         if (!TryBegin(out var generation, out var token)) return;
         try
         {
-            var issued = await _client.IssueCodesAsync(count, hours, address, token).ConfigureAwait(false);
+            var issued = await issue(count, hours, address, token).ConfigureAwait(false);
             if (!Settle(generation, issued.Outcome)) return;
             lock (_gate)
             {
@@ -139,6 +142,12 @@ public sealed class ComputerEnrollmentViewModel : INotifyPropertyChanged, IDispo
         catch (OperationCanceledException) { return; }
         finally { End(generation); }
         if (IsCurrent(generation)) await LoadUnusedAsync().ConfigureAwait(false);
+    }
+
+    internal void ForgetIssuedCodes()
+    {
+        lock (_gate) _issued = [];
+        Notify();
     }
 
     public async Task RevokeAsync(Guid id)

@@ -39,6 +39,7 @@ assertions += await VulnerabilityCenterTests.RunAsync();
 assertions += await WindowsMaintenanceTests.RunAsync();
 assertions += await AccountsSessionsTests.RunAsync();
 assertions += await AuditTests.RunAsync();
+assertions += await FleetTests.RunAsync();
 assertions += await OperationsOverviewTests.RunAsync();
 assertions += await RiskRegisterTests.RunAsync();
 assertions += await ResponseCasesTests.RunAsync();
@@ -75,9 +76,10 @@ void NavigationTests()
     using var shell = new ShellViewModel(client, "1.2.3-test");
     Ensure(shell.Title == "SentinelAI" && shell.Version == "1.2.3-test", "The shell lost the application title or supplied version.");
     var navigationOrder = Enum.GetValues<PageId>().Where(id => id is not (PageId.SecurityProfiles or PageId.SoftwareCatalog or
-        PageId.VulnerabilityCenter or PageId.WindowsMaintenance or PageId.ResponseCases)).ToList();
+        PageId.VulnerabilityCenter or PageId.WindowsMaintenance or PageId.ResponseCases or PageId.Fleet)).ToList();
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.Devices) + 1, PageId.SecurityProfiles);
-    navigationOrder.Insert(navigationOrder.IndexOf(PageId.SecurityProfiles) + 1, PageId.SoftwareCatalog);
+    navigationOrder.Insert(navigationOrder.IndexOf(PageId.SecurityProfiles) + 1, PageId.Fleet);
+    navigationOrder.Insert(navigationOrder.IndexOf(PageId.Fleet) + 1, PageId.SoftwareCatalog);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.SoftwareCatalog) + 1, PageId.VulnerabilityCenter);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.VulnerabilityCenter) + 1, PageId.WindowsMaintenance);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.Alerts) + 1, PageId.ResponseCases);
@@ -106,13 +108,13 @@ void NavigationTests()
     var settings = shell.Pages.Single(page => page.Id == PageId.Settings);
     shell.CurrentPage = settings;
     shell.SetWorkspaceRole(OperatorRole.Reader);
-    Ensure(shell.Pages.Select(page => page.Id).ToHashSet().SetEquals([PageId.Overview, PageId.Devices, PageId.Alerts, PageId.Risk,
+    Ensure(shell.Pages.Select(page => page.Id).ToHashSet().SetEquals([PageId.Overview, PageId.Devices, PageId.Fleet, PageId.Alerts, PageId.Risk,
         PageId.MonitoringCoverage, PageId.SoftwareCatalog, PageId.VulnerabilityCenter, PageId.WindowsMaintenance]) &&
         !shell.CanAdminister && !shell.CanEditTriage && shell.CurrentPage.Id == PageId.Devices &&
         !shell.NavigateCommand.CanExecute(PageId.Settings), "A reader had an administrative workspace or lost an operational one.");
     Throws<ArgumentException>(() => shell.CurrentPage = settings, "A reader opened an administrative page through a retained reference.");
     shell.SetWorkspaceRole(OperatorRole.Technician);
-    Ensure(shell.Pages.Count == 9 && shell.CanEditTriage && !shell.CanAdminister && shell.NavigateCommand.CanExecute(PageId.ResponseCases) &&
+    Ensure(shell.Pages.Count == 10 && shell.CanEditTriage && !shell.CanAdminister && shell.NavigateCommand.CanExecute(PageId.ResponseCases) &&
         !shell.NavigateCommand.CanExecute(PageId.AccountsSessions), "Technician navigation did not expose exactly the additional case workspace.");
     shell.SetWorkspaceRole(OperatorRole.Administrator);
     Ensure(shell.Pages.Select(page => page.Id).SequenceEqual(navigationOrder) && shell.CanAdminister && shell.NavigateCommand.CanExecute(PageId.AccountsSessions),

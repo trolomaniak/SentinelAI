@@ -1,10 +1,8 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using Microsoft.Win32;
 using SentinelAI.Desktop.Foundation;
-using static SentinelAI.Localization.Localizer;
+using SentinelAI.Desktop.Services;
 
 namespace SentinelAI.Desktop.Views;
 
@@ -90,30 +88,13 @@ public partial class DevicesView : UserControl
 
     private void OnCopyCodes(object sender, RoutedEventArgs e)
     {
-        if (Enrollment is not { IssuedCodesText.Length: > 0 } enrollment) return;
-        // The codes are secrets: keep them out of Windows clipboard history and cloud clipboard sync.
-        var data = new DataObject(DataFormats.UnicodeText, enrollment.IssuedCodesText);
-        foreach (var format in new[] { "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" })
-            data.SetData(format, new MemoryStream(BitConverter.GetBytes(0)));
-        data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(BitConverter.GetBytes(0)));
-        Clipboard.SetDataObject(data, copy: true);
+        if (Enrollment is { } enrollment) WindowsEnrollmentCodeActions.Copy(enrollment);
     }
 
     // One small ".sentinelai-enroll" file per code in a folder the administrator chooses.
     private void OnSaveCodes(object sender, RoutedEventArgs e)
     {
-        if (Enrollment is not { IssuedCodes.Count: > 0 } enrollment) return;
-        var dialog = new OpenFolderDialog { Title = T("Choose a folder for the enrollment code files") };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        try
-        {
-            EnrollmentCodeFiles.Write(dialog.FolderName, enrollment.IssuedCodes);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(Window.GetWindow(this), T("The code files could not be saved there. Choose another folder."), "SentinelAI",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+        if (Enrollment is { } enrollment) WindowsEnrollmentCodeActions.Save(Window.GetWindow(this), enrollment);
     }
 
     private async void OnRevokeCode(object sender, RoutedEventArgs e)
