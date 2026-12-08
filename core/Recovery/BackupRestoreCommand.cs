@@ -12,6 +12,7 @@ using SentinelAI.Backup;
 using SentinelAI.Contracts.Backups;
 using SentinelAI.Core.Auditing;
 using SentinelAI.Core.Backups;
+using SentinelAI.Core.Fleet;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Hosting;
 
@@ -501,6 +502,7 @@ internal static class BackupRestoreCommand
         command.Parameters.AddWithValue("$cutoff", now.AddHours(-24).UtcTicks);
         if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) != 1) return false;
         if (!await OperatorAccountStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken)) return false;
+        if (!await FleetStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken)) return false;
 
         // A pre-profile database is still a valid migration target. A configured profile is operator data.
         command.Parameters.Clear();

@@ -16,7 +16,7 @@ Select an account to see its role, enabled state, MFA state, active session coun
 | --- | --- |
 | Administrator | Perform technician work and manage accounts, enrollment, retirement, security profiles and exceptions, business risks, notifications, backups, reports and exports, cloud AI, licensing and installation settings. |
 | Technician | Read the same operational workspaces as Reader, change alert status, and manage cases, Defender case links, remediation tasks and verification. |
-| Reader | Read Overview, Devices, Alerts, Risk and trends, Monitoring coverage, Software catalog, Vulnerability Center and Windows updates and restarts. |
+| Reader | Read Overview, Devices, Fleet, Alerts, Risk and trends, Monitoring coverage, Software catalog, Vulnerability Center and Windows updates and restarts. |
 
 Core enforces permissions for each API operation. Desktop uses the same permissions to show available workspaces and controls. Agents authenticate with their own endpoint credentials on the Agent listener. Operators sign in through Desktop on the central computer.
 

@@ -4,7 +4,7 @@ Sign in to SentinelAI Desktop as an administrator on the central computer and op
 
 ## Reading the history
 
-Core records a start entry before executing an operation in the audit catalog, then finalizes the outcome when it can confirm the result. The catalog covers sign-in, MFA and sign-out, account and session administration, enrollment and retirement, alert and case work, risks, profiles and exceptions, backup requests, notifications, settings, licensing, updates, feed imports and exports. Sign-in attempts without a verified account are recorded as anonymous. Requests to other operations enter the audit after session verification, including attempts denied by role.
+Core records a start entry before executing an operation in the audit catalog, then finalizes the outcome when it can confirm the result. The catalog covers sign-in, MFA and sign-out, account and session administration, enrollment and retirement, fleet administration, alert and case work, risks, profiles and exceptions, backup requests, notifications, settings, licensing, updates, feed imports and exports. Sign-in attempts without a verified account are recorded as anonymous. Requests to other operations enter the audit after session verification, including attempts denied by role.
 
 | Outcome | Meaning |
 | --- | --- |
@@ -37,6 +37,7 @@ Core builds the ZIP locally from these fixed projections. Freshness describes th
 ## Local API
 
 - `GET /api/admin/audit` returns the latest page. `limit` defaults to 50 and accepts up to 100. Use the `nextBefore` cursor as `before` for the preceding page. `action` optionally selects an action from the catalog.
+- Send `X-SentinelAI-Audit-Catalog: 2` to include fleet operations in the paged history. The current Desktop sends this header. Core uses the stage 14 catalog for requests without the header and paginates the rows in the selected catalog.
 - `POST /api/admin/diagnostics` accepts an empty request body and generates the bounded ZIP. Both routes require an active administrator session on the loopback interface and send `Cache-Control: no-store`.
 
 [Polish pilot guide](pilot/AUDYT-I-DIAGNOSTYKA.pl.md) · [Backup and recovery](BACKUP-RECOVERY.md)

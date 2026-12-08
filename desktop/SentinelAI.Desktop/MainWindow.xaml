@@ -13,6 +13,9 @@
         <DataTemplate x:Key="DevicesTemplate">
             <views:DevicesView DataContext="{Binding Devices, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>
+        <DataTemplate x:Key="FleetTemplate">
+            <views:FleetView DataContext="{Binding Fleet, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </DataTemplate>
         <DataTemplate x:Key="SecurityProfilesTemplate">
             <views:SecurityProfilesView DataContext="{Binding SecurityProfiles, RelativeSource={RelativeSource AncestorType=Window}}" />
         </DataTemplate>

@@ -1,0 +1,271 @@
+<UserControl x:Class="SentinelAI.Desktop.Views.FleetView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fleet="clr-namespace:SentinelAI.Contracts.Fleet;assembly=SentinelAI.Contracts"
+             xmlns:foundation="clr-namespace:SentinelAI.Desktop.Foundation;assembly=SentinelAI.Desktop.Foundation"
+             xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization"
+             AutomationProperties.AutomationId="FleetView">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+        <Style x:Key="Wrapped" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,10,0,6" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Margin" Value="0,4,0,4" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <Style x:Key="Filter" TargetType="StackPanel">
+            <Setter Property="Width" Value="172" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <Style x:Key="OptionalText" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      CanContentScroll="False" AutomationProperties.AutomationId="FleetScroll">
+            <StackPanel Margin="0,0,8,12">
+                <TextBlock Text="{loc:T 'Fleet'}" FontSize="26" FontWeight="SemiBold" Style="{StaticResource Wrapped}"
+                           AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Fleet'}" />
+                <TextBlock Text="{Binding FleetSummaryText}" Style="{StaticResource OptionalText}" AutomationProperties.AutomationId="FleetRolloutSummary" />
+                <TextBlock Text="{Binding AgentOfferText}" Style="{StaticResource OptionalText}" AutomationProperties.AutomationId="FleetAgentOffer" />
+                <WrapPanel Margin="0,8,0,0" Visibility="{Binding CanAdminister, Converter={StaticResource VisibleWhen}}">
+                    <Button Content="{loc:T 'New group'}" Click="OnBeginGroup" IsEnabled="{Binding CanManage}"
+                            Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetNewGroup" />
+                    <Button Content="{loc:T 'Plan Agent deployment'}" Click="OnOpenDeployment" IsEnabled="{Binding CanManage}"
+                            Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetPlanDeployment" />
+                </WrapPanel>
+                <Border x:Name="GroupEditor" Style="{StaticResource Card}"
+                        Visibility="{Binding IsEditingGroup, Converter={StaticResource VisibleWhen}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding EditingGroupName}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{Binding EditStatusText}" Style="{StaticResource OptionalText}" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Text="{loc:T 'Group name'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding GroupName, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="{x:Static fleet:FleetContract.MaximumGroupNameLength}"
+                                 AutomationProperties.AutomationId="FleetGroupName" AutomationProperties.Name="{loc:T 'Group name'}" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Content="{loc:T 'Save group'}" Click="OnSaveGroup" IsEnabled="{Binding CanSaveGroup}"
+                                    Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetSaveGroup" />
+                            <Button Content="{loc:T 'Cancel'}" Click="OnCancelEdit" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="FleetCancelGroup" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="DeviceEditor" Style="{StaticResource Card}"
+                        Visibility="{Binding IsEditingDevice, Converter={StaticResource VisibleWhen}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding EditingDeviceName}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{Binding EditStatusText}" Style="{StaticResource OptionalText}" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Text="{loc:T 'Group'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding GroupChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding DeviceGroup, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetDeviceGroup" AutomationProperties.Name="{loc:T 'Group'}" />
+                        <TextBlock Text="{loc:T 'Owner'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding DeviceOwner, UpdateSourceTrigger=PropertyChanged}" MaxLength="{x:Static fleet:FleetContract.MaximumOwnerLength}"
+                                 AutomationProperties.AutomationId="FleetDeviceOwner" AutomationProperties.Name="{loc:T 'Owner'}" />
+                        <TextBlock Text="{loc:T 'Criticality'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding CriticalityChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding DeviceCriticality, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetDeviceCriticality" AutomationProperties.Name="{loc:T 'Criticality'}" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Content="{loc:T 'Save assignment'}" Click="OnSaveDevice" IsEnabled="{Binding CanSaveDevice}"
+                                    Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetSaveDevice" />
+                            <Button Content="{loc:T 'Cancel'}" Click="OnCancelEdit" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="FleetCancelDevice" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="DeploymentPanel" Style="{StaticResource Card}"
+                        Visibility="{Binding IsDeploymentOpen, Converter={StaticResource VisibleWhen}}">
+                    <StackPanel>
+                        <TextBlock Text="{loc:T 'Plan Agent deployment'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'The group, owner and criticality are assigned when a computer joins using one of these codes.'}"
+                                   Style="{StaticResource Hint}" />
+                        <TextBlock Text="{x:Static foundation:ComputerEnrollmentViewModel.SecretNotice}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding Enrollment.StatusText}" Style="{StaticResource OptionalText}"
+                                   AutomationProperties.AutomationId="FleetDeploymentFeedback" AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel IsEnabled="{Binding CanEditPlacement}">
+                        <TextBlock Text="{loc:T 'Group'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding GroupChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding DeploymentGroup, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetDeploymentGroup" AutomationProperties.Name="{loc:T 'Group'}" />
+                        <TextBlock Text="{loc:T 'Owner'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding DeploymentOwner, UpdateSourceTrigger=PropertyChanged}" MaxLength="{x:Static fleet:FleetContract.MaximumOwnerLength}"
+                                 AutomationProperties.AutomationId="FleetDeploymentOwner" AutomationProperties.Name="{loc:T 'Owner'}" />
+                        <TextBlock Text="{loc:T 'Criticality'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding CriticalityChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding DeploymentCriticality, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetDeploymentCriticality" AutomationProperties.Name="{loc:T 'Criticality'}" />
+                        <TextBlock Text="{loc:T 'Address in the code'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding Enrollment.Addresses}" DisplayMemberPath="DisplayText"
+                                  SelectedItem="{Binding Enrollment.SelectedAddress, Mode=TwoWay}" IsEnabled="{Binding Enrollment.IsAvailable}"
+                                  AutomationProperties.AutomationId="FleetDeploymentAddress" AutomationProperties.Name="{loc:T 'Address in the code'}" />
+                        <WrapPanel Margin="0,4,0,0">
+                            <StackPanel Style="{StaticResource Filter}">
+                                <TextBlock Text="{loc:T 'Computers'}" Style="{StaticResource Field}" />
+                                <ComboBox ItemsSource="{x:Static foundation:ComputerEnrollmentViewModel.CountChoices}"
+                                          SelectedItem="{Binding Enrollment.Count, Mode=TwoWay}" IsEnabled="{Binding Enrollment.IsAvailable}"
+                                          AutomationProperties.AutomationId="FleetDeploymentCount" AutomationProperties.Name="{loc:T 'Number of computers'}" />
+                            </StackPanel>
+                            <StackPanel Style="{StaticResource Filter}">
+                                <TextBlock Text="{loc:T 'Valid for'}" Style="{StaticResource Field}" />
+                                <ComboBox ItemsSource="{x:Static foundation:ComputerEnrollmentViewModel.ValidityChoices}" DisplayMemberPath="DisplayText"
+                                          SelectedItem="{Binding Enrollment.Validity, Mode=TwoWay}" IsEnabled="{Binding Enrollment.IsAvailable}"
+                                          AutomationProperties.AutomationId="FleetDeploymentValidity" AutomationProperties.Name="{loc:T 'Valid for'}" />
+                            </StackPanel>
+                        </WrapPanel>
+                        </StackPanel>
+                        <WrapPanel>
+                            <Button Content="{loc:T 'Create codes'}" Click="OnIssueCodes" IsEnabled="{Binding CanIssueDeploymentCodes}"
+                                    Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetIssueCodes" />
+                            <Button Content="{loc:T 'Close deployment plan'}" Click="OnCloseDeployment"
+                                    Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetCloseDeployment" />
+                        </WrapPanel>
+                        <StackPanel x:Name="DeploymentCodesPanel">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Enrollment.IssuedCodes.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="{loc:T 'On each computer, open SentinelAI Agent Setup and enter its enrollment code.'}" Style="{StaticResource Hint}" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="{loc:T 'Copy codes'}" Click="OnCopyCodes" Style="{StaticResource Action}"
+                                        AutomationProperties.AutomationId="FleetCopyCodes" />
+                                <Button Content="{loc:T 'Save codes as files'}" Click="OnSaveCodes" Style="{StaticResource Action}"
+                                        AutomationProperties.AutomationId="FleetSaveCodes" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding Enrollment.IssuedCodesText}" FontFamily="Consolas" Style="{StaticResource Wrapped}"
+                                       AutomationProperties.AutomationId="FleetIssuedCodes" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Expander Header="{loc:T 'Groups'}" Margin="0,4,0,10" AutomationProperties.AutomationId="FleetGroups">
+                    <StackPanel Margin="0,6,0,0">
+                        <Border x:Name="GroupDeleteConfirmation" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="GroupDeletePrompt" Style="{StaticResource Wrapped}" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="{loc:T 'Delete group'}" Click="OnConfirmGroupDelete" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="FleetConfirmGroupDelete" />
+                                    <Button Content="{loc:T 'Cancel'}" Click="OnCancelGroupDelete" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="FleetCancelGroupDelete" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Groups}" AutomationProperties.AutomationId="FleetGroupRows"
+                                      AutomationProperties.Name="{loc:T 'Groups'}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                            <TextBlock Text="{Binding SummaryText}" Style="{StaticResource Hint}" />
+                                            <WrapPanel Visibility="{Binding DataContext.CanAdminister, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource VisibleWhen}}"
+                                                       IsEnabled="{Binding DataContext.CanManage, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <Button Content="{loc:T 'Rename group'}" Click="OnEditGroup" Tag="{Binding}"
+                                                        Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetRenameGroup" />
+                                                <Button Content="{loc:T 'Delete group'}" Click="OnArmGroupDelete" Tag="{Binding}"
+                                                        IsEnabled="{Binding CanDelete}" Style="{StaticResource Action}"
+                                                        AutomationProperties.AutomationId="FleetDeleteGroup" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Expander>
+                <TextBlock Text="{loc:T 'Computers'}" Style="{StaticResource Section}" />
+                <TextBlock Text="{loc:T 'Computer, owner or group'}" Style="{StaticResource Field}" />
+                <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" KeyDown="OnSearchKeyDown"
+                         IsEnabled="{Binding CanRefresh}" MaxLength="{x:Static fleet:FleetContract.MaximumQueryLength}"
+                         AutomationProperties.AutomationId="FleetSearch" AutomationProperties.Name="{loc:T 'Computer, owner or group'}" />
+                <WrapPanel IsEnabled="{Binding CanRefresh}">
+                    <StackPanel Style="{StaticResource Filter}">
+                        <TextBlock Text="{loc:T 'Group'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding GroupFilterChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding GroupFilter, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetFilterGroup" AutomationProperties.Name="{loc:T 'Group'}" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Filter}">
+                        <TextBlock Text="{loc:T 'Criticality'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding CriticalityFilterChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding CriticalityFilter, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetFilterCriticality" AutomationProperties.Name="{loc:T 'Criticality'}" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Filter}">
+                        <TextBlock Text="{loc:T 'Deployment state'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding DeploymentFilterChoices}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding DeploymentFilter, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="FleetFilterDeployment" AutomationProperties.Name="{loc:T 'Deployment state'}" />
+                    </StackPanel>
+                </WrapPanel>
+                <WrapPanel>
+                    <Button Content="{loc:T 'Apply filters'}" Click="OnApplySearch" IsEnabled="{Binding CanRefresh}"
+                            Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetApplyFilters" />
+                    <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" IsEnabled="{Binding CanRefresh}"
+                            Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetRefresh" />
+                    <Button Content="{loc:T 'Previous'}" Click="OnPrevious" IsEnabled="{Binding CanPrevious}"
+                            Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetPrevious" />
+                    <Button Content="{loc:T 'Next'}" Click="OnNext" IsEnabled="{Binding CanNext}"
+                            Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetNext" />
+                </WrapPanel>
+                <TextBlock Text="{Binding PageText}" Style="{StaticResource OptionalText}" AutomationProperties.AutomationId="FleetPageText" />
+                <ItemsControl ItemsSource="{Binding Rows}" AutomationProperties.AutomationId="FleetDeviceRows"
+                              AutomationProperties.Name="{loc:T 'Computers'}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                                    <TextBlock Text="{Binding PlacementText}" Style="{StaticResource Wrapped}" />
+                                    <TextBlock Text="{Binding DeploymentText}" Style="{StaticResource Wrapped}" />
+                                    <TextBlock Text="{Binding AgentText}" Style="{StaticResource Wrapped}" />
+                                    <TextBlock Text="{Binding EvidenceText}" Style="{StaticResource OptionalText}" />
+                                    <Button Content="{loc:T 'Edit assignment'}" Click="OnEditDevice" Tag="{Binding}"
+                                            Visibility="{Binding DataContext.CanAdminister, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource VisibleWhen}}"
+                                            IsEnabled="{Binding DataContext.CanManage, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Style="{StaticResource Action}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                            AutomationProperties.AutomationId="FleetEditDevice" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+        <TextBlock Grid.Row="1" Text="{Binding StatusText}" Style="{StaticResource OptionalText}" AutomationProperties.LiveSetting="Polite"
+                   AutomationProperties.AutomationId="FleetStatus" />
+    </Grid>
+</UserControl>

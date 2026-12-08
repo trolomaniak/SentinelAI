@@ -43,7 +43,7 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
             new ReportEndpoint(endpoint.EndpointId, endpoint.EndpointName, HealthState(endpoint.LastSeenUtc, now),
                 endpoint.LastSeenUtc, risks.ScoreSnapshot(endpoint.EndpointId, endpoint.EndpointName,
                     endpoint.Inventory?.CollectedUtc, endpoint.Inventory, endpoint.Alerts, now,
-                    telemetry: endpoint.Telemetry))).ToArray();
+                    telemetry: endpoint.Telemetry, fleetCriticality: endpoint.FleetCriticality))).ToArray();
         var contributions = endpoints.SelectMany(endpoint => endpoint.CurrentRisk.Risk.Contributions)
             .ToDictionary(contribution => contribution.AlertId, contribution => contribution.Contribution);
         var incidents = retained.Select(incident => incident with
@@ -112,11 +112,13 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
                 json_extract(i.ReportJson, '$.SecurityPosture.Configuration.AutomaticAdminLogonEnabled'),
                 json_extract(i.ReportJson, '$.SecurityPosture.Configuration.LsaProtectionEnabled'),
                 json_extract(i.ReportJson, '$.SecurityPosture.Configuration.AutomaticUpdatesDisabled'),
+                fleet.Criticality,
                 {TelemetryState.Columns}
             FROM EndpointEnrollments AS e
             LEFT JOIN Devices AS d ON d.InstallationId = e.InstallationId
             LEFT JOIN EndpointInventories AS i ON i.EndpointId = e.EndpointId
             LEFT JOIN EndpointSecurityTelemetry AS t ON t.EndpointId = e.EndpointId
+            LEFT JOIN FleetDeviceAssignments AS fleet ON fleet.EndpointId = e.EndpointId
             WHERE e.RemovedUtcTicks IS NULL
             ORDER BY e.EndpointId;
             """;
@@ -137,7 +139,7 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
                     new SecurityPostureInventory(ReadBoolean(reader, 5), ReadBoolean(reader, 6), ReadBoolean(reader, 7), configuration));
             }
             endpoints.Add(id, new SnapshotEndpoint(id, name, reader.IsDBNull(1) ? null : ReadUtc(reader, 1), inventory, [],
-                TelemetryState.Read(reader, 19)));
+                TelemetryState.Read(reader, 20), reader.IsDBNull(19) ? null : reader.GetString(19)));
         }
         return endpoints;
     }
@@ -268,5 +270,5 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
         : now - lastSeen.Value <= TimeSpan.FromMinutes(2) ? "healthy"
         : now - lastSeen.Value <= TimeSpan.FromMinutes(5) ? "warning" : "offline";
     private sealed record SnapshotEndpoint(Guid EndpointId, string EndpointName, DateTimeOffset? LastSeenUtc,
-        InventoryReport? Inventory, List<RiskAlertView> Alerts, TelemetryState? Telemetry);
+        InventoryReport? Inventory, List<RiskAlertView> Alerts, TelemetryState? Telemetry, string? FleetCriticality);
 }

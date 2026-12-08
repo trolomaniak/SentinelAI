@@ -77,6 +77,11 @@ internal static class AuditPresentation
         "report.generate" => T("Generate security report"),
         "incident.export" => T("Export incident evidence"),
         "diagnostics.export" => T("Generate support package"),
+        "fleet.group.create" => T("Create fleet group"),
+        "fleet.group.rename" => T("Rename fleet group"),
+        "fleet.group.delete" => T("Delete fleet group"),
+        "fleet.device.assign" => T("Change computer placement"),
+        "fleet.enrollment.issue" => T("Issue planned enrollment codes"),
         _ => T("Unknown")
     };
 
@@ -91,6 +96,7 @@ internal static class AuditPresentation
         "profile" => T("Security profile"),
         "backup" => T("Backup"),
         "notification" => T("Notification"),
+        "fleet-group" => T("Fleet group"),
         _ => T("Unknown")
     };
 

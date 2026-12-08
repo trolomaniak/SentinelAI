@@ -30,6 +30,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
         {
             new NavigationPage(PageId.Overview, T("Overview"), T("Your local security workspace.")),
             new NavigationPage(PageId.Devices, T("Devices"), T("Endpoint inventory and connection health.")),
+            new NavigationPage(PageId.Fleet, T("Fleet"), T("Organize computers and review Agent deployment and versions.")),
             new NavigationPage(PageId.SecurityProfiles, T("Security profiles"), T("Computer requirements, assessment results and exceptions.")),
             new NavigationPage(PageId.SoftwareCatalog, T("Software catalog"), T("Reported Windows applications, versions and changes.")),
             new NavigationPage(PageId.VulnerabilityCenter, T("Vulnerability center"), T("Fleet findings, affected computers and update guidance.")),
@@ -68,7 +69,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
             if (_disposed || _workspaceRole == role) return;
             _workspaceRole = role;
             _pages = CanAdminister ? _allPages : Array.AsReadOnly(_allPages.Where(page =>
-                page.Id is PageId.Overview or PageId.Devices or PageId.Alerts or PageId.Risk or PageId.MonitoringCoverage or
+                page.Id is PageId.Overview or PageId.Devices or PageId.Fleet or PageId.Alerts or PageId.Risk or PageId.MonitoringCoverage or
                     PageId.SoftwareCatalog or PageId.VulnerabilityCenter or PageId.WindowsMaintenance ||
                 role == OperatorRole.Technician && page.Id == PageId.ResponseCases).ToArray());
             if (!_pages.Contains(_currentPage)) _currentPage = _pages.Single(page => page.Id == PageId.Devices);

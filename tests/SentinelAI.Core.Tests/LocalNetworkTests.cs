@@ -50,6 +50,7 @@ internal static partial class LocalNetworkTests
             await VerifyUnavailableCertificateAsync(Path.Combine(root, "missing"), username, password);
             await VerifyOccupiedPortAsync(Path.Combine(root, "occupied"), certificate, username, password);
             await VerifyEnrollmentCodesAsync(Path.Combine(root, "codes"), certificate, username, password);
+            await VerifyFleetAsync(Path.Combine(root, "fleet"), certificate, username, password);
             await VerifyLocalOnlyAsync(Path.Combine(root, "local-only"), username, password);
             if (OperatingSystem.IsWindows() && IsElevated())
                 await VerifyMachineCertificateAsync(Path.Combine(root, "machine"), username, password);

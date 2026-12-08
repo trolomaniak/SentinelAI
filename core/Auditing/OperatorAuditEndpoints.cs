@@ -106,6 +106,8 @@ internal static class OperatorAuditEndpoints
 
     private static async Task<IResult> ReadAsync(HttpContext context, OperatorAuditStore audit, CancellationToken token)
     {
+        var includeExtended = context.Request.Headers.TryGetValue(AuditContract.CatalogHeader, out var catalog) &&
+            catalog.Count == 1 && catalog[0] == AuditContract.ExtendedCatalog;
         var query = context.Request.Query;
         if (query.Any(item => item.Key is not ("limit" or "before" or "action") || item.Value.Count != 1))
             return Results.BadRequest();
@@ -128,10 +130,10 @@ internal static class OperatorAuditEndpoints
         if (query.TryGetValue("action", out var rawAction))
         {
             action = rawAction[0];
-            if (!AuditContract.IsAction(action)) return Results.BadRequest();
+            if (!AuditContract.IsAction(action) || !includeExtended && AuditContract.IsExtendedAction(action!)) return Results.BadRequest();
         }
 
-        return Results.Ok(await audit.ReadAsync(limit, before, action, token));
+        return Results.Ok(await audit.ReadAsync(limit, before, action, token, includeExtended));
     }
 
     private static bool IsAuditStorageFailure(Exception exception) =>

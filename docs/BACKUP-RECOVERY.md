@@ -39,12 +39,14 @@ A same-computer restore preserves the readable current operator registry, includ
 
 The archive also carries the audit history retained at backup time. Same-computer recovery preserves readable current audit entries and includes additional archived entries beyond the current sequence. The retention limits continue to apply. If the current audit history is unavailable, the archive supplies the retained history. Older archives can be restored without audit data. A successful recovery records the archive identifier after Core passes its health check and the operation commits. [Audit and diagnostics](AUDIT-AND-DIAGNOSTICS.md#backup-and-recovery)
 
+Fleet groups, business owners, criticality and assignments return to their state at the selected backup point. Recovery invalidates unused planned enrollment codes. Core initializes empty fleet metadata when an archive predates the feature. [Fleet management](FLEET-MANAGEMENT.md#backup-and-migration)
+
 Recovery has a journal and safety copy. If an operation is unfinished, reopen recovery, refresh its status and review the identified restore point. **Undo unfinished restore** requires the corresponding confirmation word and restores the previous data. Do not delete the journal, safety copy, SQLite sidecars or identity anchor manually. A failed health check attempts rollback; a corrupt pre-existing database may remain stopped after rollback and still require recovery.
 
 ## Migrate after loss of the central computer
 
 1. Prepare a fresh trusted central installation for the same organization on the new computer. Use a compatible release and the owner's normal public trust/pilot-key configuration.
-2. Run migration before enrolling remote Agents, configuring another backup key, setting up operator accounts or beginning business work on that installation. The target must be newly created within 24 hours, with one unchanged administrator, at most its own local Agent and no existing business decisions or backup configuration.
+2. Run migration before enrolling remote Agents, configuring another backup key, setting up operator accounts or beginning business work on that installation. The target must be newly created within 24 hours, with one unchanged administrator, at most its own local Agent and no existing business decisions, fleet metadata or backup configuration.
 3. Open recovery, choose migration, provide the exported archive and recovery file, and verify the restore point.
 4. Re-enter the password and type `MIGRATE`. This explicitly replaces the new installation's database with the recovered organization.
 5. After successful recovery, sign in using the restored owner account. If it uses MFA, use the owner's password and an unused recovery code, then enroll an authenticator on the new Core. The new machine retains its own configuration and LAN certificate. Its newly enrolled local Agent is preserved and rebound to the recovered organization. [Operator access after migration](OPERATOR-ACCESS.md#sign-in-and-recovery)

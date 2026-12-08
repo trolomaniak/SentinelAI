@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using SentinelAI.Backup;
 using SentinelAI.Core.Auditing;
+using SentinelAI.Core.Fleet;
 using SentinelAI.Core.Persistence;
 
 namespace SentinelAI.Core.Recovery;
@@ -112,6 +113,7 @@ internal static class CoreBackupDatabase
             if (administratorCount is < 1 or > 10_000 || endpointCount > 1_000_000) throw Invalid();
             await OperatorAccountStore.ValidateBackupAsync(connection, cancellationToken);
             await OperatorAuditStore.ValidateBackupAsync(connection, cancellationToken);
+            await FleetStore.ValidateBackupAsync(connection, cancellationToken);
             await using (var check = connection.CreateCommand())
             {
                 check.CommandText = "PRAGMA foreign_key_check;";

@@ -17,8 +17,8 @@ Zakres zatwierdzony przez właściciela: realizacja kolejno, od backupu i odzysk
 | 11 | Profile i wyjątki | Wymagania dla grup urządzeń, uzasadnienie i wygaśnięcie odstępstw | Scalone w PR #67 |
 | 12 | Aktualizacje i restarty | Brakujące aktualizacje zgłoszone przez Windows, błędy instalacji, oczekiwanie na restart, czas od ostatniego uruchomienia systemu i plan prac | Scalone w [PR #68](https://github.com/trolomaniak/SentinelAI/pull/68). [Instrukcja pilota](pilot/AKTUALIZACJE-I-RESTARTY.pl.md) |
 | 13 | Konta, role i MFA | Osobne konta, role Administrator, Technik i Czytelnik, uwierzytelnianie TOTP i obsługa sesji | Scalone w [PR #69](https://github.com/trolomaniak/SentinelAI/pull/69) · [Instrukcja pilota](pilot/KONTA-ROLE-I-MFA.pl.md) |
-| 14 | Audyt i diagnostyka | Historia operacji z wynikiem i lokalnie zapisywany pakiet diagnostyczny dla wsparcia | W realizacji. [Instrukcja pilota](pilot/AUDYT-I-DIAGNOSTYKA.pl.md) |
-| 15 | Zarządzanie flotą | Grupy, właściciele, krytyczność, wdrożenia i utrzymanie całego Agenta | Zaplanowane |
+| 14 | Audyt i diagnostyka | Historia operacji z wynikiem i lokalnie zapisywany pakiet diagnostyczny dla wsparcia | Scalone w [PR #70](https://github.com/trolomaniak/SentinelAI/pull/70) · [Instrukcja pilota](pilot/AUDYT-I-DIAGNOSTYKA.pl.md) |
+| 15 | Zarządzanie flotą | Grupy, właściciele, krytyczność, planowane dołączanie komputerów i stan raportowania oraz wersji Agentów | W realizacji. [Instrukcja pilota](pilot/ZARZADZANIE-FLOTA.pl.md) |
 | 16 | Raport efektów pilota | Raport techniczny i kierowniczy, potwierdzone poprawy i porównanie okresów | Zaplanowane |
 | 17 | Dodatkowe kontrole Windows | Wybrane ASR, Secure Boot, TPM, Credential Guard, definicje Defendera i zmiany lokalnych administratorów | Zaplanowane |
 | 18 | Kontrolowane działania i integracje | Zamknięty katalog autoryzowanych poleceń, wynik i audyt; integracje ze zgłoszeniami | Zaplanowane |

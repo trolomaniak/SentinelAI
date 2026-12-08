@@ -90,6 +90,8 @@ The pilot runs one central installation per company on an always-on Windows comp
 
 ## Adding computers: enrollment codes and Agent Setup
 
+To assign a group, owner or criticality during enrollment, issue codes from the planned enrollment flow in **Fleet**. Use the same Agent Setup with its signed package on the endpoint. [Fleet management](FLEET-MANAGEMENT.md#deploy-and-maintain-agents)
+
 MVP-2 adds the company's other computers. The administrator creates one enrollment code per computer in Desktop on the central computer, and the person installing a computer runs `SentinelAI-Agent-Setup.exe` with that code. The central computer must be installed with local-network access ([above](#central-computer-and-the-local-network)).
 
 ### Enrollment codes in Desktop
