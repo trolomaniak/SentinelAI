@@ -30,8 +30,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
         {
             new NavigationPage(PageId.Overview, T("Overview"), T("Your local security workspace.")),
             new NavigationPage(PageId.Devices, T("Devices"), T("Endpoint inventory and connection health.")),
-            new NavigationPage(PageId.Fleet, T("Fleet"), T("Organize computers and review Agent deployment and versions.")),
             new NavigationPage(PageId.SecurityProfiles, T("Security profiles"), T("Computer requirements, assessment results and exceptions.")),
+            new NavigationPage(PageId.Fleet, T("Fleet"), T("Organize computers and review Agent deployment and versions.")),
             new NavigationPage(PageId.SoftwareCatalog, T("Software catalog"), T("Reported Windows applications, versions and changes.")),
             new NavigationPage(PageId.VulnerabilityCenter, T("Vulnerability center"), T("Fleet findings, affected computers and update guidance.")),
             new NavigationPage(PageId.WindowsMaintenance, T("Updates and restarts"), T("Windows Update observations and maintenance planning.")),

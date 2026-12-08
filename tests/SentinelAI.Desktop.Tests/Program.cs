@@ -77,9 +77,9 @@ void NavigationTests()
     Ensure(shell.Title == "SentinelAI" && shell.Version == "1.2.3-test", "The shell lost the application title or supplied version.");
     var navigationOrder = Enum.GetValues<PageId>().Where(id => id is not (PageId.SecurityProfiles or PageId.SoftwareCatalog or
         PageId.VulnerabilityCenter or PageId.WindowsMaintenance or PageId.ResponseCases or PageId.Fleet)).ToList();
-    navigationOrder.Insert(navigationOrder.IndexOf(PageId.Devices) + 1, PageId.Fleet);
-    navigationOrder.Insert(navigationOrder.IndexOf(PageId.Fleet) + 1, PageId.SecurityProfiles);
-    navigationOrder.Insert(navigationOrder.IndexOf(PageId.SecurityProfiles) + 1, PageId.SoftwareCatalog);
+    navigationOrder.Insert(navigationOrder.IndexOf(PageId.Devices) + 1, PageId.SecurityProfiles);
+    navigationOrder.Insert(navigationOrder.IndexOf(PageId.SecurityProfiles) + 1, PageId.Fleet);
+    navigationOrder.Insert(navigationOrder.IndexOf(PageId.Fleet) + 1, PageId.SoftwareCatalog);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.SoftwareCatalog) + 1, PageId.VulnerabilityCenter);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.VulnerabilityCenter) + 1, PageId.WindowsMaintenance);
     navigationOrder.Insert(navigationOrder.IndexOf(PageId.Alerts) + 1, PageId.ResponseCases);
