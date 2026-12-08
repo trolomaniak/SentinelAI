@@ -13,6 +13,7 @@ internal static class HttpReportRequestsTests
     private const string PrivateError = "synthetic-password-hash-and-agent-credential";
     private const string Policy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
     private static readonly ReportDateRange Period = new(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30));
+    private static readonly ReportDateRange Baseline = new(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 30));
     private static readonly byte[] Html = Encoding.UTF8.GetBytes("<!doctype html><html><body>Core report: π &amp; 日本語</body></html>");
     private static int _assertions;
 
@@ -21,6 +22,7 @@ internal static class HttpReportRequestsTests
         _assertions = 0;
         var deadline = DeadlineAsync();
         await RoundTripAsync();
+        await PilotRoundTripAsync();
         await InvalidDatesAndSessionsAsync();
         await StatusAndTrustAsync();
         await HeadersAndUtf8Async();
@@ -70,6 +72,63 @@ internal static class HttpReportRequestsTests
         var owned = (byte[])typeof(SecurityReportDocument).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(document)!;
         document.Dispose();
         Ensure(owned.All(value => value == 0) && document.ByteCount == 0, "Disposing an accepted report retained its owned content.");
+    }
+
+    private static async Task PilotRoundTripAsync()
+    {
+        foreach (var (kind, variant) in new[] { (ReportKind.PilotExecutive, "executive"), (ReportKind.PilotTechnical, "technical") })
+        {
+            using var stream = new CapturedStream(Html, chunkSize: 1);
+            using var context = new TestContext((_, _) => Task.FromResult(Report(stream)));
+            Ensure((await context.Client.GeneratePilotReportAsync(kind, Baseline, Period, default)).Outcome == ReportOutcome.Unauthenticated &&
+                context.Handler.Requests.Count == 0, "A signed-out pilot report sent a request.");
+            await context.SignInAsync();
+            var requests = context.Handler.Requests.Count;
+            var trustCalls = context.Trust.Calls;
+            foreach (var (requestedKind, baseline, evaluation) in new (ReportKind, ReportDateRange?, ReportDateRange?)[]
+            {
+                (ReportKind.Security, Baseline, Period), ((ReportKind)99, Baseline, Period), (kind, null, Period),
+                (kind, Baseline, null), (kind, Period, Baseline), (kind, Baseline with { To = Period.From }, Period),
+                (kind, Baseline with { From = Baseline.To.AddDays(-90) }, Period), (kind, Baseline, Period with { To = Period.From.AddDays(90) })
+            })
+            {
+                Ensure((await context.Client.GeneratePilotReportAsync(requestedKind, baseline!, evaluation!, default)).Outcome ==
+                    ReportOutcome.InvalidPeriod, "A pilot report accepted an unsupported variant or invalid comparison periods.");
+            }
+            Ensure(context.Handler.Requests.Count == requests && context.Trust.Calls == trustCalls,
+                "Invalid pilot report requests reached the network or trust adapter.");
+
+            var result = await context.Client.GeneratePilotReportAsync(kind, Baseline, Period, default);
+            using var document = result.Document;
+            Ensure(result.Outcome == ReportOutcome.Success && document is not null && document.Kind == kind &&
+                document.Baseline == Baseline && document.Period == Period && document.SuggestedFileName ==
+                $"sentinelai-pilot-{variant}-2026-07-01_2026-07-30-2026-09-01_2026-09-30.html",
+                "A pilot download lost its selected variant, dates or locally derived file name.");
+            var copy = document!.CopyContent();
+            try { Ensure(copy.SequenceEqual(Html), "Pilot HTML was interpreted or rewritten."); }
+            finally { Array.Clear(copy); }
+            var request = context.Handler.Requests.Last();
+            Ensure(request.Method == HttpMethod.Get && request.RequestUri!.PathAndQuery ==
+                $"/api/admin/reports/pilot?variant={variant}&baselineFrom=2026-07-01&baselineTo=2026-07-30&from=2026-09-01&to=2026-09-30",
+                "The Pilot Report request used the wrong route, variant or date pair.");
+            Ensure(request.Headers.Authorization is null && context.Handler.ReportBearer == "Bearer " + Token && context.Handler.ReportWasTrusted,
+                "The pilot report bypassed trusted transport or retained a bearer.");
+            AssertCleared(stream);
+        }
+
+        foreach (var (status, outcome) in new[]
+                 {
+                     (HttpStatusCode.BadRequest, ReportOutcome.InvalidPeriod), (HttpStatusCode.NotFound, ReportOutcome.Unsupported)
+                 })
+        {
+            using var rejectedBody = new CapturedStream(Html);
+            using var rejected = new TestContext((_, _) => Task.FromResult(new HttpResponseMessage(status)
+                { Content = new StreamContent(rejectedBody) }));
+            await rejected.SignInAsync();
+            Ensure((await rejected.Client.GeneratePilotReportAsync(ReportKind.PilotTechnical, Baseline, Period, default)).Outcome ==
+                outcome && rejectedBody.BytesRead == 0 && rejectedBody.Disposed,
+                "Pilot period rejection or older Core read an error body or lost its failure category.");
+        }
     }
 
     private static async Task InvalidDatesAndSessionsAsync()
@@ -224,8 +283,8 @@ internal static class HttpReportRequestsTests
         using var expired = new TestContext((_, _) => Task.FromResult(Report(expiredBody)));
         await expired.SignInAsync();
         expiredBody.OnEnd = () => expired.Clock.Advance(TimeSpan.FromMinutes(15));
-        var result = await expired.Client.GenerateSecurityReportAsync(Period, default);
-        Ensure(result.Outcome == ReportOutcome.Unauthenticated && result.Document is null, "A parsed report completed after session expiry was published.");
+        var result = await expired.Client.GeneratePilotReportAsync(ReportKind.PilotExecutive, Baseline, Period, default);
+        Ensure(result.Outcome == ReportOutcome.Unauthenticated && result.Document is null, "A parsed pilot report completed after session expiry was published.");
         AssertCleared(expiredBody);
     }
 

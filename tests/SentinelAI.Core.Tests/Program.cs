@@ -176,6 +176,7 @@ try
 
     await OperatingSystemApiTests.VerifyAsync(username, password);
     await ReportApiTests.VerifyAsync(username, password);
+    await PilotReportReadStoreTests.RunAsync();
     await RiskApiTests.VerifyAsync(username, password);
     RiskHistoryEvidenceTests.Run();
     await RiskHistoryApiTests.VerifyAsync(username, password);

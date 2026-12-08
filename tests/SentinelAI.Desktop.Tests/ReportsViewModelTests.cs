@@ -13,6 +13,7 @@ internal static class ReportsViewModelTests
     {
         assertions = 0;
         await DefaultsAndDateValidationAsync();
+        await PilotReportsAsync();
         await GenerationAndMetadataAsync();
         await GenerationFailuresAsync();
         await SavingAndSharedOwnershipAsync();
@@ -94,6 +95,74 @@ internal static class ReportsViewModelTests
             "A fresh report session retained old dates instead of refreshing UTC-month defaults.");
         Throws<ArgumentNullException>(() => _ = new ReportsViewModel(null!, client), "A missing report client was accepted.");
         Throws<ArgumentNullException>(() => _ = new ReportsViewModel(client, null!), "A missing report saver was accepted.");
+    }
+
+    private static async Task PilotReportsAsync()
+    {
+        var client = new ControlledServices();
+        using var vm = new ReportsViewModel(client, client, new Clock(Now));
+        var security = vm.KindChoices.Single(choice => choice.Kind == ReportKind.Security);
+        var management = vm.KindChoices.Single(choice => choice.Kind == ReportKind.PilotExecutive);
+        var technical = vm.KindChoices.Single(choice => choice.Kind == ReportKind.PilotTechnical);
+        Check(vm.SelectedKind == security && !vm.IsPilotReport, "Existing users did not start in the security report mode.");
+        vm.FromDate = new DateTime(2026, 8, 1);
+        vm.SelectedKind = management;
+        Check(vm.IsPilotReport && vm.CanGenerate && vm.BaselineFromDate == new DateTime(2026, 9, 20) &&
+            vm.BaselineToDate == new DateTime(2026, 9, 26) && vm.FromDate == new DateTime(2026, 9, 27) &&
+            vm.ToDate == new DateTime(2026, 10, 3), "Pilot report defaults did not use two complete seven-day UTC windows.");
+        vm.BaselineToDate = vm.FromDate;
+        await Done(vm.GenerateAsync());
+        Check(!vm.CanGenerate && vm.ErrorText.Length > 0 && client.GenerateCalls == 0,
+            "Pilot reports accepted touching inclusive periods or sent an invalid request.");
+        vm.BaselineToDate = new DateTime(2026, 9, 26);
+        vm.BaselineFromDate = vm.BaselineToDate.Value.AddDays(-89);
+        Check(vm.CanGenerate, "A 90-day inclusive pilot period was rejected.");
+        vm.BaselineFromDate = vm.BaselineFromDate.Value.AddDays(-1);
+        Check(!vm.CanGenerate, "A 91-day inclusive pilot period was accepted.");
+        vm.BaselineFromDate = new DateTime(2026, 9, 20);
+
+        var generating = vm.GenerateAsync();
+        var request = await client.TakeGenerateAsync();
+        var baseline = new ReportDateRange(new DateOnly(2026, 9, 20), new DateOnly(2026, 9, 26));
+        var evaluation = new ReportDateRange(new DateOnly(2026, 9, 27), new DateOnly(2026, 10, 3));
+        Check(request.Kind == ReportKind.PilotExecutive && request.Baseline == baseline && request.Period == evaluation,
+            "The management report lost its requested mode or periods.");
+        vm.SelectedKind = technical;
+        await Done(request.CancellationObserved.Task);
+        var obsolete = new SecurityReportDocument(request.Kind, baseline, evaluation, "<!doctype html>"u8);
+        request.Completion.SetResult(new(ReportOutcome.Success, obsolete));
+        await Done(generating);
+        Check(obsolete.ByteCount == 0 && !vm.HasReport && vm.CanGenerate && vm.PeriodText.Length == 0,
+            "Changing pilot variant allowed a late download to become exportable.");
+
+        var current = vm.GenerateAsync();
+        var technicalRequest = await client.TakeGenerateAsync();
+        Check(technicalRequest.Kind == ReportKind.PilotTechnical && technicalRequest.Baseline == baseline && technicalRequest.Period == evaluation,
+            "Switching pilot report variants changed the selected periods.");
+        var wrongKind = new SecurityReportDocument(ReportKind.PilotExecutive, baseline, evaluation, "<!doctype html>"u8);
+        technicalRequest.Completion.SetResult(new(ReportOutcome.Success, wrongKind));
+        await Done(current);
+        Check(wrongKind.ByteCount == 0 && !vm.CanSave && vm.ErrorText.Contains("invalid", StringComparison.Ordinal),
+            "A response for the wrong pilot report variant became exportable.");
+
+        var regenerating = vm.GenerateAsync();
+        var retry = await client.TakeGenerateAsync();
+        var report = new SecurityReportDocument(retry.Kind, baseline, evaluation, "<!doctype html>"u8);
+        retry.Completion.SetResult(new(ReportOutcome.Success, report));
+        await Done(regenerating);
+        Check(vm.CanSave && vm.PeriodText == "Baseline 2026-09-20–2026-09-26 UTC · Evaluation 2026-09-27–2026-10-03 UTC" &&
+            vm.SuggestedFileName == "sentinelai-pilot-technical-2026-09-20_2026-09-26-2026-09-27_2026-10-03.html" && client.SaveCalls == 0,
+            "A ready technical report lost its period or filename metadata, or saved automatically.");
+        var saving = vm.SaveAsync();
+        var save = await client.TakeSaveAsync();
+        Check(ReferenceEquals(save.Document, report), "Saving pilot HTML did not use the generated document.");
+        vm.SelectedKind = security;
+        await Done(save.CancellationObserved.Task);
+        save.Completion.SetResult(new(ReportSaveOutcome.Cancelled));
+        await Done(saving);
+        Check(!vm.IsPilotReport && vm.FromDate == new DateTime(2026, 8, 1) && vm.ToDate == new DateTime(2026, 9, 30) &&
+            vm.State == ReportState.NotGenerated && vm.SaveStatusText.Length == 0 && report.ByteCount == 0,
+            "Changing to security did not restore its dates, cancel save, or erase pilot report content.");
     }
 
     private static async Task GenerationAndMetadataAsync()
@@ -423,8 +492,11 @@ internal static class ReportsViewModelTests
         public TaskCompletionSource CancellationObserved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<T> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
-    private sealed class GenerateRequest(ReportDateRange period, CancellationToken token) : Request<SecurityReportResult>(token)
+    private sealed class GenerateRequest(ReportKind kind, ReportDateRange? baseline, ReportDateRange period,
+        CancellationToken token) : Request<SecurityReportResult>(token)
     {
+        public ReportKind Kind { get; } = kind;
+        public ReportDateRange? Baseline { get; } = baseline;
         public ReportDateRange Period { get; } = period;
     }
     private sealed class SaveRequest(SecurityReportDocument document, CancellationToken token) : Request<ReportSaveResult>(token)
@@ -441,9 +513,16 @@ internal static class ReportsViewModelTests
         public int DisposeCalls => Volatile.Read(ref disposeCalls);
         public Task<GenerateRequest> TakeGenerateAsync() => generations.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
         public Task<SaveRequest> TakeSaveAsync() => saves.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
-        public Task<SecurityReportResult> GenerateSecurityReportAsync(ReportDateRange period, CancellationToken cancellationToken)
+        public Task<SecurityReportResult> GenerateSecurityReportAsync(ReportDateRange period, CancellationToken cancellationToken) =>
+            GenerateAsync(ReportKind.Security, null, period, cancellationToken);
+
+        public Task<SecurityReportResult> GeneratePilotReportAsync(ReportKind kind, ReportDateRange baseline, ReportDateRange period,
+            CancellationToken cancellationToken) => GenerateAsync(kind, baseline, period, cancellationToken);
+
+        private Task<SecurityReportResult> GenerateAsync(ReportKind kind, ReportDateRange? baseline, ReportDateRange period,
+            CancellationToken cancellationToken)
         {
-            var request = new GenerateRequest(period, cancellationToken);
+            var request = new GenerateRequest(kind, baseline, period, cancellationToken);
             Interlocked.Increment(ref generateCalls);
             generations.Writer.TryWrite(request);
             return request.Completion.Task;

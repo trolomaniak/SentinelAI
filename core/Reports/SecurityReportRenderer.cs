@@ -8,7 +8,7 @@ using SentinelAI.Localization;
 namespace SentinelAI.Core.Reports;
 
 /// <summary>Standalone deterministic HTML in the installation language. Every dynamic value is encoded and all assets are local.</summary>
-public static class SecurityReportRenderer
+public static partial class SecurityReportRenderer
 {
     public static string Render(SecurityReport report, UiLanguage language = UiLanguage.English)
     {
@@ -20,7 +20,7 @@ public static class SecurityReportRenderer
     /// One report. Fixed texts are translated by their exact English text, as in Desktop; identifiers stay as Core stores them
     /// (rule IDs, inventory and coverage states, criticality and exposure labels, evidence fields and typed values).
     /// </summary>
-    private sealed class Page(UiLanguage language)
+    private sealed partial class Page(UiLanguage language)
     {
         // Polish letters stay readable in the saved file; HTML-sensitive characters are always encoded.
         private static readonly HtmlEncoder PolishEncoder =
@@ -31,7 +31,7 @@ public static class SecurityReportRenderer
         private string T(string english) => Localizer.Translate(english, language);
         private string F(string englishFormat, params object?[] arguments) => Localizer.Format(englishFormat, language, arguments);
 
-        public string Render(SecurityReport report)
+        private void BeginReport(string title)
         {
             _html.Append("""
                 <!doctype html>
@@ -42,15 +42,26 @@ public static class SecurityReportRenderer
                 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
                 <title>
                 """);
-            Text(T("SentinelAI local security report"));
+            Text(title);
             _html.Append("""
                 </title>
                 <style>
                 :root{color-scheme:light}body{font-family:system-ui,sans-serif;max-width:1120px;margin:2rem auto;padding:0 1rem;color:#17212e;background:#fff;line-height:1.5}h1{font-size:2rem}h2{margin-top:2rem;border-bottom:2px solid #dbe2ea;padding-bottom:.4rem}h3{margin-bottom:.4rem}.notice{background:#edf3fa;border-left:4px solid #345d86;padding:1rem}.muted{color:#43566b}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.9rem}th,td{border:1px solid #cad5e0;padding:.5rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#edf3fa}dl{display:grid;grid-template-columns:minmax(12rem,1fr) 2fr;gap:.3rem 1rem}dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}.incident{border:1px solid #cad5e0;padding:1rem;margin:1rem 0;break-inside:avoid}code{overflow-wrap:anywhere}li{margin:.5rem 0}@media print{body{margin:0;max-width:none;font-size:10pt}h2{break-after:avoid}thead{display:table-header-group}.incident{break-inside:auto}}
                 </style></head><body><main><h1>
                 """);
-            Text(T("SentinelAI local security report"));
+            Text(title);
             _html.Append("</h1>");
+        }
+
+        private string FinishReport()
+        {
+            _html.Append("</main></body></html>");
+            return _html.ToString();
+        }
+
+        public string Render(SecurityReport report)
+        {
+            BeginReport(T("SentinelAI local security report"));
             _html.Append("<dl>");
             Definition(T("Reporting period (inclusive UTC dates)"), F("{0} through {1}", Date(report.Period.From), Date(report.Period.To)));
             Definition(T("Generated / current state evaluated at (UTC)"), Utc(report.GeneratedAtUtc));
@@ -156,8 +167,7 @@ public static class SecurityReportRenderer
             Paragraph(T("Risk uses current policy, severity, configured confidence weight, asset criticality, exposure, observation age and current status, plus bounded correlation of configuration findings confirmed by the latest inventory, of endpoint telemetry findings confirmed by the latest telemetry report and of fresh runtime event detections. Confidence is not statistical probability. Age discounts do not prove remediation. Endpoint raw points and incident contributions are shown before the final score cap; correlation is additional to individual alert contributions. The organization score is the highest endpoint score, not a fleet average. Decimal values and timestamps use invariant formatting and UTC."));
             if (report.OrganizationRiskHistory is { } measurements) RiskHistory(measurements);
             Paragraph(T("The report contains selected endpoint identities, typed configuration evidence and bounded CVE, version and feed identifiers. Authentication credentials, tokens, signing material, status actors and arbitrary raw evidence are excluded."));
-            _html.Append("</main></body></html>");
-            return _html.ToString();
+            return FinishReport();
         }
 
         private void RiskHistory(IReadOnlyList<ReportRiskMeasurement> measurements)

@@ -2,6 +2,9 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.AutomationId="ReportsView" SizeChanged="OnViewSizeChanged">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="ShowPilotReport" />
+    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
         <ScrollViewer x:Name="ReportActionsScroller" MaxHeight="100" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,12">
@@ -13,8 +16,28 @@
     <ScrollViewer x:Name="PageScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
         <StackPanel>
             <TextBlock Text="{loc:T 'Reports'}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Reports'}" />
-            <TextBlock Text="{loc:T 'Generate a local security report through Core, then save its standalone HTML attachment.'}"
+            <TextBlock Text="{loc:T 'Generate a local report through Core, then save its standalone HTML attachment.'}"
                        Margin="0,10,0,20" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
+            <TextBlock Text="{loc:T 'Report type'}" Margin="0,0,0,6" />
+            <ComboBox ItemsSource="{Binding KindChoices}" DisplayMemberPath="Label" SelectedItem="{Binding SelectedKind, Mode=TwoWay}"
+                      HorizontalAlignment="Left" Margin="0,0,0,12"
+                      AutomationProperties.AutomationId="ReportKind" AutomationProperties.Name="{loc:T 'Report type'}" />
+            <StackPanel Visibility="{Binding IsPilotReport, Converter={StaticResource ShowPilotReport}}">
+                <TextBlock Text="{loc:T 'Baseline period'}" FontWeight="SemiBold" Margin="0,0,0,6" TextWrapping="Wrap" />
+                <WrapPanel>
+                    <StackPanel Width="190" Margin="0,0,12,12">
+                        <TextBlock Text="{loc:T 'From (inclusive UTC date)'}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <DatePicker SelectedDate="{Binding BaselineFromDate, Mode=TwoWay}" SelectedDateFormat="Short"
+                                    AutomationProperties.AutomationId="ReportBaselineFromDate" AutomationProperties.Name="{loc:T 'Baseline start date, inclusive UTC'}" />
+                    </StackPanel>
+                    <StackPanel Width="190" Margin="0,0,12,12">
+                        <TextBlock Text="{loc:T 'To (inclusive UTC date)'}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <DatePicker SelectedDate="{Binding BaselineToDate, Mode=TwoWay}" SelectedDateFormat="Short"
+                                    AutomationProperties.AutomationId="ReportBaselineToDate" AutomationProperties.Name="{loc:T 'Baseline end date, inclusive UTC'}" />
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Text="{loc:T 'Evaluation period'}" FontWeight="SemiBold" Margin="0,0,0,6" TextWrapping="Wrap" />
+            </StackPanel>
             <WrapPanel>
                 <StackPanel Width="190" Margin="0,0,12,12">
                     <TextBlock Text="{loc:T 'From (inclusive UTC date)'}" TextWrapping="Wrap" Margin="0,0,0,6" />
@@ -27,8 +50,18 @@
                                 AutomationProperties.AutomationId="ReportToDate" AutomationProperties.Name="{loc:T 'Report end date, inclusive UTC'}" />
                 </StackPanel>
             </WrapPanel>
-            <TextBlock Text="{loc:T 'Dates include whole UTC calendar days, up to 366 days. The default is the previous complete UTC month.'}"
-                       TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource SecondaryTextBrush}" />
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource SecondaryTextBrush}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Text" Value="{loc:T 'Dates include whole UTC calendar days, up to 366 days. The default is the previous complete UTC month.'}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsPilotReport}" Value="True">
+                                <Setter Property="Text" Value="{loc:T 'Dates include whole UTC calendar days. The two periods cannot overlap and each can include up to 90 days.'}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <TextBlock Text="{Binding ValidationText}" TextWrapping="Wrap" Margin="0,0,0,12"
                        AutomationProperties.AutomationId="ReportValidationText" AutomationProperties.LiveSetting="Polite" />
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,12" AutomationProperties.AutomationId="ReportStatus" AutomationProperties.LiveSetting="Polite" />

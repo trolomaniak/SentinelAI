@@ -23,6 +23,7 @@ internal static class ReportApiTests
 {
     private const string PathRoot = "/api/admin/reports/security";
     private const string PeriodPath = PathRoot + "?from=2026-09-01&to=2026-09-30";
+    private const string PilotPath = "/api/admin/reports/pilot?baselineFrom=2026-09-01&baselineTo=2026-09-07&from=2026-09-24&to=2026-09-30&variant=";
     private const string SyntheticRemoteSchemeHeader = "Synthetic-Report-Remote-Scheme";
     private const string HostileName = "synthetic-report-<img src=x onerror=alert(1)>";
     private const string PrivateText = "synthetic-report-private-evidence";
@@ -43,6 +44,7 @@ internal static class ReportApiTests
     public static async Task VerifyAsync(string username, string password)
     {
         VerifyPeriods();
+        VerifyPilotEvidenceHtml();
         var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"sentinelai-report-tests-{Guid.NewGuid():N}");
         string persistedHtml;
         var offline = new OfflineGateway();
@@ -107,6 +109,7 @@ internal static class ReportApiTests
                 VerifyContent(persistedHtml);
                 VerifyHistoryHtml(persistedHtml);
                 await VerifyRemoteReportsAsync(client, token, report);
+                await VerifyPilotReportsAsync(client, token);
                 var passwordHash = await ScalarAsync(admins.DatabasePath,
                     "SELECT PasswordHash FROM Administrators LIMIT 1;");
                 foreach (var secret in new[] { username, password, token, risky.AgentCredential, passwordHash,
@@ -670,6 +673,9 @@ internal static class ReportApiTests
                 INSERT INTO RiskHistoryCaptures (Bucket, CapturedUtcTicks, Score, RawScore, PolicyFingerprint,
                     ComparedWithUtcTicks, CausesJson, PrincipalRuleIdsJson, EndpointCount, GoverningEndpointId, FleetFingerprint)
                 VALUES ($bucket, $ticks, $score, $raw, $fingerprint, NULL, '["firstCapture"]', $rules, 1, $endpoint, $fleet);
+                INSERT INTO RiskHistoryEndpointPoints (Bucket, EndpointId, Score, RawScore, ComparedWithUtcTicks,
+                    CausesJson, PrincipalRuleIdsJson)
+                VALUES ($bucket, $endpoint, $score, $raw, NULL, '["firstCapture"]', $rules);
                 """;
             command.Parameters.AddWithValue("$bucket", capture.CapturedUtc.UtcTicks / TimeSpan.FromHours(RiskHistoryContract.CaptureIntervalHours).Ticks);
             command.Parameters.AddWithValue("$ticks", capture.CapturedUtc.UtcTicks);
@@ -744,6 +750,86 @@ internal static class ReportApiTests
               !html.Contains("Retained organization risk measurements", StringComparison.Ordinal) &&
               !html.Contains(EarlierFingerprint, StringComparison.Ordinal) && !html.Contains(LaterFingerprint, StringComparison.Ordinal),
             "A remote HTTPS report included loopback-only risk history or changed the current report.");
+    }
+
+    private static async Task VerifyPilotReportsAsync(HttpClient client, string token)
+    {
+        using (var anonymous = await client.GetAsync(PilotPath + "technical"))
+            Check(anonymous.StatusCode == HttpStatusCode.Unauthorized && anonymous.Headers.CacheControl?.NoStore == true,
+                "Pilot report access did not require a local administrator session.");
+        using (var remote = await SendAsync(client, PilotPath + "technical", "Bearer", token, remoteScheme: "https"))
+            Check(remote.StatusCode == HttpStatusCode.Forbidden, "Remote HTTPS exposed pilot outcome evidence.");
+
+        foreach (var invalid in new[]
+                 {
+                     PilotPath + "unknown", PilotPath + "technical&variant=technical", PilotPath + "technical&limit=1",
+                     (PilotPath + "technical").Replace("2026-09-07", "2026-09-24", StringComparison.Ordinal),
+                     (PilotPath + "technical").Replace("2026-09-01", "2026-06-01", StringComparison.Ordinal),
+                     (PilotPath + "technical").Replace("2026-09-24", "2026-9-24", StringComparison.Ordinal)
+                 })
+        {
+            using var invalidResponse = await SendAsync(client, invalid, "Bearer", token);
+            Check(invalidResponse.StatusCode == HttpStatusCode.BadRequest, "Pilot report accepted invalid query parameters.");
+        }
+
+        using var executive = await SendAsync(client, PilotPath + "executive", "Bearer", token);
+        using var technical = await SendAsync(client, PilotPath + "technical", "Bearer", token);
+        foreach (var (response, variant) in new[] { (executive, "executive"), (technical, "technical") })
+            Check(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true &&
+                  response.Headers.TryGetValues("Content-Security-Policy", out var csp) && csp.Single().Contains("script-src 'none'", StringComparison.Ordinal) &&
+                  response.Headers.GetValues("X-Content-Type-Options").Single() == "nosniff" &&
+                  response.Content.Headers.ContentType is { MediaType: "text/html", CharSet: "utf-8" } &&
+                  response.Content.Headers.ContentDisposition is { DispositionType: "attachment" } disposition &&
+                  disposition.FileNameStar == $"sentinelai-pilot-{variant}-2026-09-01_2026-09-07-2026-09-24_2026-09-30.html",
+                "Pilot report did not use the bounded local HTML attachment contract.");
+
+        var management = await executive.Content.ReadAsStringAsync();
+        var detail = await technical.Content.ReadAsStringAsync();
+        Check(management.Contains("management report", StringComparison.Ordinal) &&
+              management.Contains("The recorded scoring policy changed.", StringComparison.Ordinal) &&
+              !management.Contains("Baseline verification details", StringComparison.Ordinal) &&
+              !management.Contains(LaterFingerprint, StringComparison.Ordinal),
+            "Management report lost the policy comparison context or included technical details.");
+        Check(detail.Contains("technical report", StringComparison.Ordinal) &&
+              detail.Contains("Baseline verification details", StringComparison.Ordinal) &&
+              detail.Contains(LaterFingerprint, StringComparison.Ordinal) &&
+              detail.Contains("&lt;img", StringComparison.Ordinal) && !detail.Contains("<img", StringComparison.Ordinal) &&
+              !detail.Contains(HostileName, StringComparison.Ordinal) && !detail.Contains(PrivateActor, StringComparison.Ordinal) &&
+              !detail.Contains("Highest raw score in shared cohort", StringComparison.Ordinal),
+            "Technical report did not encode stored fields or suppress cross-policy score changes.");
+
+        Check(await SetLanguageAsync(client, token, "pl"), "Could not set Polish for the pilot report fixture.");
+        using (var localized = await SendAsync(client, PilotPath + "executive", "Bearer", token))
+            Check((await localized.Content.ReadAsStringAsync()).Contains("Wyniki pilota SentinelAI", StringComparison.Ordinal),
+                "Pilot report did not follow the installation language.");
+        Check(await SetLanguageAsync(client, token, "en"), "Could not restore English after the pilot report fixture.");
+    }
+
+    private static void VerifyPilotEvidenceHtml()
+    {
+        var endpoint = Guid.Parse(HistoryOnlyEndpoint);
+        var alert = Guid.Parse("2bec82d2-8e50-4050-bc19-adc4ba5279ba");
+        var observed = Now.AddMinutes(-11);
+        var verification = new PilotVerificationRow(alert, endpoint, "SA-LSA-001", "verified",
+            observed.AddMinutes(-5), observed, observed.AddMinutes(1));
+        var baseline = new PilotReportWindow(September, 2,
+            new(September.EndExclusiveUtc.AddMinutes(-5), 1, 9, 9m, EarlierPolicy, EarlierFingerprint),
+            new(0, 0, 0, 0, 0, 0, 0, []));
+        var evaluationStart = September.To.AddDays(1);
+        var evaluation = new PilotReportWindow(new(evaluationStart, evaluationStart.AddDays(1)), 4,
+            new(observed, 1, 3, 3.125m, EarlierPolicy, EarlierFingerprint), new(1, 0, 0, 0, 0, 0, 0, [verification]));
+        var report = new PilotOutcomeReport(Now, baseline, evaluation,
+            new("comparable", null, 1, 0, 0, 9m, 3.125m, 1, 0, 0, [new(endpoint, 9m, 3.125m)]));
+
+        var executive = SecurityReportRenderer.RenderPilot(report, technical: false);
+        var technical = SecurityReportRenderer.RenderPilot(report, technical: true);
+        Check(executive.Contains("<td>Confirmed by evidence</td><td>0</td><td>1</td>", StringComparison.Ordinal) &&
+              !executive.Contains(endpoint.ToString("D"), StringComparison.Ordinal) && !executive.Contains(alert.ToString("D"), StringComparison.Ordinal),
+            "Management report lost the verified aggregate or exposed a tracked identity.");
+        Check(technical.Contains($"<td>{endpoint:D}</td><td>9</td><td>3.125</td><td>-5.875</td>", StringComparison.Ordinal) &&
+              technical.Contains($"<td>{alert:D}</td><td>SA-LSA-001</td><td>Inventory</td><td>Confirmed by evidence</td>", StringComparison.Ordinal) &&
+              technical.Contains("2026-10-02T11:49:00.0000000Z", StringComparison.Ordinal),
+            "Technical report lost the paired score, evidence source, timestamp or tracked identifiers.");
     }
 
     private static WebApplication Build(string directory, OfflineGateway gateway) => CoreHost.Build(

@@ -19,9 +19,14 @@ public sealed class WindowsReportSaveService : IReportSaveService, IDiagnosticsS
         _showDialog = showDialog;
     }
 
-    public Task<ReportSaveResult> SaveAsync(SecurityReportDocument document, CancellationToken cancellationToken) =>
-        SaveAsync(document.SuggestedFileName, ".html", T("Save security report"), T("HTML security report (*.html)|*.html"),
+    public Task<ReportSaveResult> SaveAsync(SecurityReportDocument document, CancellationToken cancellationToken)
+    {
+        var (title, filter) = document.Kind == ReportKind.Security
+            ? (T("Save security report"), T("HTML security report (*.html)|*.html"))
+            : (T("Save pilot outcomes report"), T("HTML pilot outcomes report (*.html)|*.html"));
+        return SaveAsync(document.SuggestedFileName, ".html", title, filter,
             (path, overwrite) => ReportFileWriter.SaveAsync(path, document, overwrite, cancellationToken), cancellationToken);
+    }
 
     public Task<ReportSaveResult> SaveAsync(DiagnosticsDocument document, CancellationToken cancellationToken) =>
         SaveAsync(document.SuggestedFileName, ".zip", T("Save support package"), T("ZIP support package (*.zip)|*.zip"),
