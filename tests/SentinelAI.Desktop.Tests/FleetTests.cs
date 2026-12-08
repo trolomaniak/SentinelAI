@@ -201,6 +201,8 @@ internal static class FleetTests
 
         model.CloseWorkspace();
         await model.RefreshAsync(canAdminister: true);
+        model.GroupFilter = model.GroupFilterChoices.Single(choice => choice.Id == GroupId);
+        await model.ApplySearchAsync();
         await model.DeleteGroupAsync(model.Groups.Single(group => group.Group.GroupId == GroupId));
         Check(client.LastDeleted is null, "The fleet retained a delete action for a group with assigned devices.");
         model.EditDevice(model.Rows[0]);
@@ -208,9 +210,16 @@ internal static class FleetTests
         model.DeviceOwner = "Synthetic support";
         model.DeviceCriticality = model.CriticalityChoices.Single(choice => choice.Code == "critical");
         Check(model.IsEditingDevice && model.CanSaveDevice, "A fleet administrator could not edit placement.");
+        client.ReadOutcome = DeviceReadOutcome.Unavailable;
         await model.SaveDeviceAsync();
         Check(client.LastDevice == (EndpointId, new FleetPlacementUpdate(Device.Version, new(SpareGroupId, "Synthetic support", "critical"))),
             "Saving placement lost the selected device, version or fields.");
+        Check(model.GroupFilter.Id == GroupId && client.LastRead?.GroupId == GroupId && model.Rows.Count == 0,
+            "A failed refresh after saving placement cleared the filter or retained obsolete rows.");
+        client.ReadOutcome = DeviceReadOutcome.Success;
+        await model.RefreshAsync();
+        Check(model.GroupFilter.Id == GroupId && client.LastRead?.GroupId == GroupId && model.Rows.Count == 0,
+            "Retrying a refresh after saving placement did not keep the group filter applied.");
 
         model.EditGroup(model.Groups.Single(group => group.Group.GroupId == GroupId));
         model.GroupName = "Synthetic new name";
@@ -218,14 +227,32 @@ internal static class FleetTests
         await model.SaveGroupAsync();
         Check(client.LastRenamed == (GroupId, new FleetGroupUpdate("Synthetic new name", Group.Version)),
             "Saving a group lost its existing identity or version.");
+        Check(model.GroupFilter is { Label: "Synthetic new name" } && model.GroupFilter.Id == GroupId && client.LastRead?.GroupId == GroupId,
+            "Renaming the selected group did not refresh its label and retain the filter.");
 
         model.BeginNewGroup();
         model.GroupName = "Synthetic created group";
         await model.SaveGroupAsync();
-        Check(client.LastCreated == new FleetGroupCreate("Synthetic created group"),
-            "The administrator could not create a group from the fleet editor.");
+        Check(client.LastCreated == new FleetGroupCreate("Synthetic created group") && model.GroupFilter.Id == GroupId &&
+            client.LastRead?.GroupId == GroupId, "Creating a different group lost the applied filter.");
+
+        model.SearchText = Name;
+        model.GroupFilter = model.GroupFilterChoices.Single(choice => choice.Id == EmptyGroupId);
+        await model.ApplySearchAsync();
         await model.DeleteGroupAsync(model.Groups.Single(group => group.Group.GroupId == EmptyGroupId));
-        Check(client.LastDeleted == (EmptyGroupId, Empty.Version), "Deleting an empty group lost its identity or expected version.");
+        Check(client.LastDeleted == (EmptyGroupId, Empty.Version) && model.GroupFilter is { Id: null, Ungrouped: false } &&
+            client.LastRead is { GroupId: null, Ungrouped: false, Offset: 0, Search: Name } && model.Rows.Count == 1,
+            "Deleting the filtered group did not reset the group query and preserve other filters.");
+
+        var externallyDeletedGroup = model.Groups.Single(group => group.Name == "Synthetic created group").Group.GroupId;
+        model.GroupFilter = model.GroupFilterChoices.Single(choice => choice.Id == externallyDeletedGroup);
+        await model.ApplySearchAsync();
+        client.RemoveGroup(externallyDeletedGroup);
+        var reads = client.Reads;
+        await model.RefreshAsync();
+        Check(model.GroupFilter is { Id: null, Ungrouped: false } && client.Reads == reads + 2 &&
+            client.LastRead is { GroupId: null, Ungrouped: false, Offset: 0, Search: Name } && model.Rows.Count == 1,
+            "Refreshing after another operator deleted the filtered group did not recover its first page.");
 
         await model.OpenDeploymentAsync();
         Check(model.IsDeploymentOpen && model.Enrollment.CanIssue && client.EnrollmentOptionsReads == 1,
@@ -319,6 +346,7 @@ internal static class FleetTests
         private FleetDeviceRow _device = Device;
 
         public FleetReadQuery? LastRead { get; private set; }
+        public int Reads { get; private set; }
         public DeviceReadOutcome ReadOutcome { get; set; } = DeviceReadOutcome.Success;
         public int Writes { get; private set; }
         public int EnrollmentOptionsReads { get; private set; }
@@ -333,8 +361,10 @@ internal static class FleetTests
 
         public Task<DeviceReadResult<FleetPage>> GetFleetAsync(FleetReadQuery query, CancellationToken cancellationToken)
         {
+            Reads++;
             LastRead = query;
-            var total = query.Search.Length > 0 ? 1 : FleetContract.DefaultPageSize + 1;
+            var total = query.GroupId is { } groupId ? (_device.Placement.GroupId == groupId ? 1 : 0)
+                : query.Search.Length > 0 ? 1 : FleetContract.DefaultPageSize + 1;
             var rows = Enumerable.Range(query.Offset, Math.Min(query.Limit, Math.Max(total - query.Offset, 0)))
                 .Select(index => index == 0 ? _device : Device with
                 {
@@ -369,9 +399,11 @@ internal static class FleetTests
         {
             Writes++;
             LastDeleted = (id, expectedVersion);
-            _groups.RemoveAll(group => group.GroupId == id);
+            RemoveGroup(id);
             return Task.FromResult(ComputerEnrollmentOutcome.Success);
         }
+
+        public void RemoveGroup(Guid id) => _groups.RemoveAll(group => group.GroupId == id);
 
         public Task<ComputerEnrollmentResult<FleetDeviceMetadata>> UpdateDeviceAsync(Guid id, FleetPlacementUpdate request, CancellationToken cancellationToken)
         {

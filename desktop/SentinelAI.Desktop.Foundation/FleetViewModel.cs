@@ -206,27 +206,41 @@ public sealed class FleetViewModel : INotifyPropertyChanged, IDisposable
 
     private async Task ReadAsync(CancellationTokenSource operation, FleetReadQuery query)
     {
-        var result = await _client.GetFleetAsync(query, operation.Token);
-        lock (_gate)
+        while (true)
         {
-            if (!IsCurrent(operation)) return;
-            if (result.Outcome is DeviceReadOutcome.Unauthenticated or DeviceReadOutcome.UntrustedConnection)
+            var result = await _client.GetFleetAsync(query, operation.Token);
+            lock (_gate)
             {
-                EndSession();
-                return;
-            }
-            if (result is not { Outcome: DeviceReadOutcome.Success, Value: { } page } || page.Offset != query.Offset || page.Limit != query.Limit)
-            {
-                StatusText = T("Fleet information could not be loaded.");
-                return;
-            }
+                if (!IsCurrent(operation)) return;
+                if (result.Outcome is DeviceReadOutcome.Unauthenticated or DeviceReadOutcome.UntrustedConnection)
+                {
+                    EndSession();
+                    return;
+                }
+                if (result is not { Outcome: DeviceReadOutcome.Success, Value: { } page } || page.Offset != query.Offset || page.Limit != query.Limit)
+                {
+                    StatusText = T("Fleet information could not be loaded.");
+                    return;
+                }
 
-            _query = query;
-            _page = page;
-            SetGroups(page.Groups);
-            Rows = Array.AsReadOnly(page.Devices.Select(device => new FleetDeviceItem(device)).ToArray());
-            StatusText = page.Total == 0 ? T("No computers match these filters.")
-                : Rows.Count == 0 ? T("This page is empty. Use Previous or Refresh.") : string.Empty;
+                if (query.GroupId is { } groupId && !page.Groups.Any(group => group.GroupId == groupId))
+                {
+                    // The group list is independent of the device filters. Read the first page without the deleted group.
+                    _query = query = query with { GroupId = null, Offset = 0 };
+                    ClearPage();
+                    SetGroups(page.Groups);
+                    Notify();
+                    continue;
+                }
+
+                _query = query;
+                _page = page;
+                SetGroups(page.Groups);
+                Rows = Array.AsReadOnly(page.Devices.Select(device => new FleetDeviceItem(device)).ToArray());
+                StatusText = page.Total == 0 ? T("No computers match these filters.")
+                    : Rows.Count == 0 ? T("This page is empty. Use Previous or Refresh.") : string.Empty;
+                return;
+            }
         }
     }
 
@@ -344,15 +358,16 @@ public sealed class FleetViewModel : INotifyPropertyChanged, IDisposable
                 }
 
                 ClearEditor();
+                if (removedGroup is { } groupId)
+                {
+                    if (_query.GroupId == groupId) _query = _query with { GroupId = null, Offset = 0 };
+                    SetGroupFilterChoices(GroupFilterChoices.Where(choice => choice.Id != groupId).ToArray());
+                }
                 query = _query;
-                if (removedGroup is { } removed && query.GroupId == removed)
-                    query = query with { GroupId = null, Offset = 0 };
-                if (removedGroup is { } groupId && GroupFilter.Id == groupId) _groupFilter = null;
                 StatusText = T("Reading fleet information…");
                 // Do not allow another edit with an obsolete version if the refresh fails.
-                Rows = [];
-                SetGroups([]);
-                _page = null;
+                ClearPage();
+                SetGroups([], preserveGroupFilters: true);
                 Notify();
             }
         }
@@ -428,17 +443,30 @@ public sealed class FleetViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private void SetGroups(IReadOnlyList<FleetGroup> groups)
+    private void ClearPage()
+    {
+        Rows = [];
+        _page = null;
+    }
+
+    private void SetGroups(IReadOnlyList<FleetGroup> groups, bool preserveGroupFilters = false)
     {
         Groups = Array.AsReadOnly(groups.Select(group => new FleetGroupRow(group)).ToArray());
         var choices = groups.Select(group => new FleetGroupChoice(group.GroupId, group.Name)).ToArray();
         GroupChoices = Array.AsReadOnly(new[] { _noGroup }.Concat(choices).ToArray());
-        GroupFilterChoices = Array.AsReadOnly(new[] { _allGroups, _ungrouped }.Concat(choices).ToArray());
-        _groupFilter = GroupFilterChoices.FirstOrDefault(choice => choice.Id == GroupFilter.Id && choice.Ungrouped == GroupFilter.Ungrouped);
+        if (!preserveGroupFilters) SetGroupFilterChoices(new[] { _allGroups, _ungrouped }.Concat(choices).ToArray());
         _deviceGroup = GroupChoices.FirstOrDefault(choice => choice.Id == DeviceGroup.Id);
         var deploymentGroup = GroupChoices.FirstOrDefault(choice => choice.Id == DeploymentGroup.Id);
         if (deploymentGroup is null && _deploymentGroup is not null) Enrollment.ForgetIssuedCodes();
         _deploymentGroup = deploymentGroup;
+    }
+
+    private void SetGroupFilterChoices(FleetGroupChoice[] choices)
+    {
+        var selected = GroupFilter;
+        GroupFilterChoices = Array.AsReadOnly(choices);
+        _groupFilter = choices.FirstOrDefault(choice => choice.Id == selected.Id && choice.Ungrouped == selected.Ungrouped)
+            ?? choices.FirstOrDefault(choice => choice.Id == _query.GroupId && choice.Ungrouped == _query.Ungrouped);
     }
 
     private Task RunAsync(Func<CancellationTokenSource, Task> work)

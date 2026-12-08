@@ -142,6 +142,8 @@
                             </StackPanel>
                         </WrapPanel>
                         </StackPanel>
+                        <TextBlock Text="{Binding Enrollment.ErrorText}" Style="{StaticResource OptionalText}"
+                                   AutomationProperties.AutomationId="FleetDeploymentError" AutomationProperties.LiveSetting="Assertive" />
                         <WrapPanel>
                             <Button Content="{loc:T 'Create codes'}" Click="OnIssueCodes" IsEnabled="{Binding CanIssueDeploymentCodes}"
                                     Style="{StaticResource Action}" AutomationProperties.AutomationId="FleetIssueCodes" />

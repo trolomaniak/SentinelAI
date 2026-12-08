@@ -101,6 +101,10 @@ internal static partial class Program
             await WaitForAsync(() => client.LastPlacement?.Placement is { Owner: "synthetic-updated-owner", Criticality: "critical" } &&
                 model.Rows.Count == 1 && model.Rows[0].Device.Placement.Owner == "synthetic-updated-owner",
                 "The placement editor lost the owner or criticality.");
+            await FlushAsync();
+            Ensure(model.GroupFilter.Id == NativeFleetClient.OperationsId &&
+                Equals(FleetControl<ComboBox>(view, "FleetFilterGroup").SelectedItem, model.GroupFilter),
+                "Refreshing the fleet after saving placement cleared the selected group filter.");
 
             await InvokeFleetButtonAsync(window, view, "FleetNewGroup");
             var groupName = FleetControl<TextBox>(view, "FleetGroupName");
@@ -129,9 +133,22 @@ internal static partial class Program
             SetFleetText(FleetControl<TextBox>(view, "FleetDeploymentOwner"), "synthetic-rollout-owner");
             SelectFleetOption(FleetControl<ComboBox>(view, "FleetDeploymentCriticality"),
                 model.CriticalityChoices.Single(item => item.Code == "high"));
+            client.PlanOutcome = ComputerEnrollmentOutcome.Rejected;
+            await InvokeFleetButtonAsync(window, view, "FleetIssueCodes");
+            await WaitForAsync(() => model.Enrollment.ErrorText.Length > 0 && !model.Enrollment.IsBusy,
+                "The rejected planned enrollment did not return feedback.");
+            await FlushAsync();
+            var deploymentError = FleetControl<TextBlock>(view, "FleetDeploymentError");
+            Ensure(deploymentError.IsVisible && deploymentError.Text == Localizer.T("The codes could not be created. Try again.") &&
+                AutomationProperties.GetLiveSetting(deploymentError) == AutomationLiveSetting.Assertive &&
+                model.Enrollment.IssuedCodes.Count == 0, "The planned enrollment rejection was not visible and accessible.");
+
+            client.PlanOutcome = ComputerEnrollmentOutcome.Success;
             await InvokeFleetButtonAsync(window, view, "FleetIssueCodes");
             await WaitForAsync(() => model.Enrollment.IssuedCodes.Count == 1, "The planned enrollment code was not issued.");
             await FlushAsync();
+            Ensure(!deploymentError.IsVisible && deploymentError.Text.Length == 0,
+                "The planned enrollment rejection remained after successful retry.");
             var shownCode = FleetControl<TextBlock>(view, "FleetIssuedCodes");
             Ensure(client.LastPlan is { Address: "central-pc", Count: 1, ValidityHours: 24,
                        Placement: { Owner: "synthetic-rollout-owner", Criticality: "high" } } plan &&
@@ -220,6 +237,7 @@ internal static partial class Program
         public FleetReadQuery? LastRequest { get; private set; }
         public FleetPlacementUpdate? LastPlacement { get; private set; }
         public FleetEnrollmentRequest? LastPlan { get; private set; }
+        public ComputerEnrollmentOutcome PlanOutcome { get; set; } = ComputerEnrollmentOutcome.Success;
 
         public Task<DeviceReadResult<FleetPage>> GetFleetAsync(FleetReadQuery query, CancellationToken cancellationToken)
         {
@@ -268,6 +286,8 @@ internal static partial class Program
             CancellationToken cancellationToken)
         {
             LastPlan = request;
+            if (PlanOutcome != ComputerEnrollmentOutcome.Success)
+                return Task.FromResult(new ComputerEnrollmentResult<IReadOnlyList<IssuedComputerCode>>(PlanOutcome));
             return Success<IReadOnlyList<IssuedComputerCode>>([new(Guid.NewGuid(), Code, Anchor.AddHours(request.ValidityHours))]);
         }
 
