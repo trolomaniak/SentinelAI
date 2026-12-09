@@ -680,10 +680,15 @@ internal static partial class Program
                     "Native Reports did not preserve the pilot report as an opaque attachment.");
                 var dialogSaver = new WindowsReportSaveService(() => window, (dialog, owner) =>
                 {
-                    Ensure(owner == window && dialog.FileName == filename && dialog.DefaultExt == ".html" &&
-                        dialog.Title == Localizer.T("Save pilot outcomes report") &&
-                        dialog.Filter == Localizer.T("HTML pilot outcomes report (*.html)|*.html"),
-                        "The native pilot report save dialog lost its localized title, type or suggested filename.");
+                    Ensure(ReferenceEquals(owner, window), "The native pilot report save dialog was not owned by the Reports window.");
+                    Ensure(dialog.FileName == filename, "The native pilot report save dialog suggested the wrong HTML filename.");
+                    // WPF's DefaultExt setter removes the leading dot from the extension.
+                    Ensure(dialog.DefaultExt == "html" && dialog.AddExtension,
+                        "The native pilot report save dialog did not append the HTML extension by default.");
+                    Ensure(dialog.Title == Localizer.T("Save pilot outcomes report"),
+                        "The native pilot report save dialog lost its localized title.");
+                    Ensure(dialog.Filter == Localizer.T("HTML pilot outcomes report (*.html)|*.html"),
+                        "The native pilot report save dialog lost its localized HTML filter.");
                     return false;
                 });
                 Ensure((await dialogSaver.SaveAsync(client.LastDocument!, default)).Outcome == ReportSaveOutcome.Cancelled,
