@@ -21,13 +21,16 @@ public sealed class WindowsMaintenanceSource(WindowsEndpointTelemetrySource tele
     {
         var rows = WmiQuery.Run(@"root\CIMV2", "SELECT LastBootUpTime FROM Win32_OperatingSystem",
             ["LastBootUpTime"], maximumRows: 1, packetPrivacy: false);
-        var boot = rows.Count == 1 ? ParseBootTime(rows[0]["LastBootUpTime"]) : null;
+        var boot = rows.Count == 1 ? WmiDateTime.Parse(rows[0]["LastBootUpTime"]) : null;
         return boot is { } value && value > DateTimeOffset.UnixEpoch && value <= collectedUtc
             ? new WindowsBootObservation(TelemetryAvailability.Collected, value)
             : new WindowsBootObservation(TelemetryAvailability.Unavailable);
     }
+}
 
-    internal static DateTimeOffset? ParseBootTime(object? value)
+internal static class WmiDateTime
+{
+    internal static DateTimeOffset? Parse(object? value)
     {
         // DMTF timestamp: local date and time, microseconds, then a signed UTC offset in minutes.
         if (value is not string { Length: 25 } text || text[21] is not ('+' or '-') ||

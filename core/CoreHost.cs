@@ -129,6 +129,7 @@ public static class CoreHost
         builder.Services.AddSingleton<INotificationSender, NotificationSender>();
         builder.Services.AddSingleton(TelemetryRuleEngine.CreateDefault());
         builder.Services.AddSingleton<EndpointTelemetryStore>();
+        builder.Services.AddSingleton<WindowsControlsReadStore>();
         builder.Services.AddSingleton<WindowsMaintenanceStore>();
         builder.Services.AddSingleton(RuleEngine.CreateDefault());
         var riskOptions = RiskScoringOptions.Load(builder.Configuration);
@@ -341,6 +342,7 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(SupportDiagnosticEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(FleetEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(PilotReportRoute) ||
+                context.Request.Path.StartsWithSegments(WindowsControlsEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(WindowsMaintenanceEndpoints.Route))
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -391,6 +393,7 @@ public static class CoreHost
         app.MapResponseCaseEndpoints();
         app.MapSecurityProfileEndpoints();
         app.MapWindowsMaintenanceEndpoints();
+        app.MapWindowsControlsEndpoints();
 
         app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" }))
             .AllowAnonymous();

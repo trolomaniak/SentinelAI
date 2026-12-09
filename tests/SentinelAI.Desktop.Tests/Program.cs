@@ -11,6 +11,7 @@ assertions += await AuthenticationTests.RunAsync();
 assertions += await MfaTransportTests.RunAsync();
 assertions += await HttpDeviceReadsTests.RunAsync();
 assertions += await DevicesViewModelTests.RunAsync();
+assertions += await WindowsControlsTests.RunAsync();
 assertions += await HttpAlertRequestsTests.RunAsync();
 assertions += await AlertsViewModelTests.RunAsync();
 assertions += await AlertsViewModelConcurrencyTests.RunAsync();

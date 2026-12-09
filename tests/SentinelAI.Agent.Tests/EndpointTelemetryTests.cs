@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SentinelAI.Agent;
 using SentinelAI.Contracts.EndpointTelemetry;
 using SentinelAI.Contracts.SecurityEvents;
+using SentinelAI.Contracts.WindowsControls;
 using SentinelAI.Core.Persistence;
 
 /// <summary>
@@ -557,6 +558,7 @@ internal static class EndpointTelemetryTests
             .CollectAsync(Guid.NewGuid(), CancellationToken.None);
         Ensure(EndpointTelemetryContract.IsValid(report, DateTimeOffset.UtcNow), "The native report is invalid.");
         Console.WriteLine($"Native telemetry sources: {EndpointTelemetryWorker.Describe(report)}");
+        WindowsControlTelemetryTests.VerifyNative(report);
 
         // Services: Get-Service is the reference for state and start type.
         var reference = PowerShellJson("""
@@ -724,7 +726,9 @@ internal static class EndpointTelemetryTests
             await WaitUntilAsync(() => (stored = store.FindLatestAsync(endpointId).GetAwaiter().GetResult()) is not null,
                 "The native Agent did not deliver telemetry.", TimeSpan.FromSeconds(60));
             Ensure(stored!.Report.Services.Items!.Count == EndpointTelemetryContract.MonitoredServices.Count &&
-                   stored.Report.LocalAdministrators.MemberCount == report.LocalAdministrators.MemberCount,
+                   stored.Report.LocalAdministrators.MemberCount == report.LocalAdministrators.MemberCount &&
+                   stored.Report.WindowsControls is not null &&
+                   WindowsControlContract.IsValid(stored.Report.WindowsControls, stored.Report.CollectedUtc),
                 "Core did not store the native report.");
             Console.WriteLine($"Native endpoint telemetry reached Core after {stopwatch.ElapsedMilliseconds} ms.");
         }

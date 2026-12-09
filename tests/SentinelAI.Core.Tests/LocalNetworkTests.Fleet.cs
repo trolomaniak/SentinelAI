@@ -77,6 +77,9 @@ internal static partial class LocalNetworkTests
                 "Current risk ignored the explicit Fleet criticality.");
         }
         var devicePath = $"{FleetRoute}/devices/{device.EndpointId:D}";
+        using (var controls = await GetAsync(network, $"/api/windows-controls/{device.EndpointId:D}", admin))
+            Check(controls.StatusCode == HttpStatusCode.NotFound && controls.Headers.CacheControl?.NoStore == true,
+                "The pinned Agent-only listener exposed Windows controls or their membership history.");
         var cleared = await FleetWriteAsync<FleetDeviceMetadata>(local, HttpMethod.Put, devicePath, admin,
             new FleetPlacementUpdate(device.Version, new FleetPlacement()));
         Check(cleared.Version > device.Version && cleared.Placement == new FleetPlacement(), "Fleet could not clear the placement.");

@@ -59,6 +59,7 @@ public sealed class EndpointTelemetryStore(AdminStore admins, AlertStore alerts,
             """;
         await create.ExecuteNonQueryAsync(cancellationToken);
         await SoftwareInventoryWriter.InitializeAsync(connection, time.GetUtcNow(), cancellationToken);
+        await LocalAdministratorHistory.InitializeAsync(connection, time.GetUtcNow(), cancellationToken);
     }
 
     internal async Task<string?> BackfillSoftwareInventoryBatchAsync(string afterEndpoint, CancellationToken cancellationToken)
@@ -80,7 +81,9 @@ public sealed class EndpointTelemetryStore(AdminStore admins, AlertStore alerts,
         await connection.OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: false);
         var endpoint = report.EndpointId.ToString("D");
-        var receivedUtc = time.GetUtcNow();
+        var receivedUtc = time.GetUtcNow().ToUniversalTime();
+        var administratorComparison = await LocalAdministratorHistory.CompareAsync(connection, transaction, report,
+            receivedUtc, cancellationToken);
         // A first live report can arrive before the background upgrade projection reaches this endpoint.
         await SoftwareInventoryWriter.SeedLegacyBeforeAsync(connection, transaction, report, cancellationToken);
         await using var upsert = connection.CreateCommand();
@@ -104,6 +107,7 @@ public sealed class EndpointTelemetryStore(AdminStore admins, AlertStore alerts,
         var stored = await upsert.ExecuteNonQueryAsync(cancellationToken) == 1;
         if (stored)
         {
+            await LocalAdministratorHistory.RecordAsync(connection, transaction, report, receivedUtc, administratorComparison, cancellationToken);
             await SoftwareInventoryWriter.RecordAsync(connection, transaction, report, receivedUtc, cancellationToken);
             var findings = rules.Evaluate(report).ToList();
             // TASK-030: the report's programs and the latest inventory's Windows release against the feed in use.

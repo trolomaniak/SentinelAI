@@ -102,6 +102,8 @@ internal static class OperatorAccessApiTests
             readerToken, new { status = "resolved", expectedVersion = 1 });
         foreach (var bearer in new[] { readerToken, techToken })
         {
+            // Both members of the read policy reach the device lookup for an unknown endpoint.
+            await ExpectAsync(client, HttpMethod.Get, $"/api/windows-controls/{Guid.NewGuid():D}", HttpStatusCode.NotFound, bearer);
             await ExpectAsync(client, HttpMethod.Get, Accounts, HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/audit", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/diagnostics", HttpStatusCode.Forbidden, bearer);

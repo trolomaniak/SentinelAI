@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SentinelAI.Contracts.SecurityEvents;
+using SentinelAI.Contracts.WindowsControls;
 
 namespace SentinelAI.Contracts.EndpointTelemetry;
 
@@ -22,6 +23,7 @@ public sealed record EndpointTelemetryReport(
     SecurityServicesTelemetry Services,
     InstalledSoftwareTelemetry Software)
 {
+    public WindowsControlTelemetry? WindowsControls { get; init; }
     public override string ToString() => nameof(EndpointTelemetryReport);
 }
 
@@ -215,7 +217,8 @@ public static class EndpointTelemetryContract
 
         return IsValid(report.BitLocker) && IsValid(report.Antivirus) && IsValid(report.Defender) &&
                IsValid(report.LocalAdministrators) && IsValid(report.WindowsUpdate, report.CollectedUtc) &&
-               IsValid(report.PendingReboot) && IsValid(report.Services) && IsValid(report.Software);
+               IsValid(report.PendingReboot) && IsValid(report.Services) && IsValid(report.Software) &&
+               (report.WindowsControls is null || WindowsControlContract.IsValid(report.WindowsControls, report.CollectedUtc));
     }
 
     public static bool IsValid(BitLockerTelemetry? section) => section is not null &&

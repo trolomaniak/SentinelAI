@@ -316,6 +316,70 @@
                                           AutomationProperties.AutomationId="DeviceTelemetryFacts" />
                         </StackPanel>
                     </Border>
+                    <Expander Header="{loc:T 'Windows controls'}" Margin="0,16,0,0"
+                              AutomationProperties.AutomationId="WindowsControlsPanel" AutomationProperties.Name="{loc:T 'Windows controls'}">
+                        <Expander.Style>
+                            <Style TargetType="Expander">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasWindowsControlsClient}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Expander.Style>
+                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,8,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{Binding WindowsControlsStatusText}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
+                                           Margin="0,0,0,8" AutomationProperties.AutomationId="WindowsControlsStatus" AutomationProperties.LiveSetting="Polite" />
+                                <Button Content="{loc:T 'Refresh'}" Click="OnRefreshWindowsControls" IsEnabled="{Binding CanRefreshWindowsControls}"
+                                        HorizontalAlignment="Left" Margin="0,0,0,12" AutomationProperties.AutomationId="RefreshWindowsControls"
+                                        AutomationProperties.Name="{loc:T 'Refresh Windows controls'}" />
+                                <ItemsControl ItemsSource="{Binding WindowsControls.Facts}" ItemTemplate="{StaticResource DeviceFactTemplate}"
+                                              AutomationProperties.AutomationId="WindowsControlFacts" />
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding WindowsControls}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="{loc:T 'Local Administrators membership changes'}" FontSize="17" FontWeight="SemiBold"
+                                               TextWrapping="Wrap" Margin="0,8,0,8" AutomationProperties.AutomationId="LocalAdministratorChangesHeading" />
+                                    <TextBlock Text="{Binding WindowsControls.HistoryStatusText}" Foreground="{DynamicResource SecondaryTextBrush}"
+                                               TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="LocalAdministratorChangesCoverage"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button Content="{loc:T 'Previous'}" Click="OnPreviousWindowsControlsPage" IsEnabled="{Binding CanPreviousWindowsControlsPage}"
+                                                Margin="0,0,8,4" AutomationProperties.AutomationId="PreviousLocalAdministratorChanges"
+                                                AutomationProperties.Name="{loc:T 'Previous changes page'}" />
+                                        <Button Content="{loc:T 'Next'}" Click="OnNextWindowsControlsPage" IsEnabled="{Binding CanNextWindowsControlsPage}"
+                                                Margin="0,0,8,4" AutomationProperties.AutomationId="NextLocalAdministratorChanges"
+                                                AutomationProperties.Name="{loc:T 'Next changes page'}" />
+                                        <TextBlock Text="{Binding WindowsControls.PageText}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                                   AutomationProperties.AutomationId="LocalAdministratorChangesPage" AutomationProperties.LiveSetting="Polite" />
+                                    </WrapPanel>
+                                    <ItemsControl ItemsSource="{Binding WindowsControls.Changes}" AutomationProperties.AutomationId="LocalAdministratorChanges">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Expander Margin="0,0,0,8" AutomationProperties.Name="{Binding ObservationText}">
+                                                    <Expander.Header>
+                                                        <TextBlock Text="{Binding ObservationText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                    </Expander.Header>
+                                                    <StackPanel Margin="16,4,0,8">
+                                                        <TextBlock Text="{Binding ReceivedText}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{loc:T 'Added members'}" FontWeight="SemiBold" Margin="0,8,0,2" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding AddedText}" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{loc:T 'Removed members'}" FontWeight="SemiBold" Margin="0,8,0,2" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding RemovedText}" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Expander>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Expander>
                     <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,16,0,0"
                             DataContext="{Binding DefenderDetections, RelativeSource={RelativeSource AncestorType=Window}}"
                             AutomationProperties.AutomationId="DeviceDefenderHistory">

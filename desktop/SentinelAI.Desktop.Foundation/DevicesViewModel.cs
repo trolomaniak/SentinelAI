@@ -13,7 +13,7 @@ public enum DeviceSortColumn { Name, OperatingSystem, Health, LastSeen, Inventor
 /// pages. Calls should originate on the UI context; async completions retain that context.
 /// The authentication owner calls Clear on sign-out and owns the shared client lifetime.
 /// </summary>
-public sealed class DevicesViewModel : INotifyPropertyChanged, IDisposable
+public sealed partial class DevicesViewModel : INotifyPropertyChanged, IDisposable
 {
     public const int PageSize = 100;
     private readonly object _gate = new();
@@ -304,6 +304,8 @@ public sealed class DevicesViewModel : INotifyPropertyChanged, IDisposable
                     _detail = new EndpointPresentation(result.Value);
                     _detailState = DeviceDetailState.Ready;
                     _detailStatusText = _detail.InventoryStatusText;
+                    if (_client is IWindowsControlsClient controls)
+                        _ = StartWindowsControlsLocked(controls, endpointId, 0);
                 }
                 else
                 {
@@ -413,6 +415,7 @@ public sealed class DevicesViewModel : INotifyPropertyChanged, IDisposable
         _detail = null;
         _detailState = DeviceDetailState.None;
         _detailStatusText = string.Empty;
+        ClearWindowsControlsLocked();
     }
 
     private void ClearRowsLocked()
@@ -478,7 +481,8 @@ public sealed class DevicesViewModel : INotifyPropertyChanged, IDisposable
             nameof(ListStatusText), nameof(DetailStatusText), nameof(ErrorText), nameof(IsLoading), nameof(IsLoadingDetail),
             nameof(IsShowingDetail), nameof(CanRefresh), nameof(TotalDevices), nameof(FilteredCount), nameof(TotalPages),
             nameof(PageNumber), nameof(PageIndex), nameof(CanPreviousPage), nameof(CanNextPage), nameof(SearchText),
-            nameof(HealthFilter), nameof(SortBy), nameof(SortDescending)
+            nameof(HealthFilter), nameof(SortBy), nameof(SortDescending), nameof(WindowsControls), nameof(WindowsControlsStatusText),
+            nameof(CanRefreshWindowsControls), nameof(CanPreviousWindowsControlsPage), nameof(CanNextWindowsControlsPage)
         }) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
     }
 }
