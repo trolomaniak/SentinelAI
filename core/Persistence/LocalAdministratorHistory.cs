@@ -30,9 +30,10 @@ internal static class LocalAdministratorHistory
             ON LocalAdministratorChanges(ReceivedUtcTicks, EndpointId, CollectedUtcTicks);
         CREATE TABLE IF NOT EXISTS LocalAdministratorContinuity (
             EndpointId TEXT NOT NULL PRIMARY KEY REFERENCES EndpointEnrollments(EndpointId) ON DELETE CASCADE,
-            PreviousCollectedUtcTicks INTEGER NOT NULL,
+            PreviousCollectedUtcTicks INTEGER,
             CollectedUtcTicks INTEGER NOT NULL,
-            CHECK (PreviousCollectedUtcTicks > 0 AND PreviousCollectedUtcTicks < CollectedUtcTicks)
+            CHECK (CollectedUtcTicks > 0 AND (PreviousCollectedUtcTicks IS NULL OR
+                (PreviousCollectedUtcTicks > 0 AND PreviousCollectedUtcTicks < CollectedUtcTicks)))
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS LocalAdministratorRecovery (
             Singleton INTEGER NOT NULL PRIMARY KEY CHECK (Singleton = 1),
@@ -75,10 +76,14 @@ internal static class LocalAdministratorHistory
         DateTimeOffset earlierReceipt;
         string[] previous;
         await using (var query = Command(connection, transaction, """
-            SELECT CollectedUtcTicks, ReceivedUtcTicks, json_extract(ReportJson, '$.localAdministrators')
-            FROM EndpointSecurityTelemetry
-            WHERE EndpointId = $endpoint AND CollectedUtcTicks < $current AND json_valid(ReportJson);
-            """, ("$endpoint", report.EndpointId.ToString("D")), ("$current", report.CollectedUtc.UtcTicks)))
+            SELECT t.CollectedUtcTicks, t.ReceivedUtcTicks, json_extract(t.ReportJson, '$.localAdministrators')
+            FROM EndpointSecurityTelemetry t JOIN LocalAdministratorContinuity c
+                ON c.EndpointId = t.EndpointId AND c.CollectedUtcTicks = t.CollectedUtcTicks
+            WHERE t.EndpointId = $endpoint AND t.CollectedUtcTicks < $current AND json_valid(t.ReportJson)
+                AND typeof(t.CollectedUtcTicks) = 'integer' AND typeof(t.ReceivedUtcTicks) = 'integer'
+                AND t.CollectedUtcTicks > $epoch AND t.CollectedUtcTicks <= t.ReceivedUtcTicks AND t.ReceivedUtcTicks <= $now;
+            """, ("$endpoint", report.EndpointId.ToString("D")), ("$current", report.CollectedUtc.UtcTicks),
+            ("$epoch", DateTimeOffset.UnixEpoch.UtcTicks), ("$now", received.UtcTicks)))
         await using (var reader = await query.ExecuteReaderAsync(token))
         {
             if (!await reader.ReadAsync(token) || reader.IsDBNull(2)) return null;
@@ -101,41 +106,33 @@ internal static class LocalAdministratorHistory
     {
         var id = report.EndpointId.ToString("D");
         await PruneExpiredAsync(connection, transaction, received, token);
-        if (comparison is null)
+        // This marker identifies samples observed by the live Core. Restore clears it before Core starts.
+        await using (var continuity = Command(connection, transaction, """
+            INSERT INTO LocalAdministratorContinuity (EndpointId, PreviousCollectedUtcTicks, CollectedUtcTicks)
+                VALUES ($endpoint, $previous, $collected)
+            ON CONFLICT (EndpointId) DO UPDATE SET PreviousCollectedUtcTicks = excluded.PreviousCollectedUtcTicks,
+                CollectedUtcTicks = excluded.CollectedUtcTicks;
+            """, ("$endpoint", id), ("$previous", (object?)comparison?.PreviousCollectedUtc.UtcTicks ?? DBNull.Value),
+            ("$collected", report.CollectedUtc.UtcTicks)))
         {
-            await using var reset = Command(connection, transaction,
-                "DELETE FROM LocalAdministratorContinuity WHERE EndpointId = $endpoint;", ("$endpoint", id));
-            await reset.ExecuteNonQueryAsync(token);
-        }
-        else
-        {
-            await using var continuity = Command(connection, transaction, """
-                INSERT INTO LocalAdministratorContinuity (EndpointId, PreviousCollectedUtcTicks, CollectedUtcTicks)
-                    VALUES ($endpoint, $previous, $collected)
-                ON CONFLICT (EndpointId) DO UPDATE SET PreviousCollectedUtcTicks = excluded.PreviousCollectedUtcTicks,
-                    CollectedUtcTicks = excluded.CollectedUtcTicks;
-                """, ("$endpoint", id), ("$previous", comparison.PreviousCollectedUtc.UtcTicks),
-                ("$collected", report.CollectedUtc.UtcTicks));
             await continuity.ExecuteNonQueryAsync(token);
-
-            if (comparison.Added.Length != 0 || comparison.Removed.Length != 0)
-            {
-                await using var change = Command(connection, transaction, """
-                    INSERT INTO LocalAdministratorChanges (EndpointId, PreviousCollectedUtcTicks, CollectedUtcTicks,
-                        ReceivedUtcTicks, AddedSidsJson, RemovedSidsJson)
-                    VALUES ($endpoint, $previous, $collected, $received, $added, $removed);
-                    DELETE FROM LocalAdministratorChanges WHERE EndpointId = $endpoint AND CollectedUtcTicks < (
-                        SELECT CollectedUtcTicks FROM LocalAdministratorChanges WHERE EndpointId = $endpoint
-                        ORDER BY CollectedUtcTicks DESC LIMIT 1 OFFSET $lastEndpoint
-                    );
-                    """, ("$endpoint", id), ("$previous", comparison.PreviousCollectedUtc.UtcTicks),
-                    ("$collected", report.CollectedUtc.UtcTicks), ("$received", received.UtcTicks),
-                    ("$added", JsonSerializer.Serialize(comparison.Added)), ("$removed", JsonSerializer.Serialize(comparison.Removed)),
-                    ("$lastEndpoint", MaximumChangesPerEndpoint - 1));
-                await change.ExecuteNonQueryAsync(token);
-                await PruneTotalAsync(connection, transaction, token);
-            }
         }
+
+        if (comparison is null || comparison.Added.Length + comparison.Removed.Length == 0) return;
+        await using var change = Command(connection, transaction, """
+            INSERT INTO LocalAdministratorChanges (EndpointId, PreviousCollectedUtcTicks, CollectedUtcTicks,
+                ReceivedUtcTicks, AddedSidsJson, RemovedSidsJson)
+            VALUES ($endpoint, $previous, $collected, $received, $added, $removed);
+            DELETE FROM LocalAdministratorChanges WHERE EndpointId = $endpoint AND CollectedUtcTicks < (
+                SELECT CollectedUtcTicks FROM LocalAdministratorChanges WHERE EndpointId = $endpoint
+                ORDER BY CollectedUtcTicks DESC LIMIT 1 OFFSET $lastEndpoint
+            );
+            """, ("$endpoint", id), ("$previous", comparison.PreviousCollectedUtc.UtcTicks),
+            ("$collected", report.CollectedUtc.UtcTicks), ("$received", received.UtcTicks),
+            ("$added", JsonSerializer.Serialize(comparison.Added)), ("$removed", JsonSerializer.Serialize(comparison.Removed)),
+            ("$lastEndpoint", MaximumChangesPerEndpoint - 1));
+        await change.ExecuteNonQueryAsync(token);
+        await PruneTotalAsync(connection, transaction, token);
     }
 
     internal static async Task<string> CoverageAsync(SqliteConnection connection, SqliteTransaction transaction,
@@ -203,10 +200,10 @@ internal static class LocalAdministratorHistory
             SELECT 1 FROM LocalAdministratorContinuity c
             WHERE typeof(c.EndpointId) <> 'text' OR length(c.EndpointId) <> 36
                 OR NOT EXISTS (SELECT 1 FROM EndpointEnrollments e WHERE e.EndpointId = c.EndpointId)
-                OR typeof(c.PreviousCollectedUtcTicks) <> 'integer' OR typeof(c.CollectedUtcTicks) <> 'integer'
-                OR c.PreviousCollectedUtcTicks <= $first OR c.CollectedUtcTicks > $last
-                OR c.PreviousCollectedUtcTicks >= c.CollectedUtcTicks
-                OR c.CollectedUtcTicks - c.PreviousCollectedUtcTicks > $fresh
+                OR typeof(c.CollectedUtcTicks) <> 'integer' OR c.CollectedUtcTicks <= $first OR c.CollectedUtcTicks > $last
+                OR (c.PreviousCollectedUtcTicks IS NOT NULL AND (typeof(c.PreviousCollectedUtcTicks) <> 'integer'
+                    OR c.PreviousCollectedUtcTicks <= $first OR c.PreviousCollectedUtcTicks >= c.CollectedUtcTicks
+                    OR c.CollectedUtcTicks - c.PreviousCollectedUtcTicks > $fresh))
             UNION ALL
             SELECT 1 FROM LocalAdministratorContinuity GROUP BY EndpointId HAVING COUNT(*) > 1
             UNION ALL

@@ -63,6 +63,18 @@ internal static class LocalAdministratorHistoryTests
                 await ReadAsync() is { HistoryCoverage: "continuous", Total: 1 },
                 "Ordering and classification produced a false membership change.");
 
+            await using (var connection = await OpenAsync(database))
+            await using (var legacy = connection.CreateCommand())
+            {
+                legacy.CommandText = "UPDATE EndpointSecurityTelemetry SET ReceivedUtcTicks = $invalid WHERE EndpointId = $endpoint;";
+                legacy.Parameters.AddWithValue("$invalid", long.MaxValue);
+                legacy.Parameters.AddWithValue("$endpoint", endpoint.ToString("D"));
+                await legacy.ExecuteNonQueryAsync();
+            }
+            await WriteNextAsync([SecondSid, ThirdSid]);
+            Check(await ReadAsync() is { HistoryCoverage: "partial", Total: 1 },
+                "An invalid legacy receipt blocked a new report or fabricated a membership difference.");
+
             await WriteNextAsync([SecondSid, "S-1-5-21-1700-1700-1700-01002"]);
             Check(await ReadAsync() is { HistoryCoverage: "partial", Total: 1 },
                 "A noncanonical spelling created a false membership difference.");
@@ -96,11 +108,12 @@ internal static class LocalAdministratorHistoryTests
             await using (var connection = await OpenAsync(database))
             {
                 using var transaction = connection.BeginTransaction(deferred: false);
-                await LocalAdministratorHistory.PrepareForRecoveryAsync(connection, transaction, clock.UtcNow, default);
+                // The restore clock can lag behind retained timestamps after a system clock adjustment.
+                await LocalAdministratorHistory.PrepareForRecoveryAsync(connection, transaction, clock.UtcNow.AddMinutes(-2), default);
                 transaction.Commit();
             }
             await WriteNextAsync([ThirdSid]);
-            Check(await ReadAsync() is { HistoryCoverage: "partial", Total: 2 }, "Restored data supplied a false comparison before audit commit.");
+            Check(await ReadAsync() is { HistoryCoverage: "partial", Total: 2 }, "Restored data supplied a false comparison after clock rollback and before audit commit.");
             await WriteNextAsync([FirstSid]);
             Check(await ReadAsync() is { HistoryCoverage: "continuous", Total: 3 }, "Fresh measurements did not resume comparison after restore.");
 
