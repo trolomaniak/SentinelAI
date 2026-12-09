@@ -7,6 +7,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using Microsoft.Win32;
 using SentinelAI.Contracts.EndpointTelemetry;
+using SentinelAI.Contracts.WindowsControls;
 using SentinelAI.WindowsMaintenance;
 
 namespace SentinelAI.Agent;
@@ -18,7 +19,7 @@ namespace SentinelAI.Agent;
 /// values named here are read. Each method may throw; the collector classifies the failure.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsEndpointTelemetrySource : IEndpointTelemetrySource
+public sealed partial class WindowsEndpointTelemetrySource : IEndpointTelemetrySource, IWindowsControlTelemetrySource
 {
     internal const string BitLockerNamespace = @"root\CIMV2\Security\MicrosoftVolumeEncryption";
     internal const string DefenderNamespace = @"root\Microsoft\Windows\Defender";
@@ -65,23 +66,30 @@ public sealed class WindowsEndpointTelemetrySource : IEndpointTelemetrySource
         };
     }
 
-    public DefenderTelemetry ReadDefender()
+    public DefenderTelemetry ReadDefender() => ReadDefenderStatus(DateTimeOffset.UtcNow).Status;
+
+    DefenderObservation IWindowsControlTelemetrySource.ReadDefenderStatus(DateTimeOffset collectedUtc) => ReadDefenderStatus(collectedUtc);
+
+    private static DefenderObservation ReadDefenderStatus(DateTimeOffset collectedUtc)
     {
         var rows = WmiQuery.Run(DefenderNamespace, "SELECT * FROM MSFT_MpComputerStatus",
-            ["AMRunningMode", "AntivirusEnabled", "RealTimeProtectionEnabled", "IsTamperProtected", "AntivirusSignatureAge"],
+            ["AMRunningMode", "AntivirusEnabled", "RealTimeProtectionEnabled", "IsTamperProtected", "AntivirusSignatureAge",
+             "AntivirusSignatureVersion", "AntivirusSignatureLastUpdated", "DefenderSignaturesOutOfDate"],
             maximumRows: 1, packetPrivacy: false);
         if (rows.Count == 0)
         {
-            return new DefenderTelemetry(TelemetryAvailability.Unavailable);
+            return new(new DefenderTelemetry(TelemetryAvailability.Unavailable), new DefenderDefinitionsTelemetry(TelemetryAvailability.Unavailable));
         }
 
         var row = rows[0];
-        return new DefenderTelemetry(TelemetryAvailability.Collected,
+        var status = new DefenderTelemetry(TelemetryAvailability.Collected,
             EndpointTelemetryNormalizer.DefenderRunningMode(row["AMRunningMode"]),
             EndpointTelemetryNormalizer.Boolean(row["AntivirusEnabled"]),
             EndpointTelemetryNormalizer.Boolean(row["RealTimeProtectionEnabled"]),
             EndpointTelemetryNormalizer.Boolean(row["IsTamperProtected"]),
             EndpointTelemetryNormalizer.SignatureAgeDays(row["AntivirusSignatureAge"]));
+        return new(status, WindowsControlTelemetryNormalizer.DefenderDefinitions(row["AntivirusSignatureVersion"],
+            row["AntivirusSignatureLastUpdated"], row["DefenderSignaturesOutOfDate"], status, collectedUtc));
     }
 
     public LocalAdministratorsTelemetry ReadLocalAdministrators()

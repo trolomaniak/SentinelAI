@@ -182,6 +182,7 @@ internal static partial class Program
         await AuthenticationViewsAsync();
         await OperatorAuthenticationViewsAsync();
         await DevicesViewsAsync();
+        await WindowsControlsViewsAsync();
         await AlertsViewsAsync();
         await RiskReportsViewsAsync();
         await RiskHistoryViewsAsync();

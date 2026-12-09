@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SentinelAI.Core;
+using SentinelAI.Core.Backups;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Recovery;
 
@@ -40,18 +41,7 @@ internal static class BackupDatabaseTests
                 await app.StartAsync();
                 var store = app.Services.GetRequiredService<EnrollmentStore>();
                 identity = await store.GetCoreIdentityAsync();
-                await using var source = new SqliteConnection(new SqliteConnectionStringBuilder
-                {
-                    DataSource = app.Services.GetRequiredService<AdminStore>().DatabasePath,
-                    Mode = SqliteOpenMode.ReadOnly, Pooling = false
-                }.ToString());
-                await source.OpenAsync();
-                await using var target = new SqliteConnection(new SqliteConnectionStringBuilder
-                {
-                    DataSource = snapshot, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false
-                }.ToString());
-                await target.OpenAsync();
-                source.BackupDatabase(target);
+                await new SqliteBackupSnapshotSource(app.Services.GetRequiredService<AdminStore>()).CreateAsync(snapshot, default);
                 await app.StopAsync();
             }
             var original = SHA256.HashData(await File.ReadAllBytesAsync(snapshot));

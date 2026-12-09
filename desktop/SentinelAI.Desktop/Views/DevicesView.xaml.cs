@@ -147,6 +147,21 @@ public partial class DevicesView : UserControl
 
     private void OnCloseDefenderTimeline(object sender, RoutedEventArgs e) => DefenderDetections?.CloseTimeline();
 
+    private async void OnRefreshWindowsControls(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.RefreshWindowsControlsAsync();
+    }
+
+    private async void OnPreviousWindowsControlsPage(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.PreviousWindowsControlsPageAsync();
+    }
+
+    private async void OnNextWindowsControlsPage(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.NextWindowsControlsPageAsync();
+    }
+
     private async void OnCreateDefenderCase(object sender, RoutedEventArgs e)
     {
         if (IsLoaded && Window.GetWindow(this)?.DataContext is ShellViewModel { CanEditTriage: true } &&

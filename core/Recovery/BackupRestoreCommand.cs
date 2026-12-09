@@ -334,6 +334,7 @@ internal static class BackupRestoreCommand
             await connection.OpenAsync(cancellationToken);
             using var transaction = connection.BeginTransaction(deferred: false);
             await SentinelAI.Core.Notifications.NotificationStore.SuppressAfterRecoveryAsync(connection, transaction, cancellationToken);
+            await LocalAdministratorHistory.PrepareForRecoveryAsync(connection, transaction, DateTimeOffset.UtcNow, cancellationToken);
             await using (var command = connection.CreateCommand())
             {
                 command.Transaction = transaction;

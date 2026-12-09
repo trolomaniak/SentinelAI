@@ -262,7 +262,11 @@ public partial class MainWindow : Window
             if (_viewModel.CurrentPage.Id != PageId.Reports) Reports?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.SecurityProfiles) SecurityProfiles?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.Risk) Risk?.LeaveHistory();
-            if (_viewModel.CurrentPage.Id != PageId.Devices) DefenderDetections?.Clear();
+            if (_viewModel.CurrentPage.Id != PageId.Devices)
+            {
+                if (Devices is { IsShowingDetail: true } devices) devices.CloseDetail();
+                DefenderDetections?.Clear();
+            }
             if (_viewModel.CurrentPage.Id != PageId.Alerts) AiExplanation?.SetAlert(null);
             SetPagePresentation();
             if (!_changingWorkspaceAccess) RefreshCurrentPage();

@@ -243,7 +243,7 @@ public static class EndpointTelemetryNormalizer
         return trimmed is not null && SecurityEventContract.IsBoundedText(trimmed, maximum) ? trimmed : null;
     }
 
-    private static long? AsInteger(object? value) => value switch
+    internal static long? AsInteger(object? value) => value switch
     {
         int number => number,
         uint number => number,

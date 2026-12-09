@@ -114,6 +114,7 @@ internal static class CoreBackupDatabase
             await OperatorAccountStore.ValidateBackupAsync(connection, cancellationToken);
             await OperatorAuditStore.ValidateBackupAsync(connection, cancellationToken);
             await FleetStore.ValidateBackupAsync(connection, cancellationToken);
+            await LocalAdministratorHistory.ValidateBackupAsync(connection, cancellationToken);
             await using (var check = connection.CreateCommand())
             {
                 check.CommandText = "PRAGMA foreign_key_check;";

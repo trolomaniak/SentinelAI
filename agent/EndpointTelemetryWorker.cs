@@ -183,5 +183,9 @@ public sealed class EndpointTelemetryWorker(
         $"defender={report.Defender.Availability}, localAdministrators={report.LocalAdministrators.Availability}, " +
         $"updatePolicy={report.WindowsUpdate.PolicyAvailability}, updateResults={report.WindowsUpdate.ResultsAvailability}, " +
         $"pendingReboot={report.PendingReboot.Availability}, services={report.Services.Availability}, " +
-        $"software={report.Software.Availability}";
+        $"software={report.Software.Availability}" + (report.WindowsControls is { } controls
+            ? $", asr={controls.Asr.Availability}, secureBoot={controls.SecureBoot.Availability}, " +
+              $"tpm={controls.Tpm.Availability}, credentialGuard={controls.CredentialGuard.Availability}, " +
+              $"defenderDefinitions={controls.DefenderDefinitions.Availability}"
+            : string.Empty);
 }

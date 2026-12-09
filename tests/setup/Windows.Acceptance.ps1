@@ -758,6 +758,27 @@ function Get-AgentTelemetry([Guid]$EndpointId) {
     $detail = Invoke-SetupCoreRequest ('/api/admin/devices/' + $EndpointId.ToString('D')) 'GET' $null $script:accessToken | ConvertFrom-Json
     return $detail.securityTelemetry
 }
+function Wait-AgentWindowsControls([Guid]$EndpointId, [DateTimeOffset]$SinceUtc) {
+    $path = '/api/windows-controls/' + $EndpointId.ToString('D')
+    Wait-SetupAcceptance {
+        $candidate = Invoke-SetupCoreRequest $path 'GET' $null $script:accessToken | ConvertFrom-Json
+        $collected = [DateTimeOffset]::MinValue
+        $candidate.PSObject.Properties['controls'] -and $null -ne $candidate.controls -and
+            [Guid]$candidate.endpointId -eq $EndpointId -and [string]$candidate.freshness -ceq 'current' -and
+            [DateTimeOffset]::TryParse([string]$candidate.collectedUtc, [ref]$collected) -and $collected -ge $SinceUtc
+    } 'The enrolled Agent did not deliver the Windows controls observation.' $script:TimeoutSeconds
+    $view = Invoke-SetupCoreRequest $path 'GET' $null $script:accessToken | ConvertFrom-Json
+    $telemetry = Get-AgentTelemetry $EndpointId
+    Assert-SetupAcceptance ($null -eq $telemetry.PSObject.Properties['windowsControls']) 'The legacy device view exposed the new Windows controls fields.'
+    $states = @('collected', 'unsupported', 'accessDenied', 'unavailable')
+    $sources = @('asr', 'secureBoot', 'tpm', 'credentialGuard', 'defenderDefinitions')
+    foreach ($source in $sources) {
+        Assert-SetupAcceptance ($states -ccontains [string]$view.controls.$source.availability) ('Unexpected Windows controls availability for ' + $source + '.')
+    }
+    Write-Output ('Installed Agent Windows controls sources: ' + (($sources | ForEach-Object {
+        $_ + '=' + [string]$view.controls.$_.availability
+    }) -join ', '))
+}
 function Assert-SetupWindowsMaintenanceTask([string]$Name, [string]$Updater, [string]$Product) {
     $tasks = @(Get-ScheduledTask -TaskPath $script:maintenanceTaskPath -TaskName $Name -ErrorAction SilentlyContinue)
     $user = if ($tasks.Count -eq 1) { [string]$tasks[0].Principal.UserId } else { '' }
@@ -1083,6 +1104,7 @@ function Test-SetupLocalNetwork {
         $networkEndpoint = [Guid]::ParseExact([IO.File]::ReadAllText($endpointFile).Trim(), 'D')
         Wait-ExactEndpoint $networkEndpoint $since
         Wait-SetupAcceptance { $null -ne (Get-AgentTelemetry $networkEndpoint) } 'The pinned Agent did not deliver endpoint telemetry over the local-network listener.' $script:TimeoutSeconds
+        Wait-AgentWindowsControls $networkEndpoint $since
         Wait-AgentWindowsMaintenance $networkEndpoint
         Wait-SetupAcceptance { @(Get-AgentEventSources $networkEndpoint).Count -gt 0 } 'The pinned Agent did not deliver security events over the local-network listener.' $script:TimeoutSeconds
         Assert-SetupAcceptance ((Get-SetupDeviceCount) -eq $before + 1) 'The local-network Agent did not appear as one more endpoint.'
@@ -1449,6 +1471,7 @@ try {
     Write-Output ('Installed Agent telemetry sources: ' + ((@('bitLocker', 'antivirus', 'defender', 'localAdministrators', 'pendingReboot', 'services', 'software') |
         ForEach-Object { $_ + '=' + [string]$telemetry.$_.availability }) -join ', ') + ', updatePolicy=' + [string]$telemetry.windowsUpdate.policyAvailability +
         ', updateResults=' + [string]$telemetry.windowsUpdate.resultsAvailability)
+    Wait-AgentWindowsControls $endpointId $installationSince
     Assert-SetupWindowsMaintenanceTask $centralMaintenanceTaskName (Join-Path $updaterCode 'SentinelAI.Updater.exe') 'central'
     Wait-AgentWindowsMaintenance $endpointId $centralMaintenanceDirectory $installationSince $installationSince -TaskName $centralMaintenanceTaskName
     Test-SetupLocalNetwork

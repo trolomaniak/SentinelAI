@@ -94,6 +94,7 @@ try
     var telemetryChecks = await EndpointTelemetryTests.RunAsync(Path.Combine(testDirectory, "telemetry"));
     Console.WriteLine($"Endpoint telemetry tests passed ({telemetryChecks} checks: contract, normalization, bounded " +
                       "collection, delivery schedule and real Core delivery).");
+    await WindowsControlTelemetryTests.RunAsync();
     await WindowsMaintenanceTests.RunAsync();
     Console.WriteLine("Agent heartbeat, posture monitoring, security event and endpoint telemetry tests passed.");
 }
