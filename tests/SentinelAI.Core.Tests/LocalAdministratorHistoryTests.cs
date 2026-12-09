@@ -6,6 +6,7 @@ using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.WindowsControls;
 using SentinelAI.Core;
 using SentinelAI.Core.Auditing;
+using SentinelAI.Core.Backups;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Recovery;
 
@@ -132,7 +133,7 @@ internal static class LocalAdministratorHistoryTests
                 && WindowsControlContract.IsValid(page) && page.Changes[0].CollectedUtc < (await ReadAsync()).Changes[0].CollectedUtc,
                 "Bounded history lost its count, ordering or page size.");
 
-            await VerifyBackupAsync(database, directory.FullName);
+            await VerifyBackupAsync(core.Services.GetRequiredService<AdminStore>(), directory.FullName);
             clock.Advance(TimeSpan.FromDays(31));
             Check(await ReadAsync() is { HistoryCoverage: "partial", Total: 0 },
                 "Old membership evidence escaped the read-retention cutoff.");
@@ -168,16 +169,17 @@ internal static class LocalAdministratorHistoryTests
             new(Collected, sids.Length, sids.Select(sid => new LocalAdministratorMember(sid)).ToArray()),
             new(Unavailable, Unavailable), new(Unavailable), new(Unavailable), new(Unavailable));
 
-    private static async Task VerifyBackupAsync(string database, string directory)
+    private static async Task VerifyBackupAsync(AdminStore admins, string directory)
     {
+        var current = Path.Combine(directory, "synthetic-current.db");
         var old = Path.Combine(directory, "synthetic-old.db");
         var invalid = Path.Combine(directory, "synthetic-invalid.db");
-        await using (var live = await OpenAsync(database))
+        await new SqliteBackupSnapshotSource(admins).CreateAsync(current, default);
+        File.Copy(current, old);
+        File.Copy(current, invalid);
         await using (var previous = await OpenAsync(old))
         await using (var damaged = await OpenAsync(invalid))
         {
-            live.BackupDatabase(previous);
-            live.BackupDatabase(damaged);
             await using var remove = previous.CreateCommand();
             remove.CommandText = "DROP TABLE LocalAdministratorChanges; DROP TABLE LocalAdministratorContinuity; DROP TABLE LocalAdministratorRecovery;";
             await remove.ExecuteNonQueryAsync();
@@ -186,7 +188,7 @@ internal static class LocalAdministratorHistoryTests
             await corrupt.ExecuteNonQueryAsync();
         }
         _ = await CoreBackupDatabase.InspectAsync(old, default);
-        _ = await CoreBackupDatabase.InspectAsync(database, default);
+        _ = await CoreBackupDatabase.InspectAsync(current, default);
         try
         {
             _ = await CoreBackupDatabase.InspectAsync(invalid, default);
