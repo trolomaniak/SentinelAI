@@ -22,6 +22,8 @@ Editing either date, leaving Reports, signing out, losing the session or closing
 
 Generation uses local Core data and is available in Safe Mode. The HTML lists retained organization risk measurements from the selected UTC dates alongside a separately labeled current score and period incident activity. The report uses allowlisted evidence and encodes dynamic HTML. It excludes raw inventory, credentials, license material and status-history administrator identities. See [report semantics and privacy](REPORTING.md).
 
+**Pilot outcomes – management** and **Pilot outcomes – technical** use separate baseline and evaluation dates. Each period spans up to 90 UTC days and starts after the preceding period ends. The default uses the last two complete seven-day blocks. Choose a variant, confirm both date ranges in the result and use **Save HTML**. Changing the variant or any displayed date clears the prepared file and cancels pending work. The native saver derives the pilot filename from the variant and four dates. Pilot reports require a Core version that provides the pilot endpoint. [Method and limits](REPORTING.md#pilot-outcomes)
+
 ## Transport and memory bounds
 
 Passwords/bearers stay behind the existing authentication owner; views never receive a token or access SQLite. Requests use the fixed local origin and verified connected Core peer, with redirects, proxies, cookies and ambient authentication disabled. Risk strings render as native literal text.

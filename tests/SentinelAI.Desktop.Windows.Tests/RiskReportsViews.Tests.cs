@@ -3,11 +3,14 @@ using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using SentinelAI.Desktop;
 using SentinelAI.Desktop.Foundation;
+using SentinelAI.Desktop.Services;
 using SentinelAI.Desktop.Views;
+using SentinelAI.Localization;
 using SentinelAI.Scoring;
 
 internal static partial class Program
@@ -16,6 +19,8 @@ internal static partial class Program
     {
         await RiskViewsAsync();
         await ReportsViewsAsync();
+        foreach (var language in new[] { UiLanguage.English, UiLanguage.Polish })
+            await PilotReportsViewAsync(language);
         await WorkspaceSessionExpiryOrderingAsync();
     }
 
@@ -589,6 +594,115 @@ internal static partial class Program
         }
     }
 
+    private static async Task PilotReportsViewAsync(UiLanguage language)
+    {
+        var previousLanguage = Localizer.Current;
+        Localizer.Use(language);
+        using var health = new FakeCoreClient();
+        using var shell = new ShellViewModel(health, "pilot-reports-test");
+        using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true },
+            new FakeAdministratorSetup { Created = true });
+        var client = new NativeReportsClient();
+        var saver = new NativeReportSaver();
+        using var reports = new ReportsViewModel(client, saver, new NativeReportTimeProvider());
+        var window = new MainWindow(shell, auth, null, null, null, reports) { Width = 640, Height = 480 };
+        try
+        {
+            window.Show();
+            await WaitForAsync(() => auth.State == AuthenticationState.SignedOut, "Pilot Reports did not reach sign-in.");
+            shell.CurrentPage = shell.Pages.Single(page => page.Id == PageId.Reports);
+            auth.Username = "native-report-admin";
+            await auth.SignInAsync("Synthetic-Wpf-Pilot-Reports!".AsMemory());
+            await FlushAsync();
+            var view = Descendants<ReportsView>(window).Single();
+            var kind = ReportControl<ComboBox>(view, "ReportKind");
+            Ensure(kind.Items.Count == 3 && kind.SelectedItem is ReportKindChoice { Kind: ReportKind.Security } &&
+                !Descendants<DatePicker>(view).Any(picker => picker.IsVisible &&
+                    AutomationProperties.GetAutomationId(picker) is "ReportBaselineFromDate" or "ReportBaselineToDate"),
+                "Native Reports lost the security default or exposed pilot dates for that report.");
+
+            var baseline = new ReportDateRange(new(2025, 12, 1), new(2025, 12, 24));
+            var evaluation = new ReportDateRange(new(2026, 2, 1), new(2026, 2, 18));
+            var reportExamples = new[]
+            {
+                (ReportKind.PilotExecutive, "Pilot outcomes – management", "executive"),
+                (ReportKind.PilotTechnical, "Pilot outcomes – technical", "technical")
+            };
+            foreach (var (reportKind, label, filePart) in reportExamples)
+            {
+                var previousDocument = client.LastDocument;
+                var choice = kind.Items.Cast<ReportKindChoice>().Single(item => item.Kind == reportKind);
+                Ensure(choice.Label == Localizer.T(label) && (language == UiLanguage.English || choice.Label != label),
+                    "Native Reports did not localize a pilot report type.");
+                kind.BringIntoView();
+                kind.SetCurrentValue(Selector.SelectedItemProperty, choice);
+                kind.GetBindingExpression(Selector.SelectedItemProperty)?.UpdateSource();
+                await FlushAsync();
+                AssertInsideWindow(window, kind);
+                Ensure(Equals(kind.SelectedItem, choice) && reports.IsPilotReport && !reports.HasReport &&
+                    (previousDocument is null || previousDocument.ByteCount == 0) &&
+                    !ReportButton(view, "SaveReportButton").IsEnabled, "Switching a native report type retained a previous document.");
+
+                var baselineFrom = ReportControl<DatePicker>(view, "ReportBaselineFromDate");
+                var baselineTo = ReportControl<DatePicker>(view, "ReportBaselineToDate");
+                var evaluationFrom = ReportControl<DatePicker>(view, "ReportFromDate");
+                var evaluationTo = ReportControl<DatePicker>(view, "ReportToDate");
+                foreach (var picker in new[] { baselineFrom, baselineTo, evaluationFrom, evaluationTo })
+                {
+                    picker.BringIntoView();
+                    await FlushAsync();
+                    AssertInsideWindow(window, picker);
+                }
+                SetReportDate(baselineFrom, baseline.From.ToDateTime(TimeOnly.MinValue));
+                SetReportDate(evaluationFrom, evaluation.From.ToDateTime(TimeOnly.MinValue));
+                SetReportDate(evaluationTo, evaluation.To.ToDateTime(TimeOnly.MinValue));
+                SetReportDate(baselineTo, evaluation.From.ToDateTime(TimeOnly.MinValue));
+                await FlushAsync();
+                Ensure(!ReportButton(view, "GenerateReportButton").IsEnabled &&
+                    ReportControl<TextBlock>(view, "ReportValidationText").Text.Length > 0,
+                    "Native Reports permitted overlapping pilot periods.");
+                SetReportDate(baselineTo, baseline.To.ToDateTime(TimeOnly.MinValue));
+                await FlushAsync();
+
+                ReportButton(view, "GenerateReportButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForAsync(() => reports.CanSave, "The native pilot report could not be generated.");
+                await FlushAsync();
+                var filename = $"sentinelai-pilot-{filePart}-2025-12-01_2025-12-24-2026-02-01_2026-02-18.html";
+                var periodText = ReportControl<TextBlock>(view, "ReportPeriod").Text;
+                Ensure(client.PilotRequests.Last() == (reportKind, baseline, evaluation) && client.Periods.Count == 0 &&
+                    periodText == Localizer.F("Baseline {0}–{1} UTC · Evaluation {2}–{3} UTC",
+                        "2025-12-01", "2025-12-24", "2026-02-01", "2026-02-18") &&
+                    ReportControl<TextBlock>(view, "ReportFileName").Text == filename,
+                    "Native Reports did not preserve the requested periods, variant or filename.");
+                ReportButton(view, "SaveReportButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForAsync(() => saver.LastFileName == filename && !reports.IsSaving, "The native pilot report was not saved.");
+                Ensure(saver.LastContent?.SequenceEqual(NativeReportsClient.Content) == true && !Descendants<WebBrowser>(view).Any(),
+                    "Native Reports did not preserve the pilot report as an opaque attachment.");
+                var dialogSaver = new WindowsReportSaveService(() => window, (dialog, owner) =>
+                {
+                    Ensure(ReferenceEquals(owner, window), "The native pilot report save dialog was not owned by the Reports window.");
+                    Ensure(dialog.FileName == filename, "The native pilot report save dialog suggested the wrong HTML filename.");
+                    // WPF's DefaultExt setter removes the leading dot from the extension.
+                    Ensure(dialog.DefaultExt == "html" && dialog.AddExtension,
+                        "The native pilot report save dialog did not append the HTML extension by default.");
+                    Ensure(dialog.Title == Localizer.T("Save pilot outcomes report"),
+                        "The native pilot report save dialog lost its localized title.");
+                    Ensure(dialog.Filter == Localizer.T("HTML pilot outcomes report (*.html)|*.html"),
+                        "The native pilot report save dialog lost its localized HTML filter.");
+                    return false;
+                });
+                Ensure((await dialogSaver.SaveAsync(client.LastDocument!, default)).Outcome == ReportSaveOutcome.Cancelled,
+                    "Cancelling the native pilot report save dialog did not preserve the report.");
+            }
+            Ensure(client.PilotRequests.Count == 2 && saver.Calls == 2, "Native pilot generation and saving were not explicit.");
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Localizer.Use(previousLanguage);
+        }
+    }
+
     private static T RiskControl<T>(DependencyObject view, string id) where T : FrameworkElement => Descendants<T>(view)
         .Single(control => control.IsVisible && AutomationProperties.GetAutomationId(control) == id);
     private static Button RiskButton(RiskView view, string id) => RiskControl<Button>(view, id);
@@ -723,6 +837,7 @@ internal static partial class Program
     {
         public static readonly byte[] Content = Encoding.UTF8.GetBytes("<!doctype html><html><body>synthetic-report-script &lt;script&gt;literal&lt;/script&gt;</body></html>");
         public List<ReportDateRange> Periods { get; } = [];
+        public List<(ReportKind Kind, ReportDateRange Baseline, ReportDateRange Evaluation)> PilotRequests { get; } = [];
         public ReportOutcome Outcome = ReportOutcome.Success;
         public CancellationToken LastToken;
         public TaskCompletionSource<SecurityReportResult>? NextGeneration;
@@ -736,6 +851,16 @@ internal static partial class Program
             return Task.FromResult(Outcome == ReportOutcome.Success ? new SecurityReportResult(Outcome, Document(period)) : new(Outcome));
         }
         public SecurityReportDocument Document(ReportDateRange period) => LastDocument = new(period, Content);
+
+        public Task<SecurityReportResult> GeneratePilotReportAsync(ReportKind kind, ReportDateRange baseline,
+            ReportDateRange period, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            PilotRequests.Add((kind, baseline, period));
+            LastToken = token;
+            LastDocument = new(kind, baseline, period, Content);
+            return Task.FromResult(new SecurityReportResult(ReportOutcome.Success, LastDocument));
+        }
     }
 
     private sealed class NativeReportSaver : IReportSaveService

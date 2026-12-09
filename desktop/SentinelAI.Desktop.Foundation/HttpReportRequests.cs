@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -12,10 +11,28 @@ public sealed partial class HttpAuthenticationClient : IReportsClient
         "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
     private static readonly UTF8Encoding ReportUtf8 = new(false, true);
 
-    public async Task<SecurityReportResult> GenerateSecurityReportAsync(ReportDateRange period, CancellationToken cancellationToken)
+    public Task<SecurityReportResult> GenerateSecurityReportAsync(ReportDateRange period, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (period is null || !period.IsValid) return new(ReportOutcome.InvalidPeriod);
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<SecurityReportResult>(cancellationToken);
+        if (period is not { IsValid: true }) return Task.FromResult(new SecurityReportResult(ReportOutcome.InvalidPeriod));
+        var path = FormattableString.Invariant($"api/admin/reports/security?from={period.From:yyyy-MM-dd}&to={period.To:yyyy-MM-dd}");
+        return GenerateReportAsync(path, ReportKind.Security, null, period, cancellationToken);
+    }
+
+    public Task<SecurityReportResult> GeneratePilotReportAsync(ReportKind kind, ReportDateRange baseline, ReportDateRange period,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<SecurityReportResult>(cancellationToken);
+        if (kind.PilotVariant() is not { } variant || !ReportDateRange.AreValidPilotPeriods(baseline, period))
+            return Task.FromResult(new SecurityReportResult(ReportOutcome.InvalidPeriod));
+        var path = FormattableString.Invariant(
+            $"api/admin/reports/pilot?variant={variant}&baselineFrom={baseline.From:yyyy-MM-dd}&baselineTo={baseline.To:yyyy-MM-dd}&from={period.From:yyyy-MM-dd}&to={period.To:yyyy-MM-dd}");
+        return GenerateReportAsync(path, kind, baseline, period, cancellationToken);
+    }
+
+    private async Task<SecurityReportResult> GenerateReportAsync(string path, ReportKind kind, ReportDateRange? baseline,
+        ReportDateRange period, CancellationToken cancellationToken)
+    {
         Operation operation;
         byte[] token;
         lock (_gate)
@@ -41,7 +58,7 @@ public sealed partial class HttpAuthenticationClient : IReportsClient
                 SecurityReportResult result;
                 try
                 {
-                    result = await RequestSecurityReportAsync(period, token, operation.Token).ConfigureAwait(false);
+                    result = await RequestReportAsync(path, kind, baseline, period, token, operation.Token).ConfigureAwait(false);
                     document = result.Document;
                 }
                 catch (OperationCanceledException)
@@ -85,14 +102,12 @@ public sealed partial class HttpAuthenticationClient : IReportsClient
         }
     }
 
-    private async Task<SecurityReportResult> RequestSecurityReportAsync(ReportDateRange period, byte[] token,
-        CancellationToken cancellationToken)
+    private async Task<SecurityReportResult> RequestReportAsync(string path, ReportKind kind, ReportDateRange? baseline,
+        ReportDateRange period, byte[] token, CancellationToken cancellationToken)
     {
         if (!await _trust.IsTrustedAsync(_origin, cancellationToken).ConfigureAwait(false))
             return new(ReportOutcome.UntrustedConnection);
         cancellationToken.ThrowIfCancellationRequested();
-        var path = "api/admin/reports/security?from=" + period.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) +
-            "&to=" + period.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_origin, path));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Encoding.ASCII.GetString(token));
@@ -101,6 +116,8 @@ public sealed partial class HttpAuthenticationClient : IReportsClient
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (response.StatusCode == HttpStatusCode.Unauthorized) return new(ReportOutcome.Unauthenticated);
+            if (kind != ReportKind.Security && response.StatusCode == HttpStatusCode.BadRequest) return new(ReportOutcome.InvalidPeriod);
+            if (kind != ReportKind.Security && response.StatusCode == HttpStatusCode.NotFound) return new(ReportOutcome.Unsupported);
             if (response.StatusCode == HttpStatusCode.UnprocessableEntity) return new(ReportOutcome.CapacityExceeded);
             if (response.StatusCode != HttpStatusCode.OK) return new(ReportOutcome.Unavailable);
             var type = response.Content.Headers.ContentType;
@@ -128,7 +145,7 @@ public sealed partial class HttpAuthenticationClient : IReportsClient
                 if (length == 0 || ReportUtf8.GetCharCount(buffer.AsSpan(0, length)) == 0) throw new InvalidResponseException();
                 cancellationToken.ThrowIfCancellationRequested();
                 // Retain Core's exact bytes. No HTML interpretation or server filename use.
-                var document = new SecurityReportDocument(period, buffer.AsSpan(0, length));
+                var document = new SecurityReportDocument(kind, baseline, period, buffer.AsSpan(0, length));
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();

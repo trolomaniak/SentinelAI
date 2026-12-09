@@ -37,6 +37,8 @@ namespace SentinelAI.Core;
 
 public static class CoreHost
 {
+    private const string PilotReportRoute = "/api/admin/reports/pilot";
+
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configureBuilder = null)
         => Build(args, WindowsServiceHelpers.IsWindowsService(), configureBuilder);
 
@@ -135,6 +137,7 @@ public static class CoreHost
         builder.Services.AddSingleton<RiskReadStore>();
         builder.Services.AddSingleton<RiskHistoryStore>();
         builder.Services.AddSingleton<SecurityReportReadStore>();
+        builder.Services.AddSingleton<PilotReportReadStore>();
         var licenseOptions = LicenseVerificationOptions.Load(builder.Configuration);
         builder.Services.AddSingleton(licenseOptions);
         builder.Services.AddSingleton(licenseOptions.Renewal);
@@ -337,6 +340,7 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(OperatorAuditEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(SupportDiagnosticEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(FleetEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(PilotReportRoute) ||
                 context.Request.Path.StartsWithSegments(WindowsMaintenanceEndpoints.Route))
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -1298,17 +1302,37 @@ public static class CoreHost
                     var report = await reports.GenerateAsync(period!, cancellationToken,
                         includeRiskHistory: IsLoopback(context.Connection.RemoteIpAddress));
                     var html = SecurityReportRenderer.Render(report, language.Current);
-                    const int maximumBytes = 8 * 1024 * 1024;
-                    if (System.Text.Encoding.UTF8.GetByteCount(html) > maximumBytes)
-                        return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
-                            title: "The report exceeds local generation limits.");
-                    context.Response.Headers["Content-Security-Policy"] =
-                        "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; " +
-                        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
-                    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                     var filename = FormattableString.Invariant(
                         $"SentinelAI-security-report-{period!.From:yyyy-MM-dd}-{period.To:yyyy-MM-dd}.html");
-                    return Results.File(System.Text.Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", filename);
+                    return DownloadReport(context, html, filename);
+                }
+                catch (ReportCapacityException)
+                {
+                    return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                        title: "The report dataset exceeds local generation limits.");
+                }
+            }).RequireAuthorization().WithAudit("report.generate");
+
+        app.MapGet(PilotReportRoute, async (HttpContext context, PilotReportReadStore reports,
+                InstallationLanguageStore language, CancellationToken cancellationToken) =>
+            {
+                var query = context.Request.Query;
+                if (query.Count != 5 || query.Any(parameter => parameter.Key is not
+                        ("variant" or "baselineFrom" or "baselineTo" or "from" or "to") || parameter.Value.Count != 1) ||
+                    query["variant"][0] is not ("executive" or "technical") ||
+                    !ReportPeriod.TryParse(query["baselineFrom"][0], query["baselineTo"][0], out var baseline) ||
+                    !ReportPeriod.TryParse(query["from"][0], query["to"][0], out var evaluation) ||
+                    !PilotReportReadStore.IsValidPeriods(baseline, evaluation))
+                    return Results.BadRequest();
+
+                var variant = query["variant"][0];
+                try
+                {
+                    var report = await reports.GenerateAsync(baseline!, evaluation!, cancellationToken);
+                    var html = SecurityReportRenderer.RenderPilot(report, variant == "technical", language.Current);
+                    var filename = FormattableString.Invariant(
+                        $"sentinelai-pilot-{variant}-{baseline!.From:yyyy-MM-dd}_{baseline.To:yyyy-MM-dd}-{evaluation!.From:yyyy-MM-dd}_{evaluation.To:yyyy-MM-dd}.html");
+                    return DownloadReport(context, html, filename);
                 }
                 catch (ReportCapacityException)
                 {
@@ -1489,6 +1513,19 @@ public static class CoreHost
         Results.Ok(new EnrollmentCodeBatch(issued.Select(code => new EnrollmentCodeItem(code.Id,
             new SentinelAI.Enrollment.EnrollmentCode(address, network.Port, network.CertificateSha256, code.Token).Encode(),
             code.ExpiresUtc)).ToArray()));
+
+    private static IResult DownloadReport(HttpContext context, string html, string filename)
+    {
+        const int maximumBytes = 8 * 1024 * 1024;
+        if (System.Text.Encoding.UTF8.GetByteCount(html) > maximumBytes)
+            return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "The report exceeds local generation limits.");
+        context.Response.Headers["Content-Security-Policy"] =
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; " +
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return Results.File(System.Text.Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", filename);
+    }
 
     private static bool IsLocalOrHttps(HttpContext context) =>
         context.Request.IsHttps || IsLoopback(context.Connection.RemoteIpAddress);
