@@ -401,6 +401,7 @@ jobs:
           name: SentinelAI-Pilot-Release-documents
           path: |
             ${{ runner.temp }}/sentinelai-pilot-release/SHA256SUMS.txt
+            ${{ runner.temp }}/sentinelai-pilot-release/SentinelAI-Setup.manifest.json
             ${{ runner.temp }}/sentinelai-pilot-release/*.md
           if-no-files-found: error
 
