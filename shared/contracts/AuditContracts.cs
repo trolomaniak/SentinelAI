@@ -11,6 +11,8 @@ public static class AuditContract
     public const int MaximumDiagnosticBytes = 256 * 1024;
     public const string CatalogHeader = "X-SentinelAI-Audit-Catalog";
     public const string ExtendedCatalog = "2";
+    public const string OperationsCatalogHeader = "X-SentinelAI-Audit-Operations";
+    public const string OperationsCatalog = "1";
 
     public static IReadOnlyList<string> Actions { get; } = Array.AsReadOnly(new[]
     {
@@ -25,7 +27,8 @@ public static class AuditContract
         "notification.read", "notification.policy", "settings.language",
         "license.pilot", "license.renew", "license.verify", "update.settings", "update.check",
         "vulnerability.feed", "report.generate", "incident.export", "diagnostics.export",
-        "fleet.group.create", "fleet.group.rename", "fleet.group.delete", "fleet.device.assign", "fleet.enrollment.issue"
+        "fleet.group.create", "fleet.group.rename", "fleet.group.delete", "fleet.device.assign", "fleet.enrollment.issue",
+        "controlled-action.run", "ticket.integration.configure", "ticket.delivery.send"
     });
 
     public static IReadOnlyList<string> Outcomes { get; } = Array.AsReadOnly(new[]
@@ -35,9 +38,10 @@ public static class AuditContract
 
     public static bool IsAction(string? action) => action is not null && Actions.Contains(action, StringComparer.Ordinal);
     public static bool IsExtendedAction(string action) => action.StartsWith("fleet.", StringComparison.Ordinal);
+    public static bool IsOperationsAction(string action) => action is "controlled-action.run" or "ticket.integration.configure" or "ticket.delivery.send";
     public static bool IsOutcome(string? outcome) => outcome is not null && Outcomes.Contains(outcome, StringComparer.Ordinal);
     public static bool IsTargetKind(string? kind) => kind is "operator" or "device" or "enrollment-code" or "alert" or
-        "case" or "risk" or "profile" or "backup" or "notification" or "fleet-group";
+        "case" or "risk" or "profile" or "backup" or "notification" or "fleet-group" or "controlled-action" or "ticket-delivery";
 }
 
 public sealed record AuditActor(Guid? AccountId, string? Username, string? Role);

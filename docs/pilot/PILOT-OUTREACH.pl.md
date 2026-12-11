@@ -4,6 +4,7 @@ Szablony do pozyskania pierwszych firm pilotażowych. Nie trafiają do wydania: 
 
 ## Zanim wyślesz
 
+- **Demo i instalacja.** Na pierwszą rozmowę przygotuj pokaz na danych syntetycznych. Po rozmowie uzgodnij mały zakres w jednej sieci i wskazanego opiekuna IT. Link do instalatorów przekazuj po weryfikacji podpisanej paczki i próbie na Windows 10 oraz Windows 11. [Scenariusz demo](PILOT-DEMO.pl.md) · [Checklista odbioru](PILOT-TEST-CHECKLIST.md)
 - **Podstawa kontaktu.** Przed wysyłką ustal, czy możesz przesłać danej osobie tę wiadomość, i zachowaj informację o zgodzie lub uzgodnieniu kontaktu. Publiczny adres firmowy ani nazwanie wiadomości „prośbą o zgodę” nie potwierdzają prawa do wysłania opisu produktu lub pilotażu. Poniższy mail 1 już taki opis zawiera; nie traktuj go jako automatycznego wyjątku od zasad dotyczących informacji handlowej. Wątpliwości co do konkretnej listy i sposobu kontaktu wymagają osobnej oceny; ten dokument nie potwierdza legalności wysyłki.
 - **Najpierw ciepłe kontakty.** Najbezpieczniej i najskuteczniej zaczynać od osób, które znasz, poleceń i firm, które same zostawiły kontakt (na przykład po rozmowie na wydarzeniu).
 - **RODO.** Adres w rodzaju imie.nazwisko@firma.pl to dane osobowe. Pierwszy mail zawiera krótką informację o przetwarzaniu (stopka poniżej). Odnotuj odmowę lub sprzeciw i zakończ kontakt marketingowy. Brak odpowiedzi nie jest zgodą. Ustal okres przechowywania danych kontaktowych i zakres informacji dla odbiorcy; terminy i opis w stopce muszą odpowiadać rzeczywistemu postępowaniu.
@@ -112,6 +113,8 @@ Pozdrawiam
 ```
 
 ## Mail 4: przed instalacją (po rozmowie)
+
+Użyj po zapisaniu wyniku odbioru wydania i uzgodnieniu terminu instalacji z opiekunem IT.
 
 **Temat:** SentinelAI — przygotowanie do instalacji [data]
 

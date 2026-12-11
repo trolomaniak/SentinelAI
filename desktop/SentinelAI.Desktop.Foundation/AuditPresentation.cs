@@ -82,6 +82,9 @@ internal static class AuditPresentation
         "fleet.group.delete" => T("Delete fleet group"),
         "fleet.device.assign" => T("Change computer placement"),
         "fleet.enrollment.issue" => T("Issue planned enrollment codes"),
+        "controlled-action.run" => T("Request controlled check"),
+        "ticket.integration.configure" => T("Change ticket integration settings"),
+        "ticket.delivery.send" => T("Request ticket delivery"),
         _ => T("Unknown")
     };
 
@@ -97,6 +100,8 @@ internal static class AuditPresentation
         "backup" => T("Backup"),
         "notification" => T("Notification"),
         "fleet-group" => T("Fleet group"),
+        "controlled-action" => T("Controlled check"),
+        "ticket-delivery" => T("Ticket delivery"),
         _ => T("Unknown")
     };
 

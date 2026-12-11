@@ -23,7 +23,7 @@
 | `%ProgramFiles%\SentinelAI Agent\…`, `%ProgramData%\SentinelAI Agent\…` | On the other computers: the Agent, the Updater, the installed copy of Agent Setup, the Agent's configuration and DPAPI-protected credential. |
 | `LocalMachine\My`, certificate with the friendly name "SentinelAI Core local network" (subject: the computer name) | Core's own TLS certificate for the local network. Its private key is non-exportable and usable only by Core's service account, SYSTEM and Administrators. |
 
-All data stays on the central computer. There is no cloud service, license server or telemetry to the vendor. Core makes no outbound connection unless an administrator turns on checking for updates (section 8); even then it only downloads from the vendor's update server and sends no data. Agents update only from the central computer.
+Core stores observations on the central computer. Pilot license verification is offline, and Agents update from Core. Optional outbound connections include update downloads, configured notifications and an administrator's manual ticket handoff. Their destinations and data differ, so review each integration in Desktop before enabling it.
 
 **Windows settings Setup changes for the Agent**
 
@@ -53,7 +53,7 @@ Uninstalling the Agent or the central installation removes the Security log acce
 - All computers in the same subnet, with the network set to Private or Domain.
 - An administrator account on each computer for installation. Setup uses the built-in Windows PowerShell 5.1 and never changes its execution policy or other controls; enforced application control or constrained language mode can therefore block it.
 - TCP port 5443 free on the central computer. Check it before installing: `Get-NetTCPConnection -LocalPort 5443 -ErrorAction SilentlyContinue` must show nothing. Setup checks the port only during installation, and a failed fresh installation leaves partial state that the next Setup refuses (support code `SETUP-OWNERSHIP`); contact the vendor in that case.
-- No internet access, .NET installation or browser is needed; the programs include their runtime.
+- Local monitoring works offline after you obtain the installation files. Optional connected features need the relevant service to be reachable. The installers include the runtime.
 
 ## 4. Central installation
 
@@ -173,7 +173,7 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
 ## 8. Updates and repair
 
 - **Updates of the central computer from the vendor's server (optional, off by default).** If your release includes an update server, Desktop → **Settings → Updates** shows it:
-  - While **Check the provider's update server for new versions** is off, SentinelAI makes no internet connection.
+  - While **Check the provider's update server for new versions** is off, Core makes no requests to the configured update server.
   - When it is on, Core checks the server every six hours (and on **Check now**) and downloads a newer version into `%ProgramData%\SentinelAI\Core\central-update`, and newer vulnerability data.
   - **Install downloaded updates automatically at night** is on by default: between 02:00 and 04:00 the task `\SentinelAI\SentinelAI Update` (SYSTEM) verifies the download with the key pinned at installation, closes Desktop and upgrades. If the new version does not start healthy, the previous one is restored. A version that does not install in three nights is not tried again automatically.
   - With it off, or at any time, select **Install now**: Windows asks for administrator approval, Desktop closes and Setup opens with **Upgrade** selected.
@@ -219,7 +219,7 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
 
 **Smart App Control, antivirus or EDR blocks the installer**
 - The installers are not code-signed.
-  - If Smart App Control is on, Windows may block them, and Smart App Control has no exception for a single program. On many Windows 11 versions, Smart App Control cannot be switched back on without reinstalling Windows, so decide deliberately before switching it off, or use another computer.
+  - If your application control policy blocks the installer, use a test computer and installation path approved by your IT team. Some configurations of Smart App Control have no exception for an individual program.
   - For antivirus or EDR products, allow the files by their SHA-256 hash from `SHA256SUMS.txt`, following your company policy.
 - Setup does not switch off application control, constrained language mode or other security controls; if they block it, Setup reports a failure.
 
@@ -230,7 +230,7 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
 
 ## 10. Security model summary
 
-- **Local only.** Data stays on the central computer. Core opens one network port, for Agents only, limited to the local subnet and the Private and Domain profiles. Administration is reachable only on the central computer itself.
+- **Local administration.** Core opens one network port for Agents, limited to the local subnet and the Private and Domain profiles. Administration is reachable on the central computer. Outbound integrations depend on administrator configuration.
 - **Strong, pinned TLS.** TLS 1.3, or TLS 1.2 only on Windows 10, with AES-GCM only. Agents trust Core only by its exact certificate fingerprint, and no certificate authority is installed.
 - **One-use enrollment codes.**
   - Each code is valid for at most 7 days and Core stores only a hash of its token.
@@ -250,3 +250,12 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
   - This is pilot software without an independent security audit or certifications.
   - The installers are not code-signed.
   - The protections assume the central computer's Windows administrators are trusted.
+
+## 11. Operating the expanded pilot
+
+1. Use **Fleet** to group devices, assign owners and criticality, and check Agent reporting and versions. Issue planned enrollment codes only for the computers you intend to add.
+2. Compare collection times and source availability in **Updates and restarts** and **Windows controls**. Read local Administrators changes as differences between sampled lists. A stale or incomplete source calls for checking coverage before drawing conclusions.
+3. Use an individual operator account. Enroll MFA where prompted and keep the recovery codes protected. Use **Audit and diagnostics** with an administrator account to review operations and save the bounded support package. Keep an encrypted backup and its separate recovery key under your organization's control. Test restoration on an isolated installation.
+4. Link evidence to a case and request remediation verification after an approved repair. In **Reports**, select two periods to generate executive and technical pilot outcomes. Keep the saved exports with the observation dates and the pilot record.
+5. In **Actions and tickets → Controlled checks**, select an endpoint and one of the two published checks. Review the scope and confirm. Core reads stored reporting or Windows control observations and records the result and its timestamps in the local history. Review operator activity in the audit. A completed check describes the recorded evidence.
+6. To hand a case to an approved ticketing system, an administrator configures the public HTTPS webhook and its signing secret in **Actions and tickets → Tickets**. Use a receiver that can validate the signature and deduplicate the delivery ID. Review the case and confirm the send. The body contains the delivery ID, case ID, version, status and optional due date. A delivered result records HTTP acceptance. Confirm creation in the destination system before treating the work as assigned.

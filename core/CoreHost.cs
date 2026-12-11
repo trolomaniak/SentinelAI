@@ -26,6 +26,7 @@ using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
 using SentinelAI.Core.Notifications;
+using SentinelAI.Core.Operations;
 using SentinelAI.Core.OperatorAccess;
 using SentinelAI.Localization;
 using SentinelAI.Core.Reports;
@@ -104,6 +105,8 @@ public static class CoreHost
         builder.Services.AddSingleton<FleetStore>();
         builder.Services.AddSingleton<FleetReadStore>();
         builder.Services.AddSingleton<FleetAgentRelease>();
+        builder.Services.AddSingleton<ControlledActionStore>();
+        builder.Services.AddSingleton<TicketIntegrationStore>();
         builder.Services.AddSingleton<IBackupKeyProtection, WindowsBackupKeyProtection>();
         builder.Services.AddSingleton<BackupStore>();
         builder.Services.AddSingleton<IBackupSnapshotSource, SqliteBackupSnapshotSource>();
@@ -127,6 +130,7 @@ public static class CoreHost
         builder.Services.AddSingleton<INotificationCredentialProtection, WindowsNotificationCredentialProtection>();
         builder.Services.AddSingleton<NotificationStore>();
         builder.Services.AddSingleton<INotificationSender, NotificationSender>();
+        builder.Services.AddSingleton<ITicketWebhookSender, NotificationSender>();
         builder.Services.AddSingleton(TelemetryRuleEngine.CreateDefault());
         builder.Services.AddSingleton<EndpointTelemetryStore>();
         builder.Services.AddSingleton<WindowsControlsReadStore>();
@@ -341,6 +345,8 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(OperatorAuditEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(SupportDiagnosticEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(FleetEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(ControlledActionsEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(TicketIntegrationEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(PilotReportRoute) ||
                 context.Request.Path.StartsWithSegments(WindowsControlsEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(WindowsMaintenanceEndpoints.Route))
@@ -382,6 +388,8 @@ public static class CoreHost
         app.MapOperatorAudit();
         app.MapSupportDiagnostics();
         app.MapFleet();
+        app.MapControlledActions();
+        app.MapTicketIntegration();
         app.MapBackupEndpoints(IsLocalOrHttps);
         app.MapNotificationEndpoints();
         app.MapMonitoringCoverageEndpoints();

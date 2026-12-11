@@ -6,11 +6,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using SentinelAI.Contracts.Notifications;
+using SentinelAI.Core.Operations;
 
 namespace SentinelAI.Core.Notifications;
 
 /// <summary>Deliberately narrow HTTPS and authenticated STARTTLS transports. No templates or raw finding text.</summary>
-internal sealed class NotificationSender : INotificationSender
+internal sealed class NotificationSender : INotificationSender, ITicketWebhookSender
 {
     private readonly Func<string, int, CancellationToken, Task<Stream>> _connect;
     private readonly Func<Stream, string, CancellationToken, Task<Stream>> _tls;
@@ -61,8 +62,55 @@ internal sealed class NotificationSender : INotificationSender
     private async Task<NotificationSendResult> SendWebhookAsync(Guid id, byte[] body, NotificationDestination destination,
         CancellationToken cancellationToken)
     {
+        var code = await PostWebhookAsync(id, body, destination, cancellationToken);
+        return code switch
+        {
+            null => new(false, false, "destinationRejected"),
+            >= 200 and <= 299 => new(true, false, "delivered"),
+            _ => new(false, code is 408 or 429 || code >= 500, "httpRejected")
+        };
+    }
+
+    public async Task<TicketTransportResult> SendTicketAsync(TicketWebhookPayload payload, NotificationDestination destination,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(25));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, Json);
+        try
+        {
+            if (destination.Channel != "webhook" || destination.WebhookSecret is not { Length: >= 16 and <= 512 } || bytes.Length > 1024)
+                return new("failed");
+            // The receiver deduplicates by case even if a restored database predates its delivery receipt.
+            var code = await PostWebhookAsync(payload.CaseId, bytes, destination, deadline.Token);
+            return code switch
+            {
+                >= 200 and <= 299 => new("delivered", code),
+                408 or >= 500 and <= 599 => new("unknown", code),
+                >= 300 and <= 499 => new("failed", code),
+                null => new("failed"),
+                _ => new("unknown")
+            };
+        }
+        catch (Exception exception) when (exception is NotificationDestinationRejectedException or AuthenticationException ||
+            exception is HttpRequestException http && (HasDestinationRejection(http) ||
+                http.HttpRequestError == HttpRequestError.SecureConnectionError))
+        {
+            return new("failed");
+        }
+        catch (Exception)
+        {
+            // A recipient might act before a timeout or transport failure becomes visible locally.
+            return new("unknown");
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private async Task<int?> PostWebhookAsync(Guid id, byte[] body, NotificationDestination destination,
+        CancellationToken cancellationToken)
+    {
         if (destination.WebhookUri is not { } uri || !NotificationNetwork.IsValidWebhookUri(uri))
-            return new(false, false, "destinationRejected");
+            return null;
         using var handler = _httpHandler?.Invoke() ?? new SocketsHttpHandler
         {
             UseProxy = false, AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.None,
@@ -83,9 +131,7 @@ internal sealed class NotificationSender : INotificationSender
         }
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         // The response body is never needed, read, logged or buffered. Redirects are never followed.
-        var code = (int)response.StatusCode;
-        return code is >= 200 and <= 299 ? new(true, false, "delivered") :
-            new(false, code is 408 or 429 || code >= 500, "httpRejected");
+        return (int)response.StatusCode;
     }
 
     private async Task<NotificationSendResult> SendEmailAsync(Guid id, byte[] body, NotificationDestination destination,

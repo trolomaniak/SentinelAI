@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     public WindowsMaintenanceViewModel? WindowsMaintenance { get; }
     public AccountsSessionsViewModel? AccountsSessions { get; }
     public AuditViewModel? Audit { get; }
+    public OperationsViewModel? Operations { get; }
     public FleetViewModel? Fleet { get; }
     public bool CanOpenMaintenanceCase => ResponseCases is not null;
     public ResponseCasesViewModel? ResponseCases { get; }
@@ -83,7 +84,8 @@ public partial class MainWindow : Window
         OperationsOverviewViewModel? overview = null, SoftwareCatalogViewModel? softwareCatalog = null,
         VulnerabilityCenterViewModel? vulnerabilityCenter = null, ResponseCasesViewModel? responseCases = null,
         SecurityProfilesViewModel? securityProfiles = null, WindowsMaintenanceViewModel? windowsMaintenance = null,
-        AccountsSessionsViewModel? accountsSessions = null, AuditViewModel? audit = null, FleetViewModel? fleet = null)
+        AccountsSessionsViewModel? accountsSessions = null, AuditViewModel? audit = null, FleetViewModel? fleet = null,
+        OperationsViewModel? operations = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
@@ -113,6 +115,7 @@ public partial class MainWindow : Window
         WindowsMaintenance = windowsMaintenance;
         AccountsSessions = accountsSessions;
         Audit = audit;
+        Operations = operations;
         Fleet = fleet;
         ResponseCases = responseCases;
         AiExplanation = aiExplanation;
@@ -147,6 +150,7 @@ public partial class MainWindow : Window
         if (windowsMaintenance is not null) windowsMaintenance.SessionExpired += OnWorkspaceSessionExpired;
         if (accountsSessions is not null) accountsSessions.SessionExpired += OnWorkspaceSessionExpired;
         if (audit is not null) audit.SessionExpired += OnWorkspaceSessionExpired;
+        if (operations is not null) operations.SessionExpired += OnWorkspaceSessionExpired;
         if (fleet is not null) fleet.SessionExpired += OnWorkspaceSessionExpired;
         if (responseCases is not null) responseCases.SessionExpired += OnWorkspaceSessionExpired;
         if (pilot is not null)
@@ -219,6 +223,7 @@ public partial class MainWindow : Window
             WindowsMaintenance?.Clear();
             AccountsSessions?.CloseWorkspace();
             Audit?.CloseWorkspace();
+            Operations?.CloseWorkspace();
             Fleet?.CloseWorkspace();
             _pendingResponseCaseId = null;
             ResponseCases?.Clear();
@@ -253,6 +258,7 @@ public partial class MainWindow : Window
             if (_viewModel.CurrentPage.Id != PageId.WindowsMaintenance) WindowsMaintenance?.Clear();
             if (_viewModel.CurrentPage.Id != PageId.AccountsSessions) AccountsSessions?.CloseWorkspace();
             if (_viewModel.CurrentPage.Id != PageId.AuditDiagnostics) Audit?.CloseWorkspace();
+            if (_viewModel.CurrentPage.Id != PageId.Operations) Operations?.CloseWorkspace();
             if (_viewModel.CurrentPage.Id != PageId.Fleet) Fleet?.CloseWorkspace();
             if (_viewModel.CurrentPage.Id != PageId.ResponseCases)
             {
@@ -290,6 +296,7 @@ public partial class MainWindow : Window
         MonitoringCoverage is not null && _viewModel.CurrentPage.Id == PageId.MonitoringCoverage ? "MonitoringCoverageTemplate" :
         AccountsSessions is not null && _viewModel.CurrentPage.Id == PageId.AccountsSessions ? "AccountsSessionsTemplate" :
         Audit is not null && _viewModel.CurrentPage.Id == PageId.AuditDiagnostics ? "AuditDiagnosticsTemplate" :
+        Operations is not null && _viewModel.CanAdminister && _viewModel.CurrentPage.Id == PageId.Operations ? "OperationsTemplate" :
         License is not null && _viewModel.CurrentPage.Id == PageId.Settings ? "SettingsTemplate" : "PlaceholderTemplate");
 
     private async void RefreshCurrentPage()
@@ -327,6 +334,8 @@ public partial class MainWindow : Window
             await AccountsSessions.RefreshAsync(_authentication?.DisplayName);
         else if (Audit is not null && _viewModel.CanAdminister && _viewModel.CurrentPage.Id == PageId.AuditDiagnostics)
             await Audit.RefreshAsync();
+        else if (Operations is not null && _viewModel.CanAdminister && _viewModel.CurrentPage.Id == PageId.Operations)
+            await Operations.RefreshAsync();
     }
 
     internal void OpenDefenderResponseCase(Guid caseId)
@@ -436,6 +445,7 @@ public partial class MainWindow : Window
         if (WindowsMaintenance is not null) { WindowsMaintenance.SessionExpired -= OnWorkspaceSessionExpired; WindowsMaintenance.Dispose(); }
         if (AccountsSessions is not null) { AccountsSessions.SessionExpired -= OnWorkspaceSessionExpired; AccountsSessions.Dispose(); }
         if (Audit is not null) { Audit.SessionExpired -= OnWorkspaceSessionExpired; Audit.Dispose(); }
+        if (Operations is not null) { Operations.SessionExpired -= OnWorkspaceSessionExpired; Operations.Dispose(); }
         if (Fleet is not null) { Fleet.SessionExpired -= OnWorkspaceSessionExpired; Fleet.Dispose(); }
         if (ResponseCases is not null) { ResponseCases.SessionExpired -= OnWorkspaceSessionExpired; ResponseCases.Dispose(); }
         _pilotTimer.Stop();

@@ -13,6 +13,7 @@ using SentinelAI.Contracts.Backups;
 using SentinelAI.Core.Auditing;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.Fleet;
+using SentinelAI.Core.Operations;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Hosting;
 
@@ -335,6 +336,9 @@ internal static class BackupRestoreCommand
             using var transaction = connection.BeginTransaction(deferred: false);
             await SentinelAI.Core.Notifications.NotificationStore.SuppressAfterRecoveryAsync(connection, transaction, cancellationToken);
             await LocalAdministratorHistory.PrepareForRecoveryAsync(connection, transaction, DateTimeOffset.UtcNow, cancellationToken);
+            var recoveryUtc = DateTimeOffset.UtcNow;
+            await ControlledActionStore.PrepareForRecoveryAsync(connection, transaction, recoveryUtc, cancellationToken);
+            await TicketIntegrationStore.PrepareForRecoveryAsync(connection, transaction, recoveryUtc, cancellationToken);
             await using (var command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
@@ -504,6 +508,8 @@ internal static class BackupRestoreCommand
         if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) != 1) return false;
         if (!await OperatorAccountStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken)) return false;
         if (!await FleetStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken)) return false;
+        if (!await ControlledActionStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken) ||
+            !await TicketIntegrationStore.IsFreshMigrationTargetAsync(connection, transaction, cancellationToken)) return false;
 
         // A pre-profile database is still a valid migration target. A configured profile is operator data.
         command.Parameters.Clear();

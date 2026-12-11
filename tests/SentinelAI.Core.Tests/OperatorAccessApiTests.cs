@@ -106,6 +106,12 @@ internal static class OperatorAccessApiTests
             await ExpectAsync(client, HttpMethod.Get, $"/api/windows-controls/{Guid.NewGuid():D}", HttpStatusCode.NotFound, bearer);
             await ExpectAsync(client, HttpMethod.Get, Accounts, HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/audit", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Get, "/api/admin/controlled-actions", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Post, $"/api/admin/controlled-actions/{Guid.NewGuid():D}", HttpStatusCode.Forbidden, bearer, new { });
+            await ExpectAsync(client, HttpMethod.Get, "/api/admin/ticket-integration", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Put, "/api/admin/ticket-integration", HttpStatusCode.Forbidden, bearer, new { });
+            await ExpectAsync(client, HttpMethod.Post, $"/api/admin/ticket-integration/deliveries/{Guid.NewGuid():D}",
+                HttpStatusCode.Forbidden, bearer, new { });
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/diagnostics", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/fleet/groups", HttpStatusCode.Forbidden, bearer,
                 new { name = "Synthetic denied group" });

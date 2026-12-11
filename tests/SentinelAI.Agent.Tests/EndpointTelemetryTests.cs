@@ -554,11 +554,12 @@ internal static class EndpointTelemetryTests
                 "Native telemetry acceptance must run elevated.");
         }
 
+        var defenderBefore = WindowsControlTelemetryTests.ReadNativeDefender();
         var report = await new EndpointTelemetryCollector(new WindowsEndpointTelemetrySource(), TimeProvider.System)
             .CollectAsync(Guid.NewGuid(), CancellationToken.None);
         Ensure(EndpointTelemetryContract.IsValid(report, DateTimeOffset.UtcNow), "The native report is invalid.");
         Console.WriteLine($"Native telemetry sources: {EndpointTelemetryWorker.Describe(report)}");
-        WindowsControlTelemetryTests.VerifyNative(report);
+        WindowsControlTelemetryTests.VerifyNative(report, defenderBefore);
 
         // Services: Get-Service is the reference for state and start type.
         var reference = PowerShellJson("""

@@ -40,6 +40,7 @@ assertions += await VulnerabilityCenterTests.RunAsync();
 assertions += await WindowsMaintenanceTests.RunAsync();
 assertions += await AccountsSessionsTests.RunAsync();
 assertions += await AuditTests.RunAsync();
+assertions += await ControlledOperationsTests.RunAsync();
 assertions += await FleetTests.RunAsync();
 assertions += await OperationsOverviewTests.RunAsync();
 assertions += await RiskRegisterTests.RunAsync();
@@ -107,18 +108,23 @@ void NavigationTests()
     Throws<ArgumentNullException>(() => shell.CurrentPage = null!, "A null page entered the shell.");
     Ensure(ReferenceEquals(shell.CurrentPage, selected) && changes.Count == shell.Pages.Count - 1, "Rejected navigation changed selection or raised notifications.");
     var settings = shell.Pages.Single(page => page.Id == PageId.Settings);
+    var operations = shell.Pages.Single(page => page.Id == PageId.Operations);
     shell.CurrentPage = settings;
     shell.SetWorkspaceRole(OperatorRole.Reader);
     Ensure(shell.Pages.Select(page => page.Id).ToHashSet().SetEquals([PageId.Overview, PageId.Devices, PageId.Fleet, PageId.Alerts, PageId.Risk,
         PageId.MonitoringCoverage, PageId.SoftwareCatalog, PageId.VulnerabilityCenter, PageId.WindowsMaintenance]) &&
         !shell.CanAdminister && !shell.CanEditTriage && shell.CurrentPage.Id == PageId.Devices &&
-        !shell.NavigateCommand.CanExecute(PageId.Settings), "A reader had an administrative workspace or lost an operational one.");
+        !shell.NavigateCommand.CanExecute(PageId.Settings) && !shell.NavigateCommand.CanExecute(PageId.Operations),
+        "A reader had an administrative workspace or lost an operational one.");
     Throws<ArgumentException>(() => shell.CurrentPage = settings, "A reader opened an administrative page through a retained reference.");
     shell.SetWorkspaceRole(OperatorRole.Technician);
     Ensure(shell.Pages.Count == 10 && shell.CanEditTriage && !shell.CanAdminister && shell.NavigateCommand.CanExecute(PageId.ResponseCases) &&
-        !shell.NavigateCommand.CanExecute(PageId.AccountsSessions), "Technician navigation did not expose exactly the additional case workspace.");
+        !shell.NavigateCommand.CanExecute(PageId.AccountsSessions) && !shell.NavigateCommand.CanExecute(PageId.Operations),
+        "Technician navigation did not expose exactly the additional case workspace.");
+    Throws<ArgumentException>(() => shell.CurrentPage = operations, "A technician opened actions and tickets through a retained reference.");
     shell.SetWorkspaceRole(OperatorRole.Administrator);
-    Ensure(shell.Pages.Select(page => page.Id).SequenceEqual(navigationOrder) && shell.CanAdminister && shell.NavigateCommand.CanExecute(PageId.AccountsSessions),
+    Ensure(shell.Pages.Select(page => page.Id).SequenceEqual(navigationOrder) && shell.CanAdminister &&
+        shell.NavigateCommand.CanExecute(PageId.AccountsSessions) && shell.NavigateCommand.CanExecute(PageId.Operations),
         "Administrator navigation did not regain the original pages and account management.");
     foreach (var id in new[] { PageId.Devices, PageId.Alerts, PageId.Risk, PageId.Reports })
     {

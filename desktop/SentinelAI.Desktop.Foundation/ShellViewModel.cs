@@ -44,7 +44,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
             new NavigationPage(PageId.MonitoringCoverage, T("Monitoring coverage"), T("Endpoint data freshness, source availability and continuity.")),
             new NavigationPage(PageId.Settings, T("Settings"), T("Local application settings and licensing.")),
             new NavigationPage(PageId.AccountsSessions, T("Accounts and sessions"), T("Manage operators, roles and sessions.")),
-            new NavigationPage(PageId.AuditDiagnostics, T("Audit and diagnostics"), T("Review administrative activity and save a support package."))
+            new NavigationPage(PageId.AuditDiagnostics, T("Audit and diagnostics"), T("Review administrative activity and save a support package.")),
+            new NavigationPage(PageId.Operations, T("Actions and tickets"), T("Run local evidence checks and hand off cases to a ticketing system."))
         });
         _pages = _allPages;
         _currentPage = Pages.Single(page => page.Id == PageId.Devices);
