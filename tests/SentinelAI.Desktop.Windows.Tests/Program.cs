@@ -205,6 +205,7 @@ internal static partial class Program
         await WindowsMaintenanceViewsAsync();
         await AccountsSessionsViewsAsync();
         await AuditDiagnosticsViewsAsync();
+        await ControlledOperationsViewsAsync();
         await FleetViewsAsync();
         await PolishViewsAsync();
         await BrowserlessViewsAsync();

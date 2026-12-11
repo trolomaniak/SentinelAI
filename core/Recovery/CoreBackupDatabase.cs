@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using SentinelAI.Backup;
 using SentinelAI.Core.Auditing;
 using SentinelAI.Core.Fleet;
+using SentinelAI.Core.Operations;
 using SentinelAI.Core.Persistence;
 
 namespace SentinelAI.Core.Recovery;
@@ -114,6 +115,8 @@ internal static class CoreBackupDatabase
             await OperatorAccountStore.ValidateBackupAsync(connection, cancellationToken);
             await OperatorAuditStore.ValidateBackupAsync(connection, cancellationToken);
             await FleetStore.ValidateBackupAsync(connection, cancellationToken);
+            await ControlledActionStore.ValidateBackupAsync(connection, cancellationToken);
+            await TicketIntegrationStore.ValidateBackupAsync(connection, cancellationToken);
             await LocalAdministratorHistory.ValidateBackupAsync(connection, cancellationToken);
             await using (var check = connection.CreateCommand())
             {

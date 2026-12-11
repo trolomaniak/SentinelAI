@@ -10,21 +10,23 @@ It is meant for companies without a security team. It does not replace your anti
 
 ## What it monitors
 
-Only what is listed here is implemented today:
+The pilot covers the following sources and workflows.
 
 - **Devices and software:** computer name, Windows version, processor, memory, disks, and the list of installed applications (name, version, publisher) installed for the whole computer.
 - **BitLocker:** whether the Windows system drive is encrypted and protected.
 - **Antivirus and Microsoft Defender:** antivirus health reported by Windows Security, and Defender's real-time and tamper protection and how old its signatures are.
 - **Windows Firewall:** whether each firewall profile is switched on, and whether the firewall service is running.
-- **Windows Update:** the automatic update setting and when updates were last searched for and installed.
-- **Pending restarts:** whether Windows is waiting for a restart to finish updates.
+- **Updates and restarts** show missing updates identified by the device's Windows Update catalog, retained installation failures, restart markers and time since boot. Desktop shows when these measurements were collected and which sources were available.
+- **Windows controls** show selected attack surface reduction settings, Secure Boot, TPM, Credential Guard and Defender definition currency. Changes to local Administrators membership come from consecutive complete observations.
 - **Risky settings:** for example User Account Control switched off, Remote Desktop without network-level authentication, the old SMB1 file sharing protocol, automatic sign-in, and local administrator accounts.
 - **Security event detections:** for example Microsoft Defender finding malware or being switched off, an event log being cleared, a service or driver installed from an unusual place, or PowerShell flagging a suspicious script. This includes detections from the Windows Security log (repeated failed sign-ins, risky Remote Desktop sign-ins, new scheduled tasks and clearing of the Security log): Setup gives the Agent read-only access to that log and turns on the Windows auditing of new scheduled tasks, and uninstalling undoes both. Detections work on Windows in any language, including Polish.
 - **Software vulnerabilities:** known vulnerabilities (CVE) in installed programs from our list of common business applications and in the Windows release, including those known to be exploited in attacks (CISA catalog), with the version that fixes them. We sign and provide the vulnerability data: the central computer downloads it from our server when you turn on updates, or you import the file we send. SentinelAI never installs anything itself.
 - **Risk score:** each computer gets a score from 0 to 100 with an explanation, and the company's score is that of its riskiest computer.
 - **Alerts and incidents:** each finding becomes an alert with evidence and a recommended action. You mark it as investigating, accepted or resolved.
 - **Risk register:** your company's own list of business risks, with likelihood and impact, treatment, owner, review dates and a history of changes, linked to computers and alerts.
-- **Reports:** a security report for a chosen period, saved as an HTML file in the installation's language.
+- **Pilot workflow** includes computer groups, owners, criticality and Agent rollout progress, along with cases, tasks and verification against fresh observations.
+- **Reports** include the security report and two pilot summaries. The executive and technical versions compare selected periods and show remediation that current evidence confirms. Desktop saves standalone HTML in the installation language.
+- **Operating the pilot** includes individual operator accounts, roles, MFA, audit history, encrypted backups and a bounded diagnostic export. Administrators can run two checks against observations stored in Core. A configured ticket handoff sends selected case metadata only after an administrator requests it.
 
 Alerts are raised for risky settings, detections and serious vulnerabilities. The other values, such as pending restarts, Defender details and local administrators, are shown in Desktop for you to review.
 
@@ -33,7 +35,7 @@ Alerts are raised for risky settings, detections and serious vulnerabilities. Th
 - **One central computer** in the company runs SentinelAI: the central service (Core), the Desktop application where you see everything, and its own Agent.
 - **Every other computer** runs only the small SentinelAI Agent, which reports to the central computer over your local network.
 - **In English or Polish.** You choose the language in the installer, and an administrator can change it later in Desktop (**Settings → Language**). Desktop, the installers and the reports use it.
-- **Your data stays in your company.** Everything is stored on the central computer. SentinelAI does not send your data to us or to any cloud service. It connects to the internet only if you turn on updates from our server, and then only to download new versions.
+- **Local by default.** Core stores observations on the central computer. Optional outbound connections depend on what your administrator enables, such as vendor update downloads, notification delivery or a manual ticket handoff to your designated system.
 
 ## What is collected and what is not
 
@@ -64,7 +66,7 @@ Alerts are raised for risky settings, detections and serious vulnerabilities. Th
 ## Honest limitations
 
 - **This is pilot software.** It is tested automatically on Windows, including real installations in our build system, but it is not yet used in many companies. It has not been audited by an independent security firm, and we make no compliance or certification claims.
-- **The installers are not code-signed.** Windows SmartScreen will warn that the publisher is unknown. Always check the downloads against the published SHA-256 checksums before running them. Smart App Control or some antivirus or EDR products may block unsigned programs.
+- **Package trust.** Setup verifies the embedded signed packages. The pilot installer itself lacks an Authenticode publisher signature, so Windows may show a SmartScreen warning or your application control policy may block it. Check the SHA-256 checksums from the trusted delivery channel before running the files.
 - **Windows only.** There is no Linux or macOS version yet.
 - **Desktop only on the central computer.** Alerts and reports are viewed there; there is no web or mobile access.
 - **Updates are your choice.** Updates from our server are off until you turn them on in Desktop; then the central computer installs new versions at night, or when you select Install now. Otherwise you run the new version we provide. The Agents on the other computers update from the central computer automatically, usually within two hours.
@@ -79,7 +81,7 @@ Alerts are raised for risky settings, detections and serious vulnerabilities. Th
 
 **Does SentinelAI change anything on our computers?** The Agent only reads; it never changes Windows settings or your files. Changing a setting or removing a threat is always done by you. Setup itself changes only what monitoring needs: the firewall rule on the central computer, and on every computer the Agent's read access to the Security log and the auditing of new scheduled tasks. Uninstalling undoes these changes.
 
-**Do you see our data?** No. Everything stays on your central computer and nothing is sent to us.
+**Do you see our data?** The standard installation stores observations on your central computer. Your administrator chooses the destinations for optional deliveries. A ticket handoff contains the case ID, version, status and optional due date, together with a delivery ID. Case notes and raw device observations stay in Core.
 
 **What if the central computer is switched off?** The Agents keep trying to reach it and report again when it is back. Desktop shows when each computer last reported.
 

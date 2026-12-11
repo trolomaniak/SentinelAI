@@ -23,7 +23,7 @@
 | `%ProgramFiles%\SentinelAI Agent\…`, `%ProgramData%\SentinelAI Agent\…` | Na pozostałych komputerach: Agent, Updater, zainstalowana kopia instalatora Agenta, konfiguracja Agenta i jego dane uwierzytelniające chronione przez DPAPI. |
 | `LocalMachine\My`, certyfikat o przyjaznej nazwie „SentinelAI Core local network” (podmiot: nazwa komputera) | Własny certyfikat TLS Core dla sieci lokalnej. Klucz prywatny jest nieeksportowalny i dostępny tylko dla konta usługi Core, SYSTEM i Administratorów. |
 
-Wszystkie dane zostają na komputerze centralnym. Nie ma usługi w chmurze, serwera licencji ani telemetrii do dostawcy. Core nie nawiązuje połączeń wychodzących, chyba że administrator włączy sprawdzanie aktualizacji (punkt 8); nawet wtedy tylko pobiera je z serwera aktualizacji dostawcy i nie wysyła żadnych danych. Agenci aktualizują się wyłącznie z komputera centralnego.
+Core przechowuje obserwacje na komputerze centralnym. Licencję pilotażową weryfikuje offline, a Agenci aktualizują się z Core. Opcjonalne połączenia wychodzące obejmują pobieranie aktualizacji, skonfigurowane powiadomienia i ręczne przekazanie zgłoszenia przez administratora. Przed włączeniem integracji sprawdź w Desktopie, dokąd kieruje dane i w jakim zakresie.
 
 **Ustawienia Windows, które instalator zmienia dla Agenta**
 
@@ -53,7 +53,7 @@ Odinstalowanie Agenta albo instalacji centralnej usuwa dostęp do dziennika Zabe
 - Wszystkie komputery w tej samej podsieci, sieć ustawiona jako prywatna lub domenowa.
 - Konto administratora na każdym komputerze do instalacji. Instalator korzysta z wbudowanego Windows PowerShell 5.1 i nigdy nie zmienia zasad wykonywania ani innych zabezpieczeń; wymuszona kontrola aplikacji lub tryb ograniczonego języka mogą go więc zablokować.
 - Wolny port TCP 5443 na komputerze centralnym. Sprawdź to przed instalacją: `Get-NetTCPConnection -LocalPort 5443 -ErrorAction SilentlyContinue` nie może niczego pokazać. Instalator sprawdza port dopiero w trakcie instalacji, a nieudana nowa instalacja zostawia częściowy stan, który kolejny instalator odrzuca (kod `SETUP-OWNERSHIP`); w takim przypadku skontaktuj się z dostawcą.
-- Nie jest potrzebny dostęp do internetu, instalacja .NET ani przeglądarka; programy zawierają własne środowisko uruchomieniowe.
+- Po pobraniu plików lokalne monitorowanie działa offline. Funkcje korzystające z opcjonalnych usług wymagają połączenia z nimi. Instalatory zawierają środowisko uruchomieniowe.
 
 ## 4. Instalacja centralna
 
@@ -178,7 +178,7 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
 ## 8. Aktualizacje i naprawa
 
 - **Aktualizacje komputera centralnego z serwera dostawcy (opcjonalne, domyślnie wyłączone).** Jeśli Wasze wydanie ma serwer aktualizacji, Desktop → **Ustawienia → Aktualizacje** go pokazuje:
-  - Gdy **Sprawdzaj nowe wersje na serwerze aktualizacji dostawcy** jest wyłączone, SentinelAI nie łączy się z internetem.
+  - Gdy **Sprawdzaj nowe wersje na serwerze aktualizacji dostawcy** jest wyłączone, Core nie odpytuje skonfigurowanego serwera aktualizacji.
   - Po włączeniu Core sprawdza serwer co sześć godzin (oraz po **Sprawdź teraz**) i pobiera nowszą wersję do `%ProgramData%\SentinelAI\Core\central-update` oraz nowsze dane o podatnościach.
   - **Instaluj pobrane aktualizacje automatycznie w nocy** jest domyślnie włączone: między 02:00 a 04:00 zadanie `\SentinelAI\SentinelAI Update` (SYSTEM) weryfikuje pobraną wersję kluczem przypiętym podczas instalacji, zamyka Desktop i aktualizuje. Jeśli nowa wersja nie uruchomi się poprawnie, przywracana jest poprzednia. Wersja, której nie uda się zainstalować przez trzy noce, nie jest już próbowana automatycznie.
   - Gdy ta opcja jest wyłączona, albo w dowolnej chwili, wybierz **Zainstaluj teraz**: Windows poprosi o zgodę administratora, Desktop się zamknie, a instalator otworzy się z wybraną operacją **Aktualizacja**.
@@ -224,7 +224,7 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
 
 **Inteligentna kontrola aplikacji, antywirus lub EDR blokuje instalator**
 - Instalatory nie są podpisane cyfrowo.
-  - Jeśli Inteligentna kontrola aplikacji (Smart App Control) jest włączona, Windows może je blokować, a ta funkcja nie ma wyjątku dla pojedynczego programu. W wielu wersjach Windows 11 nie da się jej ponownie włączyć bez reinstalacji systemu, więc wyłączaj ją świadomie albo użyj innego komputera.
+  - Jeśli polityka kontroli aplikacji blokuje instalator, użyj komputera testowego i ścieżki instalacji zatwierdzonej przez zespół IT. Niektóre konfiguracje Inteligentnej kontroli aplikacji (Smart App Control) nie przewidują wyjątku dla pojedynczego programu.
   - W programach antywirusowych i EDR dopuść pliki po ich skrócie SHA-256 z `SHA256SUMS.txt`, zgodnie z polityką firmy.
 - Instalator nie wyłącza kontroli aplikacji, trybu ograniczonego języka ani innych zabezpieczeń; jeśli go blokują, zgłasza niepowodzenie.
 
@@ -235,7 +235,7 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
 
 ## 10. Podsumowanie modelu bezpieczeństwa
 
-- **Tylko lokalnie.** Dane zostają na komputerze centralnym. Core otwiera jeden port sieciowy, tylko dla Agentów, ograniczony do podsieci lokalnej i profili prywatnego i domenowego. Administracja jest dostępna wyłącznie na samym komputerze centralnym.
+- **Administracja lokalna.** Core otwiera jeden port sieciowy dla Agentów, ograniczony do podsieci lokalnej i profili prywatnego i domenowego. Administracja jest dostępna na komputerze centralnym. Działanie integracji wychodzących zależy od konfiguracji administratora.
 - **Silny, przypięty TLS.** TLS 1.3, a TLS 1.2 tylko na Windows 10, wyłącznie z AES-GCM. Agenci ufają Core tylko na podstawie dokładnego odcisku jego certyfikatu, a żaden urząd certyfikacji nie jest instalowany.
 - **Jednorazowe kody dołączania.**
   - Każdy kod jest ważny najwyżej 7 dni, a Core przechowuje tylko skrót jego tokenu.
@@ -255,3 +255,12 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
   - To oprogramowanie pilotażowe bez niezależnego audytu bezpieczeństwa i certyfikatów.
   - Instalatory nie są podpisane cyfrowo.
   - Zabezpieczenia zakładają, że administratorzy Windows komputera centralnego są zaufani.
+
+## 11. Obsługa rozszerzonego pilota
+
+1. We **Flocie** grupuj komputery, przypisuj właścicieli i krytyczność. Sprawdzaj zgłoszenia Agentów oraz ich wersje. Wydawaj planowane kody dołączania dla wybranych komputerów.
+2. W widokach **Aktualizacje i restarty** oraz **Kontrole Windows** sprawdzaj czasy pobrania pomiarów i dostępność źródeł. Zmiany lokalnych administratorów czytaj jako różnice pomiędzy próbkami członkostwa. Przy starszych lub niepełnych danych najpierw sprawdź pokrycie.
+3. Używaj imiennego konta operatora. Skonfiguruj MFA po wyświetleniu prośby i zabezpiecz kody odzyskiwania. Jako administrator w **Audycie i diagnostyce** możesz przejrzeć operacje i zapisać ograniczony pakiet wsparcia. Chroń szyfrowaną kopię i osobny klucz odzyskiwania. Sprawdź odtworzenie na izolowanej instalacji.
+4. Powiąż dowód ze sprawą i zleć weryfikację po zatwierdzonej naprawie. W **Raportach** wybierz dwa okresy i wygeneruj podsumowania efektów dla kierownictwa i działu IT. Zachowaj eksporty wraz z datami pomiarów i zapisem przebiegu pilota.
+5. W **Działania i zgłoszenia → Kontrolowane sprawdzenia** wybierz komputer i jedno z dwóch dostępnych sprawdzeń. Przejrzyj zakres i potwierdź. Core odczyta zapisane dane o raportowaniu lub kontrolach Windows i zapisze wynik z czasami obserwacji w lokalnej historii. Operację możesz też przejrzeć w audycie. Wynik opisuje zapisaną obserwację.
+6. Aby przekazać sprawę do zatwierdzonego systemu zgłoszeń, administrator konfiguruje publiczny webhook HTTPS oraz sekret do podpisywania w **Działania i zgłoszenia → Zgłoszenia**. Odbiorca powinien sprawdzać podpis i rozpoznawać powtórzenia tego samego identyfikatora dostawy. Przejrzyj sprawę i potwierdź wysyłkę. Przekazywane pola obejmują identyfikator dostawy i sprawy, wersję, status oraz opcjonalny termin. Status dostarczenia oznacza akceptację HTTP. Utworzenie zgłoszenia sprawdź po stronie odbiorcy.

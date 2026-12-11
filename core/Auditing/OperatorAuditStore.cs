@@ -100,7 +100,7 @@ internal sealed partial class OperatorAuditStore(AdminStore admins, TimeProvider
     }
 
     internal async Task<AuditPage> ReadAsync(int limit, long? before, string? action, CancellationToken cancellationToken = default,
-        bool includeExtended = true)
+        bool includeExtended = true, bool includeOperations = true)
     {
         if (limit is < 1 or > AuditContract.MaximumPageSize) throw new ArgumentOutOfRangeException(nameof(limit));
         if (before is <= 0) throw new ArgumentOutOfRangeException(nameof(before));
@@ -111,9 +111,10 @@ internal sealed partial class OperatorAuditStore(AdminStore admins, TimeProvider
 
             WHERE OccurredUtcTicks >= $cutoff AND ($before IS NULL OR Sequence < $before) AND ($action IS NULL OR Action = $action)
                 AND ($extended = 1 OR Action NOT LIKE 'fleet.%')
+                AND ($operations = 1 OR (Action NOT LIKE 'controlled-action.%' AND Action NOT LIKE 'ticket.%'))
             ORDER BY Sequence DESC LIMIT $limit;
             """, ("$cutoff", Cutoff(time.GetUtcNow())), ("$before", before), ("$action", action), ("$limit", limit + 1),
-            ("$extended", includeExtended ? 1 : 0));
+            ("$extended", includeExtended ? 1 : 0), ("$operations", includeOperations ? 1 : 0));
         var entries = new List<AuditEntry>(limit);
         await using var reader = await query.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

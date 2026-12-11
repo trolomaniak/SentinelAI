@@ -20,8 +20,8 @@ Zakres zatwierdzony przez właściciela: realizacja kolejno, od backupu i odzysk
 | 14 | Audyt i diagnostyka | Historia operacji z wynikiem i lokalnie zapisywany pakiet diagnostyczny dla wsparcia | Scalone w [PR #70](https://github.com/trolomaniak/SentinelAI/pull/70) · [Instrukcja pilota](pilot/AUDYT-I-DIAGNOSTYKA.pl.md) |
 | 15 | Zarządzanie flotą | Grupy, właściciele, krytyczność, planowane dołączanie komputerów i stan raportowania oraz wersji Agentów | Scalone w [PR #71](https://github.com/trolomaniak/SentinelAI/pull/71) · [Instrukcja pilota](pilot/ZARZADZANIE-FLOTA.pl.md) |
 | 16 | Raport efektów pilota | Raport techniczny i kierowniczy, naprawy potwierdzone świeżym pomiarem i porównanie dwóch okresów | Scalone w [PR #72](https://github.com/trolomaniak/SentinelAI/pull/72) · [Instrukcja pilota](pilot/RAPORT-EFEKTOW-PILOTA.pl.md) |
-| 17 | Dodatkowe kontrole Windows | Wybrane ASR, Secure Boot, TPM, Credential Guard, definicje Defendera i zmiany lokalnych administratorów | [Instrukcja pilota](pilot/KONTROLE-WINDOWS.pl.md) |
-| 18 | Kontrolowane działania i integracje | Zamknięty katalog autoryzowanych poleceń, wynik i audyt; integracje ze zgłoszeniami | Zaplanowane |
+| 17 | Dodatkowe kontrole Windows | Wybrane ASR, Secure Boot, TPM, Credential Guard, definicje Defendera i zmiany lokalnych administratorów | Scalone w [PR #73](https://github.com/trolomaniak/SentinelAI/pull/73) · [Instrukcja pilota](pilot/KONTROLE-WINDOWS.pl.md) |
+| 18 | Kontrolowane działania i integracje | Dwa sprawdzenia Core z wynikiem i audytem oraz ręczne przekazanie sprawy do adaptera zgłoszeń | [Instrukcja pilota](pilot/DZIALANIA-I-ZGLOSZENIA.pl.md) |
 
 Zależności mogą wymagać wspólnych podstaw technicznych, np. tożsamości przed przydzielaniem uprawnień do działań. Takie podstawy należy opisać w zadaniu i zachować rozdział między funkcją już dostarczoną a planowaną. Każdy etap obejmuje polski i angielski interfejs, testy odpowiadające ryzyku zmiany oraz aktualizację dokumentacji.
 

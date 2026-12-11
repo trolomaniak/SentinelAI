@@ -17,6 +17,7 @@ using SentinelAI.Contracts.WindowsMaintenance;
 using SentinelAI.Core;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
+using SentinelAI.Core.Operations;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Core.Recovery;
 
@@ -532,6 +533,11 @@ internal static partial class BackupRestoreTests
     private static async Task VerifyLegacyArchiveAsync(string root, string snapshot, string keyFile,
         byte[] key, Fixture source)
     {
+        const string DropControlledOperations = """
+            DROP TABLE TicketDeliveries;
+            DROP TABLE TicketIntegrationPolicy;
+            DROP TABLE ControlledActions;
+            """;
         const string DropResponseCaseWork = """
             DROP TABLE ResponseCaseVerificationRequests;
             DROP TABLE ResponseCaseLinks;
@@ -541,7 +547,7 @@ internal static partial class BackupRestoreTests
             """;
         var legacy = Path.Combine(root, "legacy.db");
         File.Copy(snapshot, legacy); Private(legacy);
-        await SqlAsync(legacy, DropResponseCaseWork + """
+        await SqlAsync(legacy, DropControlledOperations + DropResponseCaseWork + """
             ALTER TABLE EndpointInventories DROP COLUMN ReceivedUtcTicks;
             DROP TABLE SecurityProfileExceptions;
             DROP TABLE SecurityProfileAssignments;
@@ -576,6 +582,13 @@ internal static partial class BackupRestoreTests
         var cases = app.Services.GetRequiredService<ResponseCaseStore>();
         await defenderCases.InitializeAsync(default);
         await cases.InitializeAsync();
+        var actions = app.Services.GetRequiredService<ControlledActionStore>();
+        var tickets = app.Services.GetRequiredService<TicketIntegrationStore>();
+        await actions.InitializeAsync(default);
+        await tickets.InitializeAsync(default);
+        Check((await actions.ListAsync(0, 25, default)).Total == 0 && (await tickets.ListAsync(0, 25, default)).Total == 0 &&
+              await tickets.GetSettingsAsync(default) is { Enabled: false, DestinationOrigin: null, HasSecret: false },
+            "Initializing operations after restoring a legacy archive invented prior operations or enabled delivery.");
         var maintenance = app.Services.GetRequiredService<WindowsMaintenanceStore>();
         await maintenance.InitializeAsync(default);
         Check(await maintenance.FindAsync(source.Endpoints[0].EndpointId, default) is { Report: null, Endpoint.ReportFreshness: "missing" } &&
@@ -593,7 +606,7 @@ internal static partial class BackupRestoreTests
             WHERE EndpointId = '{source.Endpoints[0].EndpointId:D}' AND ReceivedUtcTicks IS NULL;
             """) == 1, "Initializing verification after recovery invented a request or receipt for legacy inventory.");
 
-        await SqlAsync(data, DropResponseCaseWork + "DROP TABLE DefenderCaseLinks; DROP TABLE ResponseCases;");
+        await SqlAsync(data, DropControlledOperations + DropResponseCaseWork + "DROP TABLE DefenderCaseLinks; DROP TABLE ResponseCases;");
         await defenderCases.InitializeAsync(default);
         await cases.InitializeAsync();
         Check(await CountAsync(data, "ResponseCases") == 0 && await CountAsync(data, "DefenderCaseLinks") == 0 &&

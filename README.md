@@ -26,6 +26,7 @@ Distribution is at the **development/pilot stage**: the two installers, `Sentine
 | Fleet management | Device groups, business owners, criticality and placement applied through planned enrollment. Track Agent reporting and compare reported versions with the Core offer ([Fleet management](docs/FLEET-MANAGEMENT.md), [Polish guide](docs/pilot/ZARZADZANIE-FLOTA.pl.md)). |
 | Pilot outcomes | Management and technical HTML reports compare two UTC periods and show remediation backed by fresh endpoint evidence ([Method and limits](docs/REPORTING.md#pilot-outcomes), [Polish guide](docs/pilot/RAPORT-EFEKTOW-PILOTA.pl.md)). |
 | Windows controls | Observe selected ASR modes, Secure Boot, TPM, Credential Guard, Defender definition currency and changes in local Administrators membership ([Windows controls](docs/WINDOWS-CONTROLS.md), [Polish guide](docs/pilot/KONTROLE-WINDOWS.pl.md)). |
+| Actions and tickets | Run and audit fixed local device checks, and explicitly hand off a response case to a signed HTTPS ticket adapter ([Contract and limits](docs/CONTROLLED-OPERATIONS.md), [Polish guide](docs/pilot/DZIALANIA-I-ZGLOSZENIA.pl.md)). |
 | Vulnerabilities | Local matching of installed applications and the exact Windows release/build against signed provider data from NVD and CISA KEV. Findings show CVEs, fixes, coverage and data age; high/critical or known-exploited findings create tracked alerts. Data must be imported or downloaded with update checking enabled. Nothing is patched ([vulnerability data](docs/VULNERABILITIES.md)). |
 | Vulnerability Center | Fleet triage by CVE and curated product, signed severity and KEV priority, distinct affected computers, observed versions and coverage ([Vulnerability Center](docs/VULNERABILITY-CENTER.md), [Polish guide](docs/pilot/CENTRUM-PODATNOSCI.pl.md)). |
 | Alerts and incidents | Stored detections, typed evidence, observation/history details and versioned Open / Investigating / Resolved / Accepted decisions. Conflicting edits require review of the current version. |
@@ -106,6 +107,7 @@ Current limits:
 ## Documentation
 
 - **Pilot documents for companies** (Polish and English): [SentinelAI dla firm](docs/pilot/SentinelAI-dla-firm.pl.md) · [SentinelAI for business](docs/pilot/SentinelAI-for-business.en.md) · [Przewodnik IT](docs/pilot/SentinelAI-przewodnik-IT.pl.md) · [IT guide](docs/pilot/SentinelAI-IT-guide.en.md) · [Pilot scope](docs/MVP.md) · [Pilot test checklist](docs/pilot/PILOT-TEST-CHECKLIST.md)
+- **Demo and customer pilot readiness** ([PL demo](docs/pilot/PILOT-DEMO.pl.md), [EN demo](docs/pilot/PILOT-DEMO.en.md), [readiness assessment](docs/reviews/EXPANDED-PILOT-READINESS.pl.md))
 
 - [Development status and verification](.agent/STATUS.md) · [Architectural decisions](.agent/DECISIONS.md)
 - [Single-EXE Windows setup](docs/SETUP.md) · [Desktop setup/sign-in](docs/DESKTOP-AUTH.md)

@@ -52,7 +52,8 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
 
     // One administrator request on the trusted loopback session: no body is expected when parse is null (204).
     private async Task<ComputerEnrollmentResult<T>> SendEnrollmentAsync<T>(HttpMethod method, string path, byte[]? body, int maximumBytes,
-        Func<JsonElement, T>? parse, CancellationToken cancellationToken, int maximumDepth = 4, Func<JsonElement, T>? parseRejected = null) where T : class
+        Func<JsonElement, T>? parse, CancellationToken cancellationToken, int maximumDepth = 4, Func<JsonElement, T>? parseRejected = null,
+        TimeSpan? timeout = null, bool allowAccepted = false) where T : class
     {
         cancellationToken.ThrowIfCancellationRequested();
         Operation operation;
@@ -70,7 +71,7 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
         }
         using (operation)
         {
-            operation.Cancellation.CancelAfter(TimeSpan.FromSeconds(15));
+            operation.Cancellation.CancelAfter(timeout ?? TimeSpan.FromSeconds(15));
             ComputerEnrollmentResult<T> result;
             try
             {
@@ -86,7 +87,7 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
                     {
                         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operation.Token).ConfigureAwait(false);
                         operation.Token.ThrowIfCancellationRequested();
-                        result = await ReadEnrollmentResponseAsync(response, maximumBytes, parse, maximumDepth, parseRejected, operation.Token)
+                        result = await ReadEnrollmentResponseAsync(response, maximumBytes, parse, maximumDepth, parseRejected, operation.Token, allowAccepted)
                             .ConfigureAwait(false);
                     }
                     finally { request.Headers.Authorization = null; }
@@ -128,7 +129,7 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
     }
 
     private static async Task<ComputerEnrollmentResult<T>> ReadEnrollmentResponseAsync<T>(HttpResponseMessage response, int maximumBytes,
-        Func<JsonElement, T>? parse, int maximumDepth, Func<JsonElement, T>? parseRejected, CancellationToken cancellationToken) where T : class
+        Func<JsonElement, T>? parse, int maximumDepth, Func<JsonElement, T>? parseRejected, CancellationToken cancellationToken, bool allowAccepted) where T : class
     {
         switch (response.StatusCode)
         {
@@ -144,7 +145,8 @@ public sealed partial class HttpAuthenticationClient : IComputerEnrollmentClient
             case HttpStatusCode.UnprocessableEntity: return new(ComputerEnrollmentOutcome.Rejected);
         }
         if (parse is null) return response.StatusCode == HttpStatusCode.NoContent ? new(ComputerEnrollmentOutcome.Success) : new(ComputerEnrollmentOutcome.Unavailable);
-        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created)) return new(ComputerEnrollmentOutcome.Unavailable);
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created) &&
+            !(allowAccepted && response.StatusCode == HttpStatusCode.Accepted)) return new(ComputerEnrollmentOutcome.Unavailable);
         return new(ComputerEnrollmentOutcome.Success, await ReadEnrollmentJsonAsync(response, maximumBytes, parse, maximumDepth, cancellationToken)
             .ConfigureAwait(false));
     }

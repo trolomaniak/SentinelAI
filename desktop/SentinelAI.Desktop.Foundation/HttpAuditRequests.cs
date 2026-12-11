@@ -27,7 +27,11 @@ public sealed partial class HttpAuthenticationClient : IAuditClient
         if (action is not null) path += "&action=" + Uri.EscapeDataString(action);
         return ReadDeviceResourceAsync(path, MaximumAuditResponseBytes,
             root => ParseAuditPage(root, action, before, limit), allowNotFound: false, cancellationToken,
-            request => request.Headers.Add(AuditContract.CatalogHeader, AuditContract.ExtendedCatalog));
+            request =>
+            {
+                request.Headers.Add(AuditContract.CatalogHeader, AuditContract.ExtendedCatalog);
+                request.Headers.Add(AuditContract.OperationsCatalogHeader, AuditContract.OperationsCatalog);
+            });
     }
 
     private static AuditPage ParseAuditPage(JsonElement root, string? action, long? before, int limit)

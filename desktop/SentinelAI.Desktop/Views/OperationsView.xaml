@@ -1,0 +1,203 @@
+<UserControl x:Class="SentinelAI.Desktop.Views.OperationsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization"
+             AutomationProperties.AutomationId="OperationsView">
+    <UserControl.Resources>
+        <Style x:Key="Wrapped" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,10,0,6" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Margin" Value="0,8,0,4" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Wrapped}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+        <Style x:Key="Status" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <DataTemplate x:Key="HistoryRow">
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Style="{StaticResource Wrapped}" />
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource Wrapped}" />
+                    <TextBlock Text="{Binding Details}" Style="{StaticResource Hint}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <DockPanel LastChildFill="True" Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="{loc:T 'Refresh'}" Click="OnRefresh" IsEnabled="{Binding CanRefresh}"
+                    Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.AutomationId="OperationsRefresh" />
+            <TextBlock Text="{loc:T 'Actions and tickets'}" FontSize="26" FontWeight="SemiBold" Style="{StaticResource Wrapped}"
+                       AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Actions and tickets'}" />
+        </DockPanel>
+        <TabControl x:Name="WorkspaceTabs" Grid.Row="1" SelectionChanged="OnTabChanged" Margin="0,0,0,6"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    AutomationProperties.AutomationId="OperationsTabs">
+            <TabItem Header="{loc:T 'Controlled checks'}" AutomationProperties.AutomationId="OperationsChecksTab">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"
+                              AutomationProperties.AutomationId="OperationsChecksScroll">
+                    <StackPanel Margin="10">
+                        <TextBlock Text="{loc:T 'Core evaluates stored observations for the selected computer.'}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{loc:T 'Find a computer'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding DeviceSearch, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanRefresh}"
+                                 AutomationProperties.AutomationId="OperationsDeviceSearch" AutomationProperties.Name="{loc:T 'Find a computer'}" />
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="{loc:T 'Search'}" Click="OnSearchDevices" IsEnabled="{Binding CanRefresh}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsSearchDevices" />
+                            <Button Content="{loc:T 'Previous'}" Click="OnPreviousDevices" IsEnabled="{Binding CanPreviousDevices}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsPreviousDevices" AutomationProperties.Name="{loc:T 'Previous computers'}" />
+                            <Button Content="{loc:T 'Next'}" Click="OnNextDevices" IsEnabled="{Binding CanNextDevices}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsNextDevices" AutomationProperties.Name="{loc:T 'Next computers'}" />
+                        </WrapPanel>
+                        <TextBlock Text="{loc:T 'Computer'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice, Mode=TwoWay}" DisplayMemberPath="Label"
+                                  SelectionChanged="OnTargetChanged" IsEnabled="{Binding CanRefresh}"
+                                  AutomationProperties.AutomationId="OperationsDevice" AutomationProperties.Name="{loc:T 'Computer'}" />
+                        <TextBlock Text="{loc:T 'Check type'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding ActionKinds}" SelectedItem="{Binding SelectedAction, Mode=TwoWay}" DisplayMemberPath="Label"
+                                  SelectionChanged="OnTargetChanged" IsEnabled="{Binding CanRefresh}"
+                                  AutomationProperties.AutomationId="OperationsActionKind" AutomationProperties.Name="{loc:T 'Check type'}" />
+                        <Button Content="{loc:T 'Review check'}" Click="OnReviewAction" IsEnabled="{Binding CanRunAction}" Style="{StaticResource Action}"
+                                HorizontalAlignment="Left" Margin="0,8,0,8" AutomationProperties.AutomationId="OperationsReviewAction" />
+                        <Border x:Name="ActionConfirmation" Visibility="Collapsed" Style="{StaticResource Card}"
+                                AutomationProperties.AutomationId="OperationsActionConfirmation">
+                            <StackPanel>
+                                <TextBlock x:Name="ActionPrompt" Style="{StaticResource Wrapped}" AutomationProperties.LiveSetting="Polite" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="ConfirmAction" Content="{loc:T 'Run check'}" Click="OnConfirmAction" IsEnabled="{Binding CanRunAction}"
+                                            Style="{StaticResource Action}" AutomationProperties.AutomationId="OperationsConfirmAction" />
+                                    <Button Content="{loc:T 'Cancel'}" Click="OnCancelReview" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="OperationsCancelAction" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{loc:T 'Action history'}" Style="{StaticResource Section}" />
+                        <WrapPanel>
+                            <Button Content="{loc:T 'Previous'}" Click="OnPreviousActions" IsEnabled="{Binding CanPreviousActions}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsPreviousActions" AutomationProperties.Name="{loc:T 'Previous actions'}" />
+                            <Button Content="{loc:T 'Next'}" Click="OnNextActions" IsEnabled="{Binding CanNextActions}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsNextActions" AutomationProperties.Name="{loc:T 'Next actions'}" />
+                        </WrapPanel>
+                        <ItemsControl ItemsSource="{Binding ActionHistory}" ItemTemplate="{StaticResource HistoryRow}"
+                                      AutomationProperties.AutomationId="OperationsActionHistory" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="{loc:T 'Tickets'}" AutomationProperties.AutomationId="OperationsTicketsTab">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"
+                              AutomationProperties.AutomationId="OperationsTicketsScroll">
+                    <StackPanel Margin="10">
+                        <Expander Header="{loc:T 'Ticket integration settings'}" Margin="0,0,0,4" Collapsed="OnSettingsCollapsed"
+                                  AutomationProperties.AutomationId="OperationsTicketSettings">
+                            <StackPanel Margin="0,4,0,0" IsEnabled="{Binding CanSaveTicketSettings}">
+                                <TextBlock Text="{loc:T 'Use a public HTTPS webhook on port 443. Ticket delivery requires your confirmation for each case.'}"
+                                           Style="{StaticResource Hint}" />
+                                <TextBlock Text="{loc:T 'Destination'}" Style="{StaticResource Field}" />
+                                <TextBlock Text="{Binding TicketDestinationOrigin}" Style="{StaticResource Wrapped}" AutomationProperties.AutomationId="OperationsSavedOrigin" />
+                                <TextBlock Text="{Binding TicketSecretStatus}" Style="{StaticResource Hint}" />
+                                <CheckBox IsChecked="{Binding TicketEnabled, Mode=TwoWay}" Click="OnSettingsEdit"
+                                          Margin="0,8,0,0" AutomationProperties.AutomationId="OperationsTicketEnabled"
+                                          AutomationProperties.Name="{loc:T 'Enable ticket delivery'}">
+                                    <TextBlock Text="{loc:T 'Enable ticket delivery'}" Style="{StaticResource Wrapped}" />
+                                </CheckBox>
+                                <TextBlock Text="{loc:T 'New webhook URL (protected, write only)'}" Style="{StaticResource Field}" />
+                                <PasswordBox x:Name="TicketDestinationInput" MaxLength="2048" PasswordChanged="OnSettingsEdit"
+                                             AutomationProperties.AutomationId="OperationsTicketDestination" AutomationProperties.Name="{loc:T 'New webhook URL (protected, write only)'}" />
+                                <CheckBox IsChecked="{Binding ClearTicketDestination, Mode=TwoWay}" Click="OnSettingsEdit"
+                                          Margin="0,4,0,0" AutomationProperties.AutomationId="OperationsClearTicketDestination"
+                                          AutomationProperties.Name="{loc:T 'Clear saved webhook destination (disable webhook first)'}">
+                                    <TextBlock Text="{loc:T 'Clear saved webhook destination (disable webhook first)'}" Style="{StaticResource Wrapped}" />
+                                </CheckBox>
+                                <TextBlock Text="{loc:T 'New webhook secret (write only)'}" Style="{StaticResource Field}" />
+                                <PasswordBox x:Name="TicketSecretInput" MaxLength="512" PasswordChanged="OnSettingsEdit"
+                                             AutomationProperties.AutomationId="OperationsTicketSecret" AutomationProperties.Name="{loc:T 'New webhook secret (write only)'}" />
+                                <CheckBox IsChecked="{Binding ClearTicketSecret, Mode=TwoWay}" Click="OnSettingsEdit"
+                                          Margin="0,4,0,0" AutomationProperties.AutomationId="OperationsClearTicketSecret"
+                                          AutomationProperties.Name="{loc:T 'Clear saved webhook secret'}">
+                                    <TextBlock Text="{loc:T 'Clear saved webhook secret'}" Style="{StaticResource Wrapped}" />
+                                </CheckBox>
+                                <TextBlock Text="{loc:T 'Blank protected inputs retain saved values. Use the clear choices to remove them. Inputs are cleared after submission and when you leave this page.'}"
+                                           Style="{StaticResource Hint}" Margin="0,8,0,4" />
+                                <Button Content="{loc:T 'Save ticket settings'}" Click="OnSaveSettings" Style="{StaticResource Action}"
+                                        HorizontalAlignment="Left" AutomationProperties.AutomationId="OperationsSaveTicketSettings" />
+                            </StackPanel>
+                        </Expander>
+                        <TextBlock Text="{loc:T 'Find a case'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding CaseSearch, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanRefresh}"
+                                 AutomationProperties.AutomationId="OperationsCaseSearch" AutomationProperties.Name="{loc:T 'Find a case'}" />
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="{loc:T 'Search'}" Click="OnSearchCases" IsEnabled="{Binding CanRefresh}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsSearchCases" />
+                            <Button Content="{loc:T 'Previous'}" Click="OnPreviousCases" IsEnabled="{Binding CanPreviousCases}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsPreviousCases" AutomationProperties.Name="{loc:T 'Previous cases'}" />
+                            <Button Content="{loc:T 'Next'}" Click="OnNextCases" IsEnabled="{Binding CanNextCases}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsNextCases" AutomationProperties.Name="{loc:T 'Next cases'}" />
+                        </WrapPanel>
+                        <TextBlock Text="{loc:T 'Response case'}" Style="{StaticResource Field}" />
+                        <ComboBox ItemsSource="{Binding Cases}" SelectedItem="{Binding SelectedCase, Mode=TwoWay}" DisplayMemberPath="Label"
+                                  SelectionChanged="OnTargetChanged" IsEnabled="{Binding CanRefresh}"
+                                  AutomationProperties.AutomationId="OperationsCase" AutomationProperties.Name="{loc:T 'Response case'}" />
+                        <Button Content="{loc:T 'Review ticket'}" Click="OnReviewTicket" IsEnabled="{Binding CanSendTicket}" Style="{StaticResource Action}"
+                                HorizontalAlignment="Left" Margin="0,8,0,8" AutomationProperties.AutomationId="OperationsReviewTicket" />
+                        <Border x:Name="TicketConfirmation" Visibility="Collapsed" Style="{StaticResource Card}"
+                                AutomationProperties.AutomationId="OperationsTicketConfirmation">
+                            <StackPanel>
+                                <TextBlock Text="{loc:T 'Confirm ticket delivery'}" Style="{StaticResource Section}" />
+                                <TextBlock x:Name="TicketPrompt" Style="{StaticResource Wrapped}" AutomationProperties.LiveSetting="Assertive"
+                                           AutomationProperties.AutomationId="OperationsTicketPreview" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="ConfirmTicket" Content="{loc:T 'Send ticket'}" Click="OnConfirmTicket" IsEnabled="{Binding CanSendTicket}"
+                                            Style="{StaticResource Action}" AutomationProperties.AutomationId="OperationsConfirmTicket" />
+                                    <Button Content="{loc:T 'Cancel'}" Click="OnCancelReview" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="OperationsCancelTicket" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{loc:T 'Delivery history'}" Style="{StaticResource Section}" />
+                        <WrapPanel>
+                            <Button Content="{loc:T 'Previous'}" Click="OnPreviousDeliveries" IsEnabled="{Binding CanPreviousDeliveries}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsPreviousDeliveries" AutomationProperties.Name="{loc:T 'Previous deliveries'}" />
+                            <Button Content="{loc:T 'Next'}" Click="OnNextDeliveries" IsEnabled="{Binding CanNextDeliveries}" Style="{StaticResource Action}"
+                                    AutomationProperties.AutomationId="OperationsNextDeliveries" AutomationProperties.Name="{loc:T 'Next deliveries'}" />
+                        </WrapPanel>
+                        <ItemsControl ItemsSource="{Binding DeliveryHistory}" ItemTemplate="{StaticResource HistoryRow}"
+                                      AutomationProperties.AutomationId="OperationsDeliveryHistory" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+        <StackPanel Grid.Row="2" Margin="0,0,0,4">
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource Status}" AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="OperationsStatus" />
+            <TextBlock Text="{Binding ErrorText}" Style="{StaticResource Status}" AutomationProperties.LiveSetting="Assertive"
+                       AutomationProperties.AutomationId="OperationsError" />
+        </StackPanel>
+    </Grid>
+</UserControl>

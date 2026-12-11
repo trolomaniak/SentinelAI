@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using SentinelAI.Contracts.Auditing;
+using SentinelAI.Contracts.Fleet;
+using SentinelAI.Contracts.Operations;
 using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Contracts.ResponseCases;
 using SentinelAI.Core;
@@ -93,6 +95,7 @@ internal static class OperatorAuditApiTests
                     "A free-text request or bearer leaked into audit records.");
             }
 
+            await VerifyOperationsCatalogAsync(client, admin);
             await SetAuditWriteFailureAsync(directory);
             await ExpectAsync(client, HttpMethod.Post, AccountsRoute, HttpStatusCode.ServiceUnavailable, admin,
                 new OperatorAccountCreate("synthetic-refused-account", PasswordMarker, OperatorAccessContract.Reader));
@@ -109,6 +112,40 @@ internal static class OperatorAuditApiTests
         {
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static async Task VerifyOperationsCatalogAsync(HttpClient client, string bearer)
+    {
+        await ExpectAsync(client, HttpMethod.Post, "/api/admin/fleet/groups", HttpStatusCode.OK, bearer,
+            new FleetGroupCreate("Synthetic audit group"));
+        var actionId = Guid.NewGuid();
+        await ExpectAsync(client, HttpMethod.Post, $"/api/admin/controlled-actions/{actionId:D}", HttpStatusCode.NotFound, bearer,
+            new ControlledActionRequest(Guid.NewGuid(), OperationsContract.CheckReporting));
+
+        var legacy = await ReadCatalogAsync(extended: false, operations: false);
+        var fleet = await ReadCatalogAsync(extended: true, operations: false);
+        var latest = await ReadCatalogAsync(extended: true, operations: true);
+        Check(legacy.Items is [{ Action: "case.create" }] && fleet.Items is [{ Action: "fleet.group.create" }] &&
+              latest.Items is [{ Action: "controlled-action.run", TargetKind: "controlled-action" }] && latest.Items[0].TargetId == actionId,
+            "An audit catalog hid supported operations, exposed a newer operation or filtered only after pagination.");
+        using var rejected = await CatalogRequestAsync("?action=controlled-action.run", extended: true, operations: false);
+        Check(rejected.StatusCode == HttpStatusCode.BadRequest, "A legacy catalog accepted a filter for a hidden operation.");
+
+        async Task<AuditPage> ReadCatalogAsync(bool extended, bool operations)
+        {
+            using var response = await CatalogRequestAsync("?limit=1", extended, operations);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<AuditPage>())!;
+        }
+
+        async Task<HttpResponseMessage> CatalogRequestAsync(string query, bool extended, bool operations)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, AuditRoute + query);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (extended) request.Headers.Add(AuditContract.CatalogHeader, AuditContract.ExtendedCatalog);
+            if (operations) request.Headers.Add(AuditContract.OperationsCatalogHeader, AuditContract.OperationsCatalog);
+            return await client.SendAsync(request);
         }
     }
 

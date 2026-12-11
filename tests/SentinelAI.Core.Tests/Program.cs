@@ -199,6 +199,8 @@ try
     await EndpointTelemetryApiTests.VerifyAsync(username, password);
     await WindowsControlsApiTests.VerifyAsync(username, password);
     await LocalAdministratorHistoryTests.RunAsync();
+    await ControlledActionApiTests.RunAsync(username, password);
+    await TicketIntegrationTests.VerifyAsync(username, password);
     await WindowsMaintenanceApiTests.VerifyAsync(username, password);
     OperatorMfaTests.Run();
     await OperatorAccountStoreTests.RunAsync();

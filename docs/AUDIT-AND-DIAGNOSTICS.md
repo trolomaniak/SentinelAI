@@ -37,7 +37,7 @@ Core builds the ZIP locally from these fixed projections. Freshness describes th
 ## Local API
 
 - `GET /api/admin/audit` returns the latest page. `limit` defaults to 50 and accepts up to 100. Use the `nextBefore` cursor as `before` for the preceding page. `action` optionally selects an action from the catalog.
-- Send `X-SentinelAI-Audit-Catalog: 2` to include fleet operations in the paged history. The current Desktop sends this header. Core uses the stage 14 catalog for requests without the header and paginates the rows in the selected catalog.
+- Send `X-SentinelAI-Audit-Catalog: 2` to include fleet operations in the paged history. Send `X-SentinelAI-Audit-Operations: 1` alongside it to include controlled checks, integration settings and ticket delivery requests. The current Desktop sends both headers. Core paginates within the selected catalog and the request IDs link to the corresponding result histories. [Actions and ticket delivery](CONTROLLED-OPERATIONS.md)
 - `POST /api/admin/diagnostics` accepts an empty request body and generates the bounded ZIP. Both routes require an active administrator session on the loopback interface and send `Cache-Control: no-store`.
 
 [Polish pilot guide](pilot/AUDYT-I-DIAGNOSTYKA.pl.md) · [Backup and recovery](BACKUP-RECOVERY.md)

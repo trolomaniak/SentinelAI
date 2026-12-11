@@ -19,14 +19,37 @@ internal static class WindowsControlTelemetryTests
         Console.WriteLine("Windows control telemetry tests passed (ASR properties, hardware and Defender normalization, bounded independent sources).");
     }
 
+    internal readonly record struct DefenderReference(string? Version, DateTimeOffset? UpdatedUtc, bool? OutOfDate);
+
     [SupportedOSPlatform("windows")]
-    internal static void VerifyNative(EndpointTelemetryReport report)
+    internal static DefenderReference ReadNativeDefender()
+    {
+        var snapshot = EndpointTelemetryTests.PowerShellJson("""
+            $version = $null; $outOfDate = $null; $updated = $null
+            try {
+              $defender = Get-MpComputerStatus -ErrorAction Stop
+              $version = $defender.AntivirusSignatureVersion
+              $outOfDate = $defender.DefenderSignaturesOutOfDate
+              if ($defender.AntivirusSignatureLastUpdated -is [datetime]) {
+                $updated = $defender.AntivirusSignatureLastUpdated.ToUniversalTime().ToString('o', [Globalization.CultureInfo]::InvariantCulture)
+              }
+            } catch { }
+            [pscustomobject]@{ version = $version; outOfDate = $outOfDate; updated = $updated } | ConvertTo-Json -Compress
+            """);
+        var time = snapshot.GetProperty("updated");
+        return new DefenderReference(snapshot.GetProperty("version").GetString(),
+            time.ValueKind == JsonValueKind.String && time.TryGetDateTimeOffset(out var observed) ? observed : null,
+            Flag(snapshot, "outOfDate"));
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void VerifyNative(EndpointTelemetryReport report, DefenderReference defenderBefore)
     {
         var controls = report.WindowsControls ?? throw new InvalidOperationException("The production Windows Agent omitted the Windows controls.");
         var selected = string.Join(", ", WindowsControlContract.SelectedAsrRuleIds.Select(id => $"'{id}'"));
         var windows = EndpointTelemetryTests.PowerShellJson($$"""
             $secureBoot = $null; $tpm = $null; $tpmVersion = $null; $configured = $null; $running = $null
-            $selected = @({{selected}}); $asr = $null; $definitionVersion = $null; $definitionOutOfDate = $null; $definitionTime = $null
+            $selected = @({{selected}}); $asr = $null
             try { $secureBoot = Confirm-SecureBootUEFI -ErrorAction Stop } catch { }
             try { $tpm = (Get-Tpm -ErrorAction Stop -WarningAction SilentlyContinue).TpmPresent } catch { }
             try {
@@ -60,17 +83,8 @@ internal static class WindowsControlTelemetryTests
                 $asr = $observed
               }
             } catch { }
-            try {
-              $defender = Get-MpComputerStatus -ErrorAction Stop
-              $definitionVersion = $defender.AntivirusSignatureVersion
-              $definitionOutOfDate = $defender.DefenderSignaturesOutOfDate
-              if ($defender.AntivirusSignatureLastUpdated -is [datetime]) {
-                $definitionTime = $defender.AntivirusSignatureLastUpdated.ToUniversalTime().ToString('o', [Globalization.CultureInfo]::InvariantCulture)
-              }
-            } catch { }
             [pscustomobject]@{
               secureBoot = $secureBoot; tpm = $tpm; tpmVersion = $tpmVersion; configured = $configured; running = $running; asr = $asr
-              definitionVersion = $definitionVersion; definitionOutOfDate = $definitionOutOfDate; definitionTime = $definitionTime
             } | ConvertTo-Json -Compress
             """);
 
@@ -103,16 +117,21 @@ internal static class WindowsControlTelemetryTests
         }
 
         var definition = controls.DefenderDefinitions;
-        var definitionTime = windows.GetProperty("definitionTime");
-        if (definitionTime.ValueKind == JsonValueKind.String && definitionTime.TryGetDateTimeOffset(out var observedUpdate) &&
+        var defenderAfter = ReadNativeDefender();
+        // Defender can refresh definitions while the Agent's sources are being measured.
+        if (defenderBefore == defenderAfter && defenderAfter.UpdatedUtc is { } observedUpdate &&
             observedUpdate > DateTimeOffset.UnixEpoch && observedUpdate <= report.CollectedUtc)
         {
             Ensure(definition.UpdatedUtc == observedUpdate, "Defender signature time differs from Get-MpComputerStatus.");
-            var version = windows.GetProperty("definitionVersion").GetString();
+            var version = defenderAfter.Version;
             if (version is not null && WindowsControlContract.IsDefinitionVersion(version) && !version.All(c => c is '0' or '.'))
                 Ensure(definition.Version == version, "Defender signature version differs from Get-MpComputerStatus.");
-            if (Flag(windows, "definitionOutOfDate") is { } outOfDate)
+            if (defenderAfter.OutOfDate is { } outOfDate)
                 Ensure(definition.OutOfDate == outOfDate, "Defender's reported definition status differs from Get-MpComputerStatus.");
+        }
+        else if (defenderBefore != defenderAfter)
+        {
+            Console.WriteLine("Defender changed its independent definition observation during native collection.");
         }
         Ensure(definition.AgeDays == report.Defender.SignatureAgeDays && definition.RunningMode == report.Defender.RunningMode,
             "The old and new Defender observations did not share the same source state.");

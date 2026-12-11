@@ -4,6 +4,7 @@ using SentinelAI.Core.Fleet;
 using SentinelAI.Core.Backups;
 using SentinelAI.Core.History;
 using SentinelAI.Core.Notifications;
+using SentinelAI.Core.Operations;
 
 namespace SentinelAI.Core;
 
@@ -14,11 +15,13 @@ internal sealed class AdminInitializationService(
     DeviceStore devices,
     EnrollmentStore enrollments,
     FleetStore fleet,
+    ControlledActionStore controlledActions,
     InventoryStore inventories,
     SecurityEventStore securityEvents,
     AlertStore alerts,
     DefenderCaseStore defenderCases,
     ResponseCaseStore responseCases,
+    TicketIntegrationStore tickets,
     SecurityProfileStore securityProfiles,
     EndpointTelemetryStore telemetry,
     WindowsMaintenanceStore maintenance,
@@ -40,11 +43,13 @@ internal sealed class AdminInitializationService(
         await devices.InitializeAsync(cancellationToken);
         await enrollments.InitializeAsync(cancellationToken);
         await fleet.InitializeAsync(cancellationToken);
+        await controlledActions.InitializeAsync(cancellationToken);
         await inventories.InitializeAsync(cancellationToken);
         await securityEvents.InitializeAsync(cancellationToken);
         await alerts.InitializeAsync(cancellationToken);
         await defenderCases.InitializeAsync(cancellationToken);
         await responseCases.InitializeAsync(cancellationToken);
+        await tickets.InitializeAsync(cancellationToken);
         await telemetry.InitializeAsync(cancellationToken);
         await maintenance.InitializeAsync(cancellationToken);
         await securityProfiles.InitializeAsync(cancellationToken);
