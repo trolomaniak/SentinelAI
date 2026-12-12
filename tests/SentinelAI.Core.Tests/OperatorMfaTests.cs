@@ -18,13 +18,14 @@ internal static class OperatorMfaTests
 
     private static void VerifyTotp()
     {
-        // RFC 6238 Appendix B, SHA-1, with the six decimal digits required by SentinelAI.
-        var secret = "12345678901234567890"u8;
-        Ensure(OperatorMfa.EncodeSecret(secret) == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "Base32 encoding differs from the RFC seed.");
+        // RFC 6238 Appendix B, SHA-256 with eight decimal digits.
+        var secret = "12345678901234567890123456789012"u8;
+        Ensure(OperatorMfa.EncodeSecret(secret) == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA",
+            "The 32-byte seed did not use canonical unpadded Base32.");
         (long Seconds, string Code)[] vectors =
         [
-            (59, "287082"), (1_111_111_109, "081804"), (1_111_111_111, "050471"),
-            (1_234_567_890, "005924"), (2_000_000_000, "279037"), (20_000_000_000, "353130")
+            (59, "46119246"), (1_111_111_109, "68084774"), (1_111_111_111, "67062674"),
+            (1_234_567_890, "91819424"), (2_000_000_000, "90698825"), (20_000_000_000, "77737706")
         ];
         foreach (var (seconds, code) in vectors)
         {
@@ -32,16 +33,23 @@ internal static class OperatorMfaTests
                    step == seconds / 30, "The RFC 6238 code or counter did not match.");
         }
 
-        Ensure(OperatorMfa.TryVerifyTotp(secret, "287082", DateTimeOffset.FromUnixTimeSeconds(29), out var next) && next == 1 &&
-               OperatorMfa.TryVerifyTotp(secret, "287082", DateTimeOffset.FromUnixTimeSeconds(60), out var previous) && previous == 1,
+        Ensure(OperatorMfa.TryVerifyTotp(secret, "46119246", DateTimeOffset.FromUnixTimeSeconds(29), out var next) && next == 1 &&
+               OperatorMfa.TryVerifyTotp(secret, "46119246", DateTimeOffset.FromUnixTimeSeconds(60), out var previous) && previous == 1,
             "The TOTP window did not cover one adjacent counter.");
-        foreach (var code in new[] { "287082", " 87082", "２８７０８２", "28708", "2870820", "999999" })
+        foreach (var code in new[] { "46119246", " 6119246", "４６１１９２４６", "4611924", "461192460", "119246" })
         {
             Ensure(!OperatorMfa.TryVerifyTotp(secret, code, DateTimeOffset.FromUnixTimeSeconds(90), out var step) && step == -1,
                 "The verifier accepted a code outside its time or ASCII-format window.");
         }
-        Ensure(!OperatorMfa.TryVerifyTotp([], "287082", DateTimeOffset.FromUnixTimeSeconds(59), out _),
-            "TOTP accepted a secret of the wrong length.");
+        var time = DateTimeOffset.FromUnixTimeSeconds(59);
+        Ensure(!OperatorMfa.TryVerifyTotp([], "46119246", time, out _) &&
+               !OperatorMfa.TryVerifyTotp(secret, "119246", time, out _),
+            "The new TOTP seed accepted a six-digit downgrade or a missing secret.");
+
+        var legacySecret = "12345678901234567890"u8;
+        Ensure(OperatorMfa.TryVerifyTotp(legacySecret, "287082", time, out var legacyStep) && legacyStep == 1 &&
+               !OperatorMfa.TryVerifyTotp(legacySecret, "94287082", time, out _),
+            "A stored SHA-1 factor did not verify exclusively in its prior six-digit format.");
     }
 
     private static void VerifyRecoveryCodes()
@@ -194,7 +202,7 @@ internal static class OperatorMfaTests
     {
         var protection = new WindowsOperatorMfaSecretProtection();
         Ensure(protection.IsSupported == OperatingSystem.IsWindows(), "Production advertised an unsupported secret protector.");
-        var secret = "12345678901234567890"u8.ToArray();
+        var secret = "12345678901234567890123456789012"u8.ToArray();
         try
         {
             if (!protection.IsSupported)
@@ -212,6 +220,18 @@ internal static class OperatorMfaTests
                     "Machine DPAPI did not round-trip the TOTP secret as ciphertext.");
                 EnsureThrows<CryptographicException>(() => backup.Unprotect(ciphertext));
                 EnsureThrows<CryptographicException>(() => protection.Unprotect(backup.Protect(secret)));
+
+                // Recreate a record with the previous Windows protection purpose and a SHA-1 profile.
+                var legacy = "12345678901234567890"u8;
+                var legacyCiphertext = MachineDpapiSecretProtection.Transform(legacy,
+                    "SentinelAI/Core/operator-totp-secret/v1", "Test fixture protection failed.", protect: true);
+                var legacyPlaintext = protection.Unprotect(legacyCiphertext);
+                try
+                {
+                    Ensure(legacyPlaintext.AsSpan().SequenceEqual(legacy), "The existing protected MFA factor could not be read.");
+                    EnsureThrows<CryptographicException>(() => protection.Protect("12345678901234567890"u8));
+                }
+                finally { CryptographicOperations.ZeroMemory(legacyPlaintext); }
             }
             finally
             {

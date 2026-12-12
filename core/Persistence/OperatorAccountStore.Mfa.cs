@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
+using SentinelAI.Core.OperatorAccess;
 
 namespace SentinelAI.Core.Persistence;
 
 internal sealed partial class OperatorAccountStore
 {
-    private const int TotpSecretLength = 20;
     private const int MaximumProtectedSecretLength = 8192;
     private const int MaximumRecoveryCodes = 16;
     private const int RecoveryHashLength = 32;
@@ -19,7 +19,7 @@ internal sealed partial class OperatorAccountStore
         try
         {
             var secret = _mfaProtection.Unprotect(protectedSecret);
-            if (secret.Length == TotpSecretLength) return secret;
+            if (secret.Length is OperatorMfa.SecretLength or OperatorMfa.LegacySecretLength) return secret;
             CryptographicOperations.ZeroMemory(secret);
         }
         catch (CryptographicException)
@@ -32,7 +32,7 @@ internal sealed partial class OperatorAccountStore
     internal async Task<OperatorAccount?> EnrollMfaAsync(Guid id, long expectedSecurityVersion, ReadOnlyMemory<byte> secret,
         long initialTotpStep, IReadOnlyList<byte[]> recoveryCodeHashes, CancellationToken cancellationToken = default)
     {
-        if (!_mfaProtection.IsSupported || secret.Length != TotpSecretLength || initialTotpStep < 0 ||
+        if (!_mfaProtection.IsSupported || secret.Length != OperatorMfa.SecretLength || initialTotpStep < 0 ||
             recoveryCodeHashes.Count is 0 or > MaximumRecoveryCodes ||
             recoveryCodeHashes.Any(hash => hash is not { Length: RecoveryHashLength }) ||
             recoveryCodeHashes.Select(Convert.ToHexString).Distinct(StringComparer.Ordinal).Count() != recoveryCodeHashes.Count)

@@ -14,7 +14,7 @@ The default output is the ignored `artifacts/license-development-keys` directory
 
 | File | Purpose |
 | --- | --- |
-| `private.pem` | PKCS#8 ECDSA P-256 signing key; remains on this server only |
+| `private.pem` | seed-form PKCS#8 ML-DSA-65 signing key; remains on this server only |
 | `public.pem` | SPKI public verification key; distribute this to Core |
 | `activation-credential.txt` | Random 256-bit activation credential, encoded as 43 base64url characters without padding |
 | `activation-credential.sha256` | Hex SHA-256 of the exact credential UTF-8 bytes; configure this digest on the server |
@@ -25,7 +25,7 @@ The executable also supports `--generate-development-keys <new-output-directory>
 
 ## Configure and start the server
 
-Required configuration lives under `SentinelAI:LicenseApi`. No key or grant is shipped in configuration. The server refuses startup for missing/invalid settings, unknown fields, duplicate organization/installation pairs, invalid entitlement claims, or a private key that is not PKCS#8 P-256.
+Required configuration lives under `SentinelAI:LicenseApi`. No key or grant is shipped in configuration. The server refuses startup for missing/invalid settings, unknown fields, duplicate organization/installation pairs, invalid entitlement claims, or a private key that is not seed-form PKCS#8 ML-DSA-65.
 
 | Setting | Value |
 | --- | --- |
@@ -86,7 +86,7 @@ with urlopen(request) as response:
 PY
 ```
 
-The successful response is `{"lease":"<signed compact token>"}`. The token uses ES256 (ECDSA P-256 with SHA-256 and a fixed 64-byte IEEE P1363 signature), an explicit `kid`, and strict shared lease claims. Issue time is the server UTC clock; `full_mode_until` is exactly seven days later. There is no client-controlled lifetime or unsigned entitlement fallback. The shared verifier enforces the configured organization/installation identity and exposes expired status locally; verification does not contact this server.
+The successful response is `{"lease":"<signed compact token>"}`. The token uses ML-DSA-65 (FIPS 204 with a fixed 3,309-byte signature), an explicit `kid`, and strict shared lease claims. Issue time is the server UTC clock; `full_mode_until` is exactly seven days later. There is no client-controlled lifetime or unsigned entitlement fallback. The shared verifier enforces the configured organization/installation identity and exposes expired status locally; verification does not contact this server.
 
 ## Public keys and rotation
 

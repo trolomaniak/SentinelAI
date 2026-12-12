@@ -43,7 +43,7 @@ internal static class NotificationTransportTests
 
         var payload = new NotificationPayload("sentinelai-notification-v1", Guid.NewGuid(), "criticalAlert", Guid.NewGuid(),
             Guid.NewGuid(), "SA-TEST", "critical", 2, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-        var secret = Encoding.UTF8.GetBytes("synthetic-webhook-secret-not-production");
+        var secret = Encoding.UTF8.GetBytes("synthetic-legacy-webhook-key");
         foreach (var status in new[] { 200, 202, 204, 301, 400, 401, 408, 429, 500 })
         {
             var handler = new WebhookFixture(status, payload, secret);

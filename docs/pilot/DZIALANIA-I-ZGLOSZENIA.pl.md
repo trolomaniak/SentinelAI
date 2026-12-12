@@ -12,7 +12,7 @@ Sprawdzenia korzystają z odczytów dostępnych na Core. Widok rozróżnia pomia
 
 ## Przekaż sprawę do systemu zgłoszeń
 
-1. Włącz integrację z adapterem zgłoszeń tylko po przygotowaniu jego publicznego webhooka HTTPS na porcie 443. Ustaw adres i wspólny sekret podpisu. Desktop pokazuje origin odbiorcy i stan konfiguracji sekretu.
+1. Włącz integrację z adapterem zgłoszeń tylko po przygotowaniu jego publicznego webhooka HTTPS na porcie 443. Wygeneruj 32 losowe bajty i ustaw ten sam tekst Base64 jako sekret podpisu w Core i u odbiorcy. Nowy sekret ma od 32 do 512 bajtów UTF-8. Zapisany wcześniej sekret działa do czasu wymiany. Desktop pokazuje origin odbiorcy i stan konfiguracji sekretu.
 2. Wybierz sprawę i sprawdź podgląd identyfikatora, wersji, statusu i opcjonalnego terminu. Potwierdź nazwę odbiorcy i wysłanie.
 3. Odczytaj status w historii doręczeń. Przyjęcie oznacza odpowiedź HTTP `2xx` od adaptera. Numer zgłoszenia i faktyczne utworzenie potwierdź w systemie odbiorcy. Przy wyniku nieznanym sprawdź adapter przed dalszym działaniem.
 

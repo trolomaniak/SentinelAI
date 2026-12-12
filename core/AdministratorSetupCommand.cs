@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
+using SentinelAI.Contracts.OperatorAccess;
+using SentinelAI.Core.OperatorAccess;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Hosting;
 
@@ -41,10 +41,7 @@ internal static class AdministratorSetupCommand
             {
                 var pilot = PilotHostConfiguration.Read(arguments[1..], agent: false);
                 var configuration = new ConfigurationBuilder().AddInMemoryCollection(pilot.Values!).Build();
-                var hasher = new PasswordHasher<AdminRecord>(Options.Create(new PasswordHasherOptions
-                {
-                    IterationCount = AdminStore.PasswordHashIterations
-                }));
+                var hasher = new OperatorPasswordHasher();
                 var admins = new AdminStore(configuration, hasher, NullLogger<AdminStore>.Instance);
 
                 if (arguments[0] == StateCommand)
@@ -126,7 +123,7 @@ internal static class AdministratorSetupCommand
 
                 username = username?.Trim();
                 if (count != 2 || username is null || username.Length is < 1 or > 128 ||
-                    username.Any(char.IsControl) || password is null || password.Length is < 12 or > 1024)
+                    username.Any(char.IsControl) || !OperatorAccessContract.IsNewPassword(password))
                     return null;
                 return (username, password);
             }

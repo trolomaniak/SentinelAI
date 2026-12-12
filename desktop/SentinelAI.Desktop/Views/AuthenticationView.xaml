@@ -75,7 +75,8 @@
                 <StackPanel Visibility="{Binding HasMfaChallenge, Converter={StaticResource AuthenticationVisibility}}"
                             AutomationProperties.AutomationId="AuthenticationMfaPanel">
                     <StackPanel Visibility="{Binding IsEnrollingMfa, Converter={StaticResource AuthenticationVisibility}}">
-                        <TextBlock Text="{loc:T 'Add this setup key to your authenticator app.'}" TextWrapping="Wrap" Margin="0,8,0,4" />
+                        <TextBlock Text="{loc:T 'Use a configurable authenticator app. Choose time-based codes (TOTP), SHA-256, 8 digits and a 30-second period. Enter this setup key.'}"
+                                   TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.AutomationId="AuthenticationMfaSetupInstructions" />
                         <TextBlock Text="{Binding MfaSecret}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,12"
                                    AutomationProperties.AutomationId="AuthenticationMfaSecret" />
                         <TextBlock Text="{loc:T 'Save these one-time recovery codes in a secure place. They become usable after you verify the setup.'}"

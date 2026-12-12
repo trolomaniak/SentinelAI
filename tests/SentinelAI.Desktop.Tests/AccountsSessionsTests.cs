@@ -47,6 +47,12 @@ internal static class AccountsSessionsTests
               ComputerEnrollmentOutcome.Rejected &&
             (await client.ResetAccountPasswordAsync(Reader.AccountId, Reader.Version, "short".AsMemory(), default)).Outcome ==
               ComputerEnrollmentOutcome.Rejected && handler.Count == count, "Invalid input reached the transport.");
+        var shortScalarPassword = string.Concat(Enumerable.Repeat("🚦", 8));
+        Check((await client.ResetAccountPasswordAsync(Reader.AccountId, Reader.Version, shortScalarPassword.AsMemory(), default)).Outcome ==
+              ComputerEnrollmentOutcome.Rejected &&
+              (await client.CreateAccountAsync("synthetic-login", OperatorAccessContract.Technician,
+                  "Synthetic malformed \ud800".AsMemory(), default)).Outcome == ComputerEnrollmentOutcome.Rejected &&
+              handler.Count == count, "A short Unicode or ill-formed password reached the transport.");
 
         handler.Answer = () => Json(Reader);
         var created = await client.CreateAccountAsync(Reader.Username, Reader.Role, SyntheticPassword.AsMemory(), default);

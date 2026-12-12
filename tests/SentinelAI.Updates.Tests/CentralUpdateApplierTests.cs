@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Updater;
 
 namespace SentinelAI.Updates.Tests;
@@ -133,7 +134,7 @@ internal static class CentralUpdateApplierTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        private readonly MlDsa65Signature.PrivateKey _key = MlDsa65Signature.GeneratePrivateKey();
         private readonly string _root = Path.Combine(Path.GetTempPath(), "sentinelai-central-update-" + Guid.NewGuid().ToString("N"));
 
         public Fixture()
@@ -143,7 +144,7 @@ internal static class CentralUpdateApplierTests
             Directory.CreateDirectory(Path.GetDirectoryName(Layout.CoreReceipt)!);
             Directory.CreateDirectory(Layout.WorkRoot);
             File.WriteAllText(Layout.Receipt, """{"format":"sentinelai-setup-v1","keyId":"dev-test","environment":"development","channel":"pilot","desktopDirectory":"x","updaterDirectory":"y","desktopSha256":"0","updaterSha256":"0"}""");
-            File.WriteAllText(Layout.PublicKey, _key.ExportSubjectPublicKeyInfoPem());
+            File.WriteAllText(Layout.PublicKey, _key.PublicKeyPem);
             File.WriteAllText(Layout.CoreReceipt, """{"format":"sentinelai-pilot-v1","component":"Core","version":"1.0.0","channel":"pilot"}""");
         }
 
@@ -165,9 +166,8 @@ internal static class CentralUpdateApplierTests
             File.WriteAllBytes(Layout.AutoInstallMarker, []);
             var manifest = new UpdateManifest(version, artifactId, "https://updates.example.invalid/sentinelai/" + version + "/SentinelAI-Setup.exe",
                 Convert.ToHexStringLower(SHA256.HashData(Package)), Package.Length, channel, "development");
-            using var signer = foreignKey ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
-            var signature = (signer ?? _key).SignData(UpdateManifestFormat.CreateSigningData(manifest, "dev-test"),
-                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            using var signer = foreignKey ? MlDsa65Signature.GeneratePrivateKey() : null;
+            var signature = (signer ?? _key).Sign(UpdateManifestFormat.CreateSigningData(manifest, "dev-test"));
             File.WriteAllBytes(Layout.StagedManifest, UpdateManifestFormat.SerializeSigned(manifest, "dev-test", signature));
         }
 

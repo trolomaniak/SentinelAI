@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Desktop.Foundation;
 using static SentinelAI.Localization.Localizer;
 
@@ -134,7 +135,8 @@ public static class SetupWorkflow
 
     public static bool ValidCredentials(string username, ReadOnlySpan<char> password, ReadOnlySpan<char> confirmation) =>
         !string.IsNullOrWhiteSpace(username) && username.Trim().Length <= 128 && !username.Any(char.IsControl) &&
-        password.Length is >= 12 and <= 1024 && password.SequenceEqual(confirmation);
+        OperatorAccessContract.IsNewPassword(password) &&
+        password.SequenceEqual(confirmation);
 
     public static bool ValidEnrollmentToken(ReadOnlySpan<char> enrollmentToken)
     {

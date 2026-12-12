@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
+using SentinelAI.Contracts.Notifications;
 using SentinelAI.Contracts.Operations;
 using SentinelAI.Contracts.ResponseCases;
 using SentinelAI.Core.Notifications;
@@ -209,7 +210,7 @@ internal sealed partial class TicketIntegrationStore
                 !string.Equals(uri!.GetLeftPart(UriPartial.Authority), policy.DestinationOrigin, StringComparison.Ordinal))
                 return null;
             secret = protection.Unprotect(policy.ProtectedSecret);
-            if (secret.Length is < 16 or > 512) return null;
+            if (secret.Length is < WebhookSigningKey.MinimumStoredBytes or > WebhookSigningKey.MaximumBytes) return null;
             var destination = new NotificationDestination("webhook", uri, secret);
             secret = null;
             return destination;

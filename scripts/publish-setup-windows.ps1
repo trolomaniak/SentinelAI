@@ -60,7 +60,7 @@ function Assert-SetupPath {
 
 function New-SetupPilotLicense {
     param([string]$Destination)
-    # Core and Desktop recheck everything: trust/<key ID>.pem holds P-256 public keys only; contact.json is optional.
+    # Core and Desktop recheck everything: trust/<key ID>.pem holds ML-DSA-65 public keys only; contact.json is optional.
     if ($PilotLicensePublicKey.Count -gt 32) { throw 'At most 32 pilot public keys are supported.' }
     $trustDirectory = Join-Path $Destination 'trust'
     New-Item -ItemType Directory -Path $trustDirectory -Force | Out-Null
@@ -78,7 +78,7 @@ function New-SetupPilotLicense {
         if ($bytes.Length -le 0 -or $bytes.Length -gt 4096 -or $text.Contains('PRIVATE KEY') -or -not $text.Contains('-----BEGIN PUBLIC KEY-----')) {
             throw 'Only bounded pilot public keys can be built into Setup.'
         }
-        # Exactly what Core and Setup accept (one P-256 SPKI key), so a wrong key fails here and not on the customer's computer.
+        # Validate the same ML-DSA-65 public SPKI format that Core and Setup accept.
         Invoke-SetupDotnet -Arguments @('run', '--project', (Join-Path $repo 'tools/pilot-license/SentinelAI.PilotLicense.csproj'), '--configuration', 'Release', '--',
             'check', '--public-key', $path)
         [IO.File]::WriteAllBytes((Join-Path $trustDirectory ($identifier + '.pem')), $bytes)
@@ -380,10 +380,10 @@ try {
         if ($overrideLength -le 0 -or $overrideLength -gt 512MB) { throw 'The development Core assembly is outside its size bounds.' }
     }
     $trustLength = (Get-Item -LiteralPath $PublicKeyPath).Length
-    if ($trustLength -le 0 -or $trustLength -gt 16384) { throw 'The public trust file is invalid.' }
+    if ($trustLength -le 0 -or $trustLength -gt 4096) { throw 'The public trust file is invalid.' }
     $trustBytes = [IO.File]::ReadAllBytes($PublicKeyPath)
-    $trustText = [Text.Encoding]::UTF8.GetString($trustBytes)
-    if ($trustBytes.Length -le 0 -or $trustBytes.Length -gt 16384 -or $trustText.Contains('PRIVATE KEY') -or
+    $trustText = [Text.UTF8Encoding]::new($false, $true).GetString($trustBytes)
+    if ($trustBytes.Length -le 0 -or $trustBytes.Length -gt 4096 -or $trustText.Contains('PRIVATE KEY') -or
         -not $trustText.Contains('-----BEGIN PUBLIC KEY-----')) { throw 'Only a bounded public trust root can be embedded.' }
     $worker = Assert-SetupPath -Path (Join-Path $repo 'installer/setup/SetupWorker.ps1')
     if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) { throw 'The trusted setup worker is missing.' }

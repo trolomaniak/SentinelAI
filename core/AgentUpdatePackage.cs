@@ -1,3 +1,5 @@
+using SentinelAI.Updates;
+
 namespace SentinelAI.Core;
 
 /// <summary>
@@ -10,7 +12,7 @@ namespace SentinelAI.Core;
 public sealed class AgentUpdatePackage
 {
     /// <summary>The signed update envelope's own limit.</summary>
-    public const int MaximumManifestBytes = 8 * 1024;
+    public const int MaximumManifestBytes = UpdateManifestFormat.MaximumDocumentBytes;
     public const string ManifestFileName = "agent.manifest.json";
     public const string PackageFileName = "agent.zip";
 

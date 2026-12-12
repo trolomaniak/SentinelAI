@@ -35,6 +35,7 @@ internal static partial class LocalNetworkTests
     {
         VerifyOptions();
         VerifyTlsPolicy();
+        VerifyOutboundHttpsPolicy();
         VerifyRoutes();
         VerifyCertificateRequest();
         VerifyEnrollmentCodeFormat();
@@ -135,6 +136,17 @@ internal static partial class LocalNetworkTests
             "The local-network listener enables a protocol other than TLS 1.2 and 1.3.");
     }
 
+    private static void VerifyOutboundHttpsPolicy()
+    {
+        using var handler = HttpsTransport.CreateClientHandler();
+        Check(handler.SslOptions.EnabledSslProtocols == (SslProtocols.Tls12 | SslProtocols.Tls13),
+            "The outbound HTTPS transport must allow exactly TLS 1.2 and TLS 1.3.");
+        Check(handler.SslOptions.RemoteCertificateValidationCallback is null,
+            "The outbound HTTPS transport must keep platform certificate and name validation.");
+        Check(!handler.AllowAutoRedirect && !handler.UseCookies && handler.UseProxy && handler.Proxy is null,
+            "The outbound HTTPS transport must disable redirects and cookies and keep the system proxy.");
+    }
+
     private static void VerifyRoutes()
     {
         foreach (var path in new[] { "/api/agent/enroll", "/api/agent/enrollment-check", "/api/agent/heartbeat", "/api/agent/inventory", "/api/agent/security-events",
@@ -166,9 +178,16 @@ internal static partial class LocalNetworkTests
             "Core's certificate is not valid for ten years from installation.");
         using var certificate = LocalNetworkCertificateProvisioning.CreateRequest(key, "synthetic-core", "synthetic-core.corp.example")
             .CreateSelfSigned(notBefore, notAfter);
-        Check(certificate.Subject == "CN=synthetic-core" && certificate.GetECDsaPublicKey() is { KeySize: 256 } &&
+        using var legacyPublicKey = certificate.GetECDsaPublicKey();
+        Check(certificate.Subject == "CN=synthetic-core" && legacyPublicKey is { KeySize: 256 } &&
               certificate.SignatureAlgorithm.Value == "1.2.840.10045.4.3.2",
-            "Core's certificate is not an ECDSA P-256 certificate for the computer name.");
+            "The legacy Core certificate is not an ECDSA P-256 certificate for the computer name.");
+        using var modernKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var modernCertificate = LocalNetworkCertificateProvisioning.CreateRequest(modernKey, "synthetic-core", "synthetic-core.corp.example")
+            .CreateSelfSigned(notBefore, notAfter);
+        using var modernPublicKey = modernCertificate.GetECDsaPublicKey();
+        Check(modernPublicKey is { KeySize: 384 } && modernCertificate.SignatureAlgorithm.Value == "1.2.840.10045.4.3.3",
+            "A new Core certificate must use ECDSA P-384 and SHA-384.");
         var names = certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().Single().EnumerateDnsNames().ToArray();
         Check(names.SequenceEqual(["synthetic-core", "synthetic-core.corp.example"]),
             "Core's certificate subject names are not the computer's DNS name and FQDN.");
@@ -495,9 +514,10 @@ internal static partial class LocalNetworkTests
                     "Core's certificate does not name this computer.");
                 using var key = (ECDsaCng)certificate.GetECDsaPrivateKey()!;
                 keyName = key.Key.KeyName;
-                Check(key.Key.IsMachineKey && key.Key.ExportPolicy == CngExportPolicies.None && key.KeySize == 256 &&
-                      key.Key.Provider == CngProvider.MicrosoftSoftwareKeyStorageProvider,
-                    "Core's private key is not a non-exportable P-256 machine key.");
+                Check(key.Key.IsMachineKey && key.Key.ExportPolicy == CngExportPolicies.None && key.KeySize == 384 &&
+                      key.Key.Algorithm == CngAlgorithm.ECDsaP384 && key.Key.Provider == CngProvider.MicrosoftSoftwareKeyStorageProvider &&
+                      certificate.SignatureAlgorithm.Value == "1.2.840.10045.4.3.3",
+                    "Setup did not use a non-exportable P-384 machine key and a SHA-384 signature.");
                 var descriptor = new RawSecurityDescriptor(key.Key.GetProperty("Security Descr", (CngPropertyOptions)4).GetValue()!, 0);
                 var entries = descriptor.DiscretionaryAcl!.Cast<GenericAce>().Select(entry => entry is CommonAce common
                     ? (common.AceQualifier == AceQualifier.AccessAllowed, common.SecurityIdentifier.Value, unchecked((uint)common.AccessMask))
@@ -523,6 +543,7 @@ internal static partial class LocalNetworkTests
                 using var network = PinnedClient(new Uri($"https://127.0.0.1:{port}/"), pin);
                 using var refused = await network.GetAsync("/api/admin/me");
                 Check(refused.StatusCode == HttpStatusCode.NotFound, "Core did not serve its machine certificate on the local-network listener.");
+                await VerifyTlsGateAsync(port, pin);
                 await app.StopAsync();
             }
         }

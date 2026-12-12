@@ -2,13 +2,14 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SentinelAI.Contracts.Licensing;
 using SentinelAI.Desktop.Foundation;
 
 // MVP-3: Settings → License shows the pilot; the shell shows the warning and ended notices with an uninstall action.
 internal static class PilotLicenseTests
 {
     private const string Token = "synthetic-pilot-bearer";
-    private const string Key = "eyJhbGciOiJFUzI1NiJ9.eyJwbGFuIjoicGlsb3QifQ.c3ludGhldGlj";
+    private const string Key = "eyJhbGciOiJNTC1EU0EtNjUifQ.eyJwbGFuIjoicGlsb3QifQ.c3ludGhldGlj";
     private static readonly DateTimeOffset Now = new(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly PilotContactDetails Contact = new("Example Company", "pilot@example.invalid", "+00 000 000 000", "https://example.invalid");
     private static int _assertions;
@@ -53,7 +54,12 @@ internal static class PilotLicenseTests
         Ensure(posted.Outcome == PilotLicenseOutcome.Success && context.Handler.LastBody == "{\"key\":\"" + Key + "\"}" &&
                context.Handler.Requests.Last().Method == HttpMethod.Post, "Desktop did not send exactly the trimmed pilot key.");
 
-        foreach (var invalid in new[] { "", "   ", "not a key", "a.b", "a.b.c.d", "a.b.c<", new string('a', 1021) + ".b.c", "ä.b.c" })
+        var maximumKey = "a.b." + new string('c', PilotLicenseLimits.MaximumKeyCharacters - 4);
+        var postedMaximum = await context.Client.SetPilotLicenseKeyAsync(" " + maximumKey + " ", default);
+        Ensure(postedMaximum.Outcome == PilotLicenseOutcome.Success && context.Handler.LastBody == "{\"key\":\"" + maximumKey + "\"}",
+            "Desktop truncated a pilot key at the expanded transport boundary.");
+
+        foreach (var invalid in new[] { "", "   ", "not a key", "a.b", "a.b.c.d", "a.b.c<", maximumKey + "c", "ä.b.c" })
         {
             var count = context.Handler.Requests.Count;
             Ensure((await context.Client.SetPilotLicenseKeyAsync(invalid, default)).Outcome == PilotLicenseOutcome.Rejected &&

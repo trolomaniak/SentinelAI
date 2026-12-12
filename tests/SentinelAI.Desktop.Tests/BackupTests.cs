@@ -35,7 +35,7 @@ internal static class BackupTests
         using var model = new BackupViewModel(client, files);
         await model.RefreshAsync();
         Check(model.CanConfigureRecovery && !model.CanCreate && model.Archives.Count == 0, "Unconfigured backups exposed create or hid key setup.");
-        await model.ConfigureRecoveryAsync("short".AsMemory());
+        await model.ConfigureRecoveryAsync("legacy-key-12".AsMemory());
         Check(files.Keys == 0 && client.KeyWrites == 0, "A short recovery password reached file storage/Core.");
         files.KeyOutcome = BackupFileOutcome.Cancelled;
         await model.ConfigureRecoveryAsync("Synthetic-Recovery-Password!".AsMemory());

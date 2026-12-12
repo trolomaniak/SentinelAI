@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using SentinelAI.Contracts.Licensing;
+using SentinelAI.Cryptography;
 using SentinelAI.Licensing;
 using SentinelAI.PilotLicense;
 
@@ -19,24 +21,24 @@ internal static class PilotLicenseTests
             throw new InvalidOperationException("Pilot license: " + message);
         }
 
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var otherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var verifier = new PilotLicenseVerifier(new Dictionary<string, string> { ["dev-pilot-1"] = key.ExportSubjectPublicKeyInfoPem() });
-        string Sign(PilotLicenseClaims claims, string keyId = "dev-pilot-1", ECDsa? signer = null)
+        var keyPair = MlDsa65Signature.GenerateKeyPair();
+        using var key = MlDsa65Signature.ReadPrivateKeyPem(keyPair.PrivateKeyPem);
+        using var otherKey = MlDsa65Signature.ReadPrivateKeyPem(MlDsa65Signature.GenerateKeyPair().PrivateKeyPem);
+        var verifier = new PilotLicenseVerifier(new Dictionary<string, string> { ["dev-pilot-1"] = keyPair.PublicKeyPem });
+        string Sign(PilotLicenseClaims claims, string keyId = "dev-pilot-1", MlDsa65Signature.PrivateKey? signer = null)
         {
             var input = PilotLicenseFormat.CreateSigningInput(claims, keyId);
-            return PilotLicenseFormat.Assemble(input, (signer ?? key).SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+            return PilotLicenseFormat.Assemble(input, (signer ?? key).Sign(Encoding.ASCII.GetBytes(input)));
         }
         // Raw signing bypasses construction, so the parser is not checked against its own writer only.
         string SignRaw(string header, string payload)
         {
             var input = Encode(Encoding.UTF8.GetBytes(header)) + "." + Encode(Encoding.UTF8.GetBytes(payload));
-            return input + "." + Encode(key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+            return input + "." + Encode(key.Sign(Encoding.ASCII.GetBytes(input)));
         }
-        const string Header = "{\"alg\":\"ES256\",\"typ\":\"sentinelai-pilot-v1\",\"kid\":\"dev-pilot-1\"}";
+        const string Header = "{\"alg\":\"ML-DSA-65\",\"typ\":\"sentinelai-pilot-v2\",\"kid\":\"dev-pilot-1\"}";
         string Payload(string customer = "Synthetic Pilot Company", string issued = "2026-11-02T00:00:00Z", string expires = "2026-12-02T00:00:00Z",
-            string plan = "\"pilot\"", string version = "1", string extra = "") =>
+            string plan = "\"pilot\"", string version = "2", string extra = "") =>
             "{\"version\":" + version + ",\"plan\":" + plan + ",\"customer\":" + System.Text.Json.JsonSerializer.Serialize(customer) +
             ",\"issued_at\":\"" + issued + "\",\"expires_at\":\"" + expires + "\"" + extra + "}";
 
@@ -75,10 +77,14 @@ internal static class PilotLicenseTests
         foreach (var invalid in new[]
         {
             null, "", "a.b", text + ".extra", text.Replace('.', ','), text + "=", new string('A', PilotLicenseFormat.MaxKeyLength + 1),
-            SignRaw(Header.Replace("sentinelai-pilot-v1", "sentinelai-lease-v1"), Payload()),
-            SignRaw(Header.Replace("ES256", "ES384"), Payload()),
+            SignRaw(Header.Replace("sentinelai-pilot-v2", "sentinelai-lease-v2"), Payload()),
+            SignRaw(Header.Replace("sentinelai-pilot-v2", "sentinelai-pilot-v1"), Payload()),
+            SignRaw(Header.Replace("ML-DSA-65", "ES256"), Payload()),
+            SignRaw(Header.Replace("\"kid\":\"dev-pilot-1\"", "\"kid\":\"\\uD800\""), Payload()),
+            SignRaw(Header.Replace("\"kid\":", "\"\\uD800\":"), Payload()),
             SignRaw(Header.Replace("}", ",\"x5u\":\"https://example.invalid\"}"), Payload()),
-            SignRaw(Header, Payload(plan: "\"business\"")), SignRaw(Header, Payload(version: "2")), SignRaw(Header, Payload(version: "\"1\"")),
+            SignRaw(Header, Payload(plan: "\"business\"")), SignRaw(Header, Payload(version: "1")), SignRaw(Header, Payload(version: "\"2\"")),
+            SignRaw(Header, Payload().Replace("Synthetic Pilot Company", "\\uD800")),
             SignRaw(Header, Payload(extra: ",\"endpoint_limit\":5")), SignRaw(Header, Payload(issued: "2026-11-02T00:00:00+01:00")),
             SignRaw(Header, Payload(issued: "2026-11-02T00:00:00.5Z")), SignRaw(Header, Payload(expires: "2026-11-02T00:00:00Z")),
             SignRaw(Header, Payload(expires: "2027-11-03T00:00:01Z")), SignRaw(Header, Payload(customer: "")),
@@ -96,9 +102,20 @@ internal static class PilotLicenseTests
         Throws(() => Sign(claims with { ExpiresAt = Issued }), "expiry not after issue");
         Throws(() => Sign(claims with { IssuedAt = Issued.ToOffset(TimeSpan.FromHours(1)) }), "non-UTC dates");
         Throws(() => Sign(claims, "bad key id"), "key ID characters");
-        Throws(() => _ = new PilotLicenseVerifier(new Dictionary<string, string> { ["dev-pilot-1"] = key.ExportPkcs8PrivateKeyPem() }), "a private key is never a trust anchor");
-        Ensure(new LeaseTokenVerifier(new Dictionary<string, string> { ["dev-pilot-1"] = key.ExportSubjectPublicKeyInfoPem() })
+        Throws(() => _ = new PilotLicenseVerifier(new Dictionary<string, string> { ["dev-pilot-1"] = keyPair.PrivateKeyPem }), "a private key is never a trust anchor");
+        Ensure(new LeaseTokenVerifier(new Dictionary<string, string> { ["dev-pilot-1"] = keyPair.PublicKeyPem })
             .Verify(text, Guid.NewGuid(), Guid.NewGuid(), Issued.AddDays(1)).Status == LeaseVerificationStatus.Invalid, "a pilot key is not a lease");
+        var leaseInput = LeaseTokenFormat.CreateSigningInput(new LeaseClaims(Guid.NewGuid(), Guid.NewGuid(), "development", 1,
+            [], Issued, Issued.AddDays(7)), "dev-pilot-1");
+        var lease = LeaseTokenFormat.Assemble(leaseInput, key.Sign(Encoding.ASCII.GetBytes(leaseInput)));
+        Ensure(verifier.Verify(lease, Issued.AddDays(1)).Status == PilotLicenseStatus.Invalid, "a lease from the same key is not a pilot key");
+        using var legacySigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var legacyHeader = Header.Replace("ML-DSA-65", "ES256").Replace("sentinelai-pilot-v2", "sentinelai-pilot-v1");
+        var legacyInput = Encode(Encoding.UTF8.GetBytes(legacyHeader)) + "." + Encode(Encoding.UTF8.GetBytes(Payload(version: "1")));
+        var legacySignature = legacySigner.SignData(Encoding.ASCII.GetBytes(legacyInput), HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        Ensure(verifier.Verify(legacyInput + "." + Encode(legacySignature), Issued.AddDays(1)).Status == PilotLicenseStatus.Invalid,
+            "a valid version-one ES256 pilot key cannot downgrade verification");
 
         checks += await RunToolAsync(verifier);
         return checks;
@@ -177,13 +194,13 @@ internal static class PilotLicenseTests
             }
             // The packaging check accepts exactly what Core and Setup accept.
             Ensure((await Run("check", "--public-key", publicPath)) is { Exit: 0, Output.Length: 0, Error.Length: 0 }, "check accepts the generated public key");
-            using var p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+            using var p256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             using var rsa = RSA.Create(2048);
             var candidates = Path.Combine(root, "candidates");
             Directory.CreateDirectory(candidates);
             foreach (var (name, text) in new[]
             {
-                ("p384.pem", p384.ExportSubjectPublicKeyInfoPem()), ("rsa.pem", rsa.ExportSubjectPublicKeyInfoPem()),
+                ("es256.pem", p256.ExportSubjectPublicKeyInfoPem()), ("rsa.pem", rsa.ExportSubjectPublicKeyInfoPem()),
                 ("private.pem", File.ReadAllText(privatePath)), ("malformed.pem", "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"),
                 ("empty.pem", "")
             })

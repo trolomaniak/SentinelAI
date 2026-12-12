@@ -1,5 +1,12 @@
 # Development status
 
+## Cryptography hardening
+
+- The owner confirmed that there are no active installations. New update, setup, vulnerability catalog, lease and pilot signatures use ML-DSA-65 and v2 formats. Build a fresh Setup with newly generated, purpose-specific public keys. Verification rejects v1 ES256 manifests and tokens.
+- New and reset passwords use Argon2id with the RFC 9106 memory-constrained profile. A verified legacy hash can be upgraded with an atomic compare-and-set. New enrollment uses eight-digit SHA-256 TOTP. New recovery key files use Argon2id and AES-256-GCM. Earlier recovery key files can be opened.
+- New LAN certificates use P-384 and SHA-384. Network protocols retain TLS 1.2 for Windows 10 and support TLS 1.3. New webhook signing secrets require at least 32 UTF-8 bytes.
+- [Cryptography review](../docs/reviews/CRYPTOGRAPHY-2026-12-12.pl.md) records the current formats, build requirements and boundaries.
+
 ## Completed
 
 - R1–R3 correctness fixes and read-only Defender history merged through [PR #55](https://github.com/trolomaniak/SentinelAI/pull/55) at `be9321d`; all twelve jobs passed on source head `4c8ac24` in push CI `43729255371` and PR CI `43729260201`.

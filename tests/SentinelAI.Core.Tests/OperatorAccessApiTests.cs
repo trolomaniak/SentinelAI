@@ -6,9 +6,12 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Core;
 using SentinelAI.Core.OperatorAccess;
@@ -55,12 +58,58 @@ internal static class OperatorAccessApiTests
         var username = "synthetic-legacy-" + new string('u', OperatorAccessContract.MaximumUsernameLength);
         var password = SyntheticPassword + new string('p', OperatorAccessContract.MaximumPasswordLength);
         await using var app = Build(directory, clock);
-        await app.Services.GetRequiredService<AdminStore>().InitializeWithCredentialsAsync(username, password);
+        var oldHasher = new PasswordHasher<AdminRecord>(Options.Create(new PasswordHasherOptions { IterationCount = 310_000 }));
+        var oldStore = new AdminStore(app.Services.GetRequiredService<IConfiguration>(), oldHasher,
+            app.Services.GetRequiredService<ILogger<AdminStore>>());
+        const string bootstrap = "synthetic-bootstrap-fixture";
+        await oldStore.InitializeWithCredentialsAsync(bootstrap, SyntheticPassword);
+        const string shortUsername = "synthetic-legacy-short";
+        const string shortPassword = "ShortLegacy1!";
+        var oldHash = oldHasher.HashPassword(new(username, string.Empty), password);
+        var shortHash = oldHasher.HashPassword(new(shortUsername, string.Empty), shortPassword);
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = oldStore.DatabasePath }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var insert = connection.CreateCommand();
+            insert.CommandText = """
+                UPDATE Administrators SET Username = $owner, PasswordHash = $ownerHash WHERE Username = $bootstrap;
+                INSERT INTO Administrators (Username, PasswordHash) VALUES ($username, $hash);
+                """;
+            insert.Parameters.AddWithValue("$owner", username);
+            insert.Parameters.AddWithValue("$ownerHash", oldHash);
+            insert.Parameters.AddWithValue("$bootstrap", bootstrap);
+            insert.Parameters.AddWithValue("$username", shortUsername);
+            insert.Parameters.AddWithValue("$hash", shortHash);
+            await insert.ExecuteNonQueryAsync();
+        }
         using var client = await StartAsync(app);
+        var store = app.Services.GetRequiredService<OperatorAccountStore>();
+        var owner = (await store.FindByUsernameAsync(username))!;
+        await ExpectAsync(client, HttpMethod.Post, "/api/auth/login", HttpStatusCode.Unauthorized, body:
+            new { username, password = "Synthetic wrong password!" });
+        Check(await store.FindAsync(owner.AccountId) == owner, "An invalid password changed the stored hash.");
         var token = await LoginAsync(client, username, password);
         var session = await ReadAsync<Session>(client, "/api/admin/me", token);
         Check(session.Username == username && session.Role == OperatorAccessContract.Administrator,
             "Login rejected legacy credentials that predate the new-account field limits.");
+        var upgraded = (await store.FindAsync(owner.AccountId))!;
+        var record = (await oldStore.FindByUsernameAsync(username))!;
+        var currentHasher = app.Services.GetRequiredService<IPasswordHasher<AdminRecord>>();
+        Check(upgraded.PasswordHash != owner.PasswordHash && upgraded.Version == owner.Version && upgraded.SecurityVersion == owner.SecurityVersion &&
+              record.PasswordHash == upgraded.PasswordHash &&
+              upgraded.PasswordHash.StartsWith("$argon2id$v=19$m=65536,t=3,p=4$", StringComparison.Ordinal) &&
+              currentHasher.VerifyHashedPassword(record, record.PasswordHash, password) == PasswordVerificationResult.Success,
+            "Login did not persist the Argon2id upgrade atomically in both owner records.");
+        await LoginAsync(client, username, password);
+        Check((await store.FindAsync(owner.AccountId))?.PasswordHash == upgraded.PasswordHash,
+            "Login rewrote a hash already using the current parameters.");
+        var challenge = await ChallengeAsync(client, shortUsername, shortPassword, "enroll", enrollMfa: true);
+        var migrated = (await store.FindByUsernameAsync(shortUsername))!;
+        Check(migrated is { IsOwner: false, SecurityVersion: 1, MfaState: "optional" } && migrated.PasswordHash != shortHash &&
+              migrated.PasswordHash.StartsWith("$argon2id$v=19$m=65536,t=3,p=4$", StringComparison.Ordinal) &&
+              (await oldStore.FindByUsernameAsync(shortUsername))?.PasswordHash == migrated.PasswordHash,
+            "The password factor discarded a short legacy password or kept its weaker legacy copy.");
+        await FinishAsync(client, challenge, Code(challenge.Secret!, clock.GetUtcNow()));
         await app.StopAsync();
     }
 
@@ -83,10 +132,14 @@ internal static class OperatorAccessApiTests
             new OperatorAccountCreate("SYNTHETIC-TECHNICIAN", SyntheticPassword, OperatorAccessContract.Reader));
 
         var techChallenge = await ChallengeAsync(client, tech.Username, SyntheticPassword, "enroll");
-        Check(techChallenge.RecoveryCodes is { Count: 10 } && techChallenge.Secret?.Length == 32, "Enrollment did not produce bounded credentials.");
+        Check(techChallenge.RecoveryCodes is { Count: 10 } && techChallenge.Secret?.Length == 52 &&
+              techChallenge.TotpProfile == "sha256-8", "Enrollment did not produce bounded credentials with the expected TOTP profile.");
         await ExpectAsync(client, HttpMethod.Post, "/api/auth/mfa", HttpStatusCode.Unauthorized, body:
             new OperatorMfaSubmission(techChallenge.ChallengeId, "not-a-code"));
-        var techToken = await FinishAsync(client, techChallenge, Code(techChallenge.Secret!, clock.GetUtcNow()));
+        var techCode = Code(techChallenge.Secret!, clock.GetUtcNow());
+        await ExpectAsync(client, HttpMethod.Post, "/api/auth/mfa", HttpStatusCode.Unauthorized, body:
+            new OperatorMfaSubmission(techChallenge.ChallengeId, techCode[2..]));
+        var techToken = await FinishAsync(client, techChallenge, techCode);
         await ExpectAsync(client, HttpMethod.Post, "/api/auth/mfa", HttpStatusCode.Gone, body:
             new OperatorMfaSubmission(techChallenge.ChallengeId, Code(techChallenge.Secret!, clock.GetUtcNow())));
 
@@ -141,7 +194,9 @@ internal static class OperatorAccessApiTests
         var code = Code(enrollment.Secret!, clock.GetUtcNow());
         var token = await FinishAsync(client, enrollment, code);
         var pending = await ChallengeAsync(client, username, password, "verify");
-        Check(pending.Secret is null && pending.RecoveryCodes is null, "Sign-in returned configured factor secrets.");
+        Check(pending.Secret is null && pending.RecoveryCodes is null && pending.TotpProfile is null, "Sign-in returned factor setup material.");
+        await ExpectAsync(client, HttpMethod.Post, "/api/auth/mfa", HttpStatusCode.Unauthorized, body:
+            new OperatorMfaSubmission(pending.ChallengeId, code[2..]));
         await ExpectAsync(client, HttpMethod.Post, "/api/auth/mfa", HttpStatusCode.Unauthorized, body:
             new OperatorMfaSubmission(pending.ChallengeId, code));
         var recoveredToken = await FinishAsync(client, pending, enrollment.RecoveryCodes![0]);
@@ -253,7 +308,7 @@ internal static class OperatorAccessApiTests
     private static string Code(string base32, DateTimeOffset now)
     {
         const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-        Span<byte> secret = stackalloc byte[20];
+        Span<byte> secret = stackalloc byte[32];
         var offset = 0;
         var bits = 0;
         var buffer = 0;
@@ -267,10 +322,10 @@ internal static class OperatorAccessApiTests
         }
         Span<byte> counter = stackalloc byte[8];
         BinaryPrimitives.WriteInt64BigEndian(counter, now.ToUnixTimeSeconds() / 30);
-        var digest = HMACSHA1.HashData(secret, counter);
+        var digest = HMACSHA256.HashData(secret, counter);
         var start = digest[^1] & 15;
         var value = BinaryPrimitives.ReadInt32BigEndian(digest.AsSpan(start)) & int.MaxValue;
-        return (value % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+        return (value % 100_000_000).ToString("D8", CultureInfo.InvariantCulture);
     }
 
     private static void Check(bool condition, string message)

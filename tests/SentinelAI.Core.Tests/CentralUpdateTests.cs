@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SentinelAI.Core;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 /// <summary>
@@ -157,7 +158,7 @@ internal static class CentralUpdateTests
                          ("another artifact", Manifest(newer, setup, artifactId: "sentinelai-deployment-win-x64")),
                          ("another address", Manifest(newer, setup, url: "https://elsewhere.example.invalid/" + newer + "/SentinelAI-Setup.exe")),
                          ("production trust", Manifest(newer, setup, environment: "production")),
-                         ("malformed", Encoding.UTF8.GetBytes("{\"format\":\"sentinelai-update-v1\"}")),
+                         ("malformed", Encoding.UTF8.GetBytes("{\"format\":\"sentinelai-update-v2\"}")),
                          ("oversized", new byte[UpdateManifestFormat.MaximumDocumentBytes + 1])
                      })
             {
@@ -292,7 +293,7 @@ internal static class CentralUpdateTests
     {
         var manifest = new UpdateManifest(version, artifactId, url ?? ServerUrl + "/" + version + "/SentinelAI-Setup.exe",
             Convert.ToHexStringLower(SHA256.HashData(package)), package.Length, channel, environment);
-        return UpdateManifestFormat.SerializeSigned(manifest, "dev-test", RandomNumberGenerator.GetBytes(64));
+        return UpdateManifestFormat.SerializeSigned(manifest, "dev-test", RandomNumberGenerator.GetBytes(MlDsa65Signature.SignatureBytes));
     }
 
     private sealed class FakeServer : HttpMessageHandler

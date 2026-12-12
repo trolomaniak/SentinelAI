@@ -5,6 +5,7 @@ using System.Security.Principal;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Updater;
 
 namespace SentinelAI.Updates.Tests;
@@ -250,7 +251,7 @@ internal static class AgentUpdateApplierTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        private readonly MlDsa65Signature.PrivateKey _key = MlDsa65Signature.GeneratePrivateKey();
         private readonly string _root = Path.Combine(Path.GetTempPath(), "sentinelai-agent-update-" + Guid.NewGuid().ToString("N"));
 
         public Fixture()
@@ -260,7 +261,7 @@ internal static class AgentUpdateApplierTests
             File.WriteAllText(Path.Combine(Layout.AgentCode, "SentinelAI.Agent.exe"), "previous");
             Directory.CreateDirectory(Path.GetDirectoryName(Layout.Receipt)!);
             File.WriteAllText(Layout.Receipt, """{"format":"sentinelai-agent-setup-v1","version":"1.0.0","keyId":"dev-test","environment":"development","channel":"pilot","coreUrl":"https://core.example.invalid:5443"}""");
-            File.WriteAllText(Layout.PublicKey, _key.ExportSubjectPublicKeyInfoPem());
+            File.WriteAllText(Layout.PublicKey, _key.PublicKeyPem);
         }
 
         public AgentUpdateLayout Layout { get; }
@@ -284,9 +285,8 @@ internal static class AgentUpdateApplierTests
             var bytes = File.ReadAllBytes(Layout.StagedPackage);
             var manifest = new UpdateManifest(version, artifactId, "https://updates.example.invalid/agent.zip",
                 Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes.Length, channel, "development");
-            using var signer = foreignKey ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
-            var signature = (signer ?? _key).SignData(UpdateManifestFormat.CreateSigningData(manifest, "dev-test"),
-                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            using var signer = foreignKey ? MlDsa65Signature.GeneratePrivateKey() : null;
+            var signature = (signer ?? _key).Sign(UpdateManifestFormat.CreateSigningData(manifest, "dev-test"));
             File.WriteAllBytes(Layout.StagedManifest, UpdateManifestFormat.SerializeSigned(manifest, "dev-test", signature));
         }
 

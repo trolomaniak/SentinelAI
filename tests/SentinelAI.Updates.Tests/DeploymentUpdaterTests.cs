@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 namespace SentinelAI.Updates.Tests;
@@ -129,7 +130,7 @@ internal static class DeploymentUpdaterTests
             File.Delete(Path.Combine(fixture.Target, "Core", "SentinelAI.Core.exe"));
             File.WriteAllText(Path.Combine(fixture.Target, "Agent", "dependency.dll"), "synthetic damaged code");
             var resigned = fixture.Sign(package.Path, version: "2.0.0");
-            Ensure(!resigned.Document.SequenceEqual(package.Document), "The repair receipt test uses a fresh valid ECDSA signature for unchanged claims.");
+            Ensure(!resigned.Document.SequenceEqual(package.Document), "The repair receipt test uses a fresh valid ML-DSA-65 signature for unchanged claims.");
             var service = new Lifecycle();
             var result = await updater.RepairAsync(resigned.Document, resigned.Path, fixture.Policy("2.0.0"), fixture.Target, service);
             Ensure(result.Status == UpdateInstallStatus.Installed && HasGeneration(fixture.Target, "candidate"), "Repair authenticates matching claims rather than requiring identical signature bytes.");
@@ -416,7 +417,7 @@ internal static class DeploymentUpdaterTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        private readonly MlDsa65Signature.PrivateKey _key = MlDsa65Signature.GeneratePrivateKey();
         private const string KeyId = "development-deployment-test";
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "sentinelai-deployment-update-tests-" + Guid.NewGuid().ToString("N"));
         public string Target => Path.Combine(Root, "SentinelAI");
@@ -438,7 +439,7 @@ internal static class DeploymentUpdaterTests
         }
 
         public UpdateVerificationPolicy Policy(string installedVersion = "1.0.0") => new("development", "stable", "sentinelai-deployment-win-x64", installedVersion,
-            new Dictionary<string, string> { [KeyId] = _key.ExportSubjectPublicKeyInfoPem() });
+            new Dictionary<string, string> { [KeyId] = _key.PublicKeyPem });
 
         public Candidate Package(string version = "2.0.0", string generation = "candidate",
             (string Name, string Contents, int Attributes)[]? extras = null, string? omittedComponent = null, string? executableContents = null,
@@ -466,7 +467,7 @@ internal static class DeploymentUpdaterTests
             var bytes = File.ReadAllBytes(path);
             var manifest = new UpdateManifest(version, artifactId, artifactUrl,
                 Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bytes.Length + sizeOffset, channel, environment);
-            var signature = _key.SignData(UpdateManifestFormat.CreateSigningData(manifest, KeyId), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            var signature = _key.Sign(UpdateManifestFormat.CreateSigningData(manifest, KeyId));
             return new Candidate(UpdateManifestFormat.SerializeSigned(manifest, KeyId, signature), path);
         }
 

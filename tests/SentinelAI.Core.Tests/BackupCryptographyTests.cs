@@ -114,19 +114,42 @@ internal static class BackupCryptographyTests
         {
             var file = RecoveryKeyFile.Create(key, password);
             restored = RecoveryKeyFile.Open(file, password);
-            Check(restored.SequenceEqual(key) && file.Length == RecoveryKeyFile.MaximumFileBytes,
-                "The bounded owner key file did not restore the same secret.");
+            Check(restored.SequenceEqual(key) && file.Length == 100 && file.AsSpan(0, 8).SequenceEqual("SAIRKY02"u8),
+                "The bounded Argon2id owner key file did not restore the same secret.");
             Check(file.AsSpan().IndexOf(key) < 0, "The portable recovery file contains the plaintext key.");
             Check(!file.SequenceEqual(RecoveryKeyFile.Create(key, password)), "Recovery key files reused their salt/nonce.");
             Rejected(() => RecoveryKeyFile.Open(file, "Synthetic-Wrong-Password"));
-            foreach (var index in new[] { 0, 11, 19, 47, 61, 103 })
+            foreach (var index in new[] { 0, 16, 43, 61, 99 })
             {
                 var changed = file.ToArray(); changed[index] ^= 1;
                 Rejected(() => RecoveryKeyFile.Open(changed, password));
             }
             Rejected(() => RecoveryKeyFile.Open(file[..^1], password));
             Rejected(() => RecoveryKeyFile.Open([..file, 0], password));
+            Rejected(() => RecoveryKeyFile.Open([..file, 0, 0, 0, 0], password));
+
+            var expectedKey = Enumerable.Range(128, 32).Select(value => (byte)value).ToArray();
+            // Independent Argon2id (64 MiB, t=3, p=4) and AES-256-GCM known-answer fixture.
+            var reference = Convert.FromBase64String("U0FJUktZMDIAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHzAxMjM0NTY3ODk6O+Iegm8AE+FPJZNNddbx+Nc1Ut8kasM7OAUNScaPEzDysz1DV2f4lhVPkuVyQYrdew==");
+            var referenceKey = RecoveryKeyFile.Open(reference, password);
+            try { Check(referenceKey.SequenceEqual(expectedKey), "SAIRKY02 disagrees with independent Argon2id and AES-GCM."); }
+            finally { CryptographicOperations.ZeroMemory(referenceKey); }
+
             ArgumentRejected(() => RecoveryKeyFile.Create(key, "too-short"));
+            const string legacyPassphrase = "legacy-key-12";
+            // SAIRKY01 generated with the former 12-character creation policy, using synthetic inputs.
+            var legacyFile = Convert.FromBase64String("U0FJUktZMDEACSfAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8wMTIzNDU2Nzg5OjvWeyhNE2J6xuGdcj6s/GsnD0yHkpD/yl+hDM0xx9aW/UcJ0T/TmKt0I8lJF6sWO10=");
+            var legacyKey = RecoveryKeyFile.Open(legacyFile, legacyPassphrase);
+            try
+            {
+                Check(legacyKey.SequenceEqual(expectedKey) && legacyFile.Length == RecoveryKeyFile.MaximumFileBytes,
+                    "The legacy recovery file stopped opening under its original passphrase.");
+            }
+            finally { CryptographicOperations.ZeroMemory(legacyKey); }
+            legacyFile[11] ^= 1;
+            Rejected(() => RecoveryKeyFile.Open(legacyFile, legacyPassphrase));
+            ArgumentRejected(() => RecoveryKeyFile.Create(key, legacyPassphrase));
+            ArgumentRejected(() => RecoveryKeyFile.Create(key, new string(' ', 15)));
             ArgumentRejected(() => RecoveryKeyFile.Create(new byte[31], password));
             ArgumentRejected(() => RecoveryKeyFile.Create(key, "Synthetic-invalid-\ud800"));
         }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
+using SentinelAI.Contracts.OperatorAccess;
 
 namespace SentinelAI.Core.Persistence;
 
@@ -10,7 +11,6 @@ internal enum AdministratorSetupState { Required, Initialized }
 
 public sealed class AdminStore
 {
-    internal const int PasswordHashIterations = 310_000;
     private const string BootstrapUsernameVariable = "SENTINELAI_BOOTSTRAP_USERNAME";
     private const string BootstrapPasswordVariable = "SENTINELAI_BOOTSTRAP_PASSWORD";
     private const string DatabaseFileName = "sentinelai.db";
@@ -100,11 +100,11 @@ public sealed class AdminStore
             if (!allowBootstrap)
                 throw SetupRequired();
             var (username, password) = credentials();
-            if (string.IsNullOrWhiteSpace(username) || password is null || password.Length < 12)
+            if (string.IsNullOrWhiteSpace(username) || !OperatorAccessContract.IsNewPassword(password))
             {
                 throw new InvalidOperationException(
                     $"First-run administrator setup requires {BootstrapUsernameVariable} and " +
-                    $"{BootstrapPasswordVariable} (at least 12 characters).");
+                    $"{BootstrapPasswordVariable} ({OperatorAccessContract.MinimumNewPasswordLength} to {OperatorAccessContract.MaximumPasswordLength} characters).");
             }
 
             var administrator = new AdminRecord(username, string.Empty);

@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using SentinelAI.Contracts.OperatorAccess;
 
 namespace SentinelAI.Desktop.Foundation;
 
@@ -64,7 +65,7 @@ public sealed partial class HttpAuthenticationClient
     private async Task<AuthenticationResult> ReadMfaChallengeAsync(HttpResponseMessage response, Operation operation, DateTimeOffset startedAt)
     {
         using var json = await ReadJsonAsync(response, operation.Token).ConfigureAwait(false);
-        var properties = ReadProperties(json.Document.RootElement, ["challengeId", "mode", "expiresUtc", "secret", "recoveryCodes"]);
+        var properties = ReadProperties(json.Document.RootElement, ["challengeId", "mode", "expiresUtc", "secret", "recoveryCodes", "totpProfile"]);
         if (!properties.TryGetValue("challengeId", out var id) || id.ValueKind != JsonValueKind.String ||
             !Guid.TryParseExact(id.GetString(), "D", out var challengeId) || challengeId == Guid.Empty ||
             !properties.TryGetValue("mode", out var mode) || mode.ValueKind != JsonValueKind.String ||
@@ -98,10 +99,13 @@ public sealed partial class HttpAuthenticationClient
     private static string? ReadEnrollmentSecret(Dictionary<string, JsonElement> properties, MfaChallengeMode challengeMode)
     {
         var present = properties.TryGetValue("secret", out var value) && value.ValueKind != JsonValueKind.Null;
-        if (challengeMode == MfaChallengeMode.Verify && !present)
+        var hasProfile = properties.TryGetValue("totpProfile", out var profile) && profile.ValueKind != JsonValueKind.Null;
+        if (challengeMode == MfaChallengeMode.Verify && !present && !hasProfile)
             return null;
+        // A 32-byte seed leaves only one data bit in the last unpadded Base32 character.
         if (challengeMode != MfaChallengeMode.Enroll || !present || value.ValueKind != JsonValueKind.String ||
-            value.GetString() is not { Length: 32 } secret ||
+            !hasProfile || profile.ValueKind != JsonValueKind.String || profile.GetString() != OperatorTotpContract.EnrollmentProfile ||
+            value.GetString() is not { Length: OperatorTotpContract.EncodedSecretLength } secret || secret[^1] is not ('A' or 'Q') ||
             secret.Any(character => !char.IsAsciiLetterUpper(character) && character is not (>= '2' and <= '7')))
             throw new InvalidResponseException();
         return secret;
@@ -128,7 +132,8 @@ public sealed partial class HttpAuthenticationClient
     }
 
     private static bool ValidMfaCode(ReadOnlySpan<char> code, MfaChallengeMode mode) =>
-        code is { Length: 6 } && code.IndexOfAnyExceptInRange('0', '9') < 0 ||
+        (code.Length == OperatorTotpContract.Digits || mode == MfaChallengeMode.Verify && code.Length == OperatorTotpContract.LegacyDigits) &&
+        code.IndexOfAnyExceptInRange('0', '9') < 0 ||
         mode == MfaChallengeMode.Verify && (code.Length == 32 && code.IndexOfAnyExcept(CaseInsensitiveHex) < 0 ||
             ValidGroupedRecoveryCode(code, CaseInsensitiveHex));
 

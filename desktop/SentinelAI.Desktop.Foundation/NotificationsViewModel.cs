@@ -196,7 +196,8 @@ public sealed class NotificationsViewModel(INotificationsClient client) : INotif
         lock (_gate)
         {
             if (!CanSavePolicy) return;
-            if (_offlineMinutes is < 5 or > 120 || _groupMinutes is < 1 or > 60 || webhookUrl.Length > 2048 || !ValidProtectedInput(webhookSecret, 16) || !ValidProtectedInput(smtpPassword, 8) ||
+            if (_offlineMinutes is < 5 or > 120 || _groupMinutes is < 1 or > 60 || webhookUrl.Length > 2048 ||
+                !webhookSecret.IsEmpty && !WebhookSigningKey.IsValidNew(webhookSecret.Span) || !ValidProtectedInput(smtpPassword, 8) ||
                 _clearWebhookDestination && !webhookUrl.IsEmpty || _clearWebhookSecret && !webhookSecret.IsEmpty || _clearSmtpPassword && !smtpPassword.IsEmpty ||
                 _webhookEnabled && (_clearWebhookDestination || webhookUrl.IsEmpty && !_policy!.HasWebhookDestination) ||
                 _smtpHost.Length > 253 || _smtpUsername.Length > 254 || _emailFrom.Length > 254 || _emailTo.Length > 254)

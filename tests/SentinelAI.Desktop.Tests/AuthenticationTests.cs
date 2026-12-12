@@ -391,7 +391,7 @@ internal static class AuthenticationTests
 
     private static async Task ViewModelMfaAsync()
     {
-        const string key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        const string key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSA";
         const string recovery = "01234567-89ABCDEF-01234567-89ABCDEF";
         var challenge = new MfaChallenge(Guid.NewGuid(), MfaChallengeMode.Enroll, DateTimeOffset.UtcNow.AddMinutes(2), key, [recovery]);
         using var client = new ControlledAuthenticationClient { SignInResult = new(AuthenticationOutcome.MfaRequired, Challenge: challenge) };
@@ -403,15 +403,15 @@ internal static class AuthenticationTests
         Ensure(client.EnrollmentCalls == 1 && model.HasMfaChallenge && model.IsEnrollingMfa && !model.IsSignedIn &&
             model.MfaSecret == key && model.RecoveryCodesText == recovery && !model.CanSubmitMfa,
             "Enrollment did not keep the workspace closed or show the one-time material before confirmation.");
-        await model.CompleteMfaAsync("123456".AsMemory());
+        await model.CompleteMfaAsync("12345678".AsMemory());
         Ensure(client.MfaCalls == 0, "Enrollment transmitted a verification code before the recovery-code acknowledgement.");
         model.RecoveryCodesSaved = true;
         client.MfaResult = new(AuthenticationOutcome.InvalidMfaCode);
-        await model.CompleteMfaAsync("000000".AsMemory());
+        await model.CompleteMfaAsync("00000000".AsMemory());
         Ensure(model.CanSubmitMfa && model.HasMfaChallenge && !model.IsSignedIn && model.ErrorText.Length > 0 &&
             client.LastChallengeId == challenge.Id, "An incorrect code bypassed or discarded a live challenge.");
         client.MfaResult = new(AuthenticationOutcome.Authenticated, "operator", OperatorRole.Technician);
-        await model.CompleteMfaAsync("123456".AsMemory());
+        await model.CompleteMfaAsync("12345678".AsMemory());
         Ensure(model.IsSignedIn && model.Role == OperatorRole.Technician && !model.HasMfaChallenge &&
             model.MfaSecret.Length == 0 && model.RecoveryCodesText.Length == 0,
             "MFA verification lost the assigned role or retained enrollment secrets.");

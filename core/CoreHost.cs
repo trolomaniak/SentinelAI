@@ -94,11 +94,7 @@ public static class CoreHost
                 options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
             });
 
-        builder.Services.Configure<PasswordHasherOptions>(options =>
-        {
-            options.IterationCount = AdminStore.PasswordHashIterations;
-        });
-        builder.Services.AddSingleton<IPasswordHasher<AdminRecord>, PasswordHasher<AdminRecord>>();
+        builder.Services.AddSingleton<IPasswordHasher<AdminRecord>, OperatorPasswordHasher>();
         builder.Services.AddSingleton<AdminStore>();
         builder.Services.AddSingleton<OperatorAuditStore>();
         builder.Services.AddSingleton<SupportDiagnosticService>();
@@ -169,7 +165,7 @@ public static class CoreHost
             services.GetRequiredService<CentralUpdateOptions>(),
             Path.Combine(Path.GetDirectoryName(services.GetRequiredService<AdminStore>().DatabasePath)!, "central-update"),
             services.GetRequiredService<CentralUpdateStore>(),
-            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan },
+            new HttpClient(HttpsTransport.CreateClientHandler()) { Timeout = Timeout.InfiniteTimeSpan },
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<CentralUpdateService>>(),
             services.GetRequiredService<VulnerabilityService>()));
@@ -1204,7 +1200,7 @@ public static class CoreHost
                     _ => Results.BadRequest()
                 };
             }).RequireAuthorization().WithAudit("license.pilot").RequireRateLimiting("license-verification")
-            .WithMetadata(new RequestSizeLimitAttribute(4096));
+            .WithMetadata(new RequestSizeLimitAttribute(2 * PilotLicenseFormat.MaxKeyLength + 128));
 
         // MVP-7: the optional central update from the owner's update server; checking is off until enabled here.
         app.MapGet("/api/admin/updates", async (HttpContext context, CentralUpdateService updates,

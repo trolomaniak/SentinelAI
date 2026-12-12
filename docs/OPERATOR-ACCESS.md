@@ -8,7 +8,7 @@ The initial administrator is the owner and can still use the existing password a
 
 If an older database contains additional administrator accounts, Core keeps their usernames and existing passwords and leaves MFA optional until they enroll or an administrator resets MFA for them. The administrator manages these accounts in the same **Accounts and sessions** workspace.
 
-In **Accounts and sessions**, an administrator creates accounts for other operators and assigns each person a role. New names contain 3–64 ASCII letters, digits, periods, underscores or hyphens and start with a letter or digit. Passwords contain 12–1,024 characters. Each new operator enrolls an authenticator before opening a session. Use the current Desktop to set up MFA and sign in to MFA-enabled accounts.
+In **Accounts and sessions**, an administrator creates accounts for other operators and assigns each person a role. New names contain 3–64 ASCII letters, digits, periods, underscores or hyphens and start with a letter or digit. New and reset passwords contain 15–1,024 characters. Existing passwords continue to work. Core upgrades the hash after verifying an older password. Each new operator enrolls an authenticator before opening a session. Use the current Desktop to set up MFA and sign in to MFA-enabled accounts.
 
 Select an account to see its role, enabled state, MFA state, active session count and last successful sign-in in UTC. Use the available controls to change access, reset the password or MFA, or end all sessions for that account. Resetting MFA invalidates the previous authenticator and recovery codes. The operator sets them up again at the next sign-in. If the owner changes their own security settings, the current session ends.
 
@@ -22,8 +22,8 @@ Core enforces permissions for each API operation. Desktop uses the same permissi
 
 ## Sign-in and recovery
 
-1. Sign in with your account and password. When prompted to set up MFA, add the displayed key to a TOTP authenticator app.
-2. Save the ten single-use recovery codes in a protected location you can reach if the authenticator is unavailable. Confirm that you saved them and enter a current six-digit code from the authenticator. The recovery codes become usable once enrollment is confirmed.
+1. Sign in with your account and password. When prompted to set up MFA, add the displayed key to an authenticator app that supports manual TOTP configuration. Choose SHA-256, eight digits and 30 seconds.
+2. Save the ten single-use recovery codes in a protected location you can reach if the authenticator is unavailable. Confirm that you saved them and enter a current eight-digit code from the authenticator. The recovery codes become usable once enrollment is confirmed.
 3. Use your authenticator's current code for regular sign-in. If the authenticator is unavailable, sign in with your password and one unused recovery code. MFA remains enabled for subsequent sign-ins. An administrator can reset MFA for other accounts. The owner can reset their own MFA after signing in.
 
 The encrypted database backup carries the accounts, password hashes, protected authenticator secrets and recovery-code hashes. A restore on the same computer preserves the complete current registry when Core can still read it, including disabled accounts, MFA and used-code state. When the current registry cannot be read, Core uses the accounts from the backup. Review access against changes made since the backup in that case. [Backup and recovery](BACKUP-RECOVERY.md)

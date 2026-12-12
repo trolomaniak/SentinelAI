@@ -50,7 +50,7 @@ public sealed class PilotLicenseOptions
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or JsonException or UnauthorizedAccessException)
         {
-            throw new InvalidOperationException("Pilot license trust must be named P-256 public PEM keys and a valid contact file.");
+            throw new InvalidOperationException("Pilot license trust must be named ML-DSA-65 public PEM keys and a valid contact file.");
         }
     }
 

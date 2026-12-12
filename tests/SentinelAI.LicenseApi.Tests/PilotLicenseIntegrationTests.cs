@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -11,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Cryptography;
 using SentinelAI.Licensing;
 
 /// <summary>
@@ -36,12 +36,13 @@ internal static class PilotLicenseIntegrationTests
         var previousPassword = Environment.GetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD");
         var start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var clock = new SteppingTimeProvider(start);
-        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var pilotKeys = MlDsa65Signature.GenerateKeyPair();
+        using var signer = MlDsa65Signature.ReadPrivateKeyPem(pilotKeys.PrivateKeyPem);
+        using var stranger = MlDsa65Signature.ReadPrivateKeyPem(MlDsa65Signature.GenerateKeyPair().PrivateKeyPem);
         try
         {
             Directory.CreateDirectory(Path.Combine(pilotDirectory, "trust"));
-            await File.WriteAllTextAsync(Path.Combine(pilotDirectory, "trust", KeyId + ".pem"), signer.ExportSubjectPublicKeyInfoPem());
+            await File.WriteAllTextAsync(Path.Combine(pilotDirectory, "trust", KeyId + ".pem"), pilotKeys.PublicKeyPem);
             await File.WriteAllTextAsync(Path.Combine(pilotDirectory, "contact.json"),
                 """{"company":"Example Company","email":"pilot@example.invalid","phone":"+00 000 000 000","website":"https://example.invalid"}""");
             Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME", username);
@@ -190,14 +191,14 @@ internal static class PilotLicenseIntegrationTests
         try
         {
             Directory.CreateDirectory(Path.Combine(root, "trust"));
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            File.WriteAllText(Path.Combine(root, "trust", "dev.pem"), key.ExportSubjectPublicKeyInfoPem());
+            var pair = MlDsa65Signature.GenerateKeyPair();
+            File.WriteAllText(Path.Combine(root, "trust", "dev.pem"), pair.PublicKeyPem);
             var loaded = Load(("Directory", root));
             Check(loaded.Configured && loaded.Contact is null, "Pilot trust without a contact file did not load.");
             Check(!Load(("Directory", Path.Combine(root, "absent"))).Configured, "A missing pilot directory was treated as configured.");
             Rejected(() => Load(("Directory", "relative")), "relative directory");
             Rejected(() => Load(("Directory", root), ("Trust", "x")), "unknown setting");
-            File.WriteAllText(Path.Combine(root, "trust", "private.pem"), key.ExportPkcs8PrivateKeyPem());
+            File.WriteAllText(Path.Combine(root, "trust", "private.pem"), pair.PrivateKeyPem);
             Rejected(() => Load(("Directory", root)), "private key in trust");
             File.Delete(Path.Combine(root, "trust", "private.pem"));
             File.WriteAllText(Path.Combine(root, "trust", "notes.txt"), "x");
@@ -240,11 +241,10 @@ internal static class PilotLicenseIntegrationTests
         throw new Exception("Invalid pilot configuration was accepted: " + reason);
     }
 
-    private static string Issue(ECDsa key, string keyId, DateTimeOffset issued, DateTimeOffset expires, string customer = "Zażółć Example")
+    private static string Issue(MlDsa65Signature.PrivateKey key, string keyId, DateTimeOffset issued, DateTimeOffset expires, string customer = "Zażółć Example")
     {
         var input = PilotLicenseFormat.CreateSigningInput(new PilotLicenseClaims(customer, issued, expires), keyId);
-        return PilotLicenseFormat.Assemble(input, key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256,
-            DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        return PilotLicenseFormat.Assemble(input, key.Sign(Encoding.ASCII.GetBytes(input)));
     }
 
     private static string Tamper(string key)

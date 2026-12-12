@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using SentinelAI.Contracts.OperatorAccess;
 using static SentinelAI.Localization.Localizer;
 
 namespace SentinelAI.Desktop.Foundation;
@@ -317,9 +318,9 @@ public sealed class AuthenticationViewModel : INotifyPropertyChanged, IDisposabl
         }
         return RunOperationAsync(async (generation, cancellationToken) =>
         {
-            if (password.Length is < 12 or > 1024)
+            if (!OperatorAccessContract.IsNewPassword(password.Span))
             {
-                Apply(generation, () => SetState(AuthenticationState.SetupRequired, T("Create your local administrator account."), T("Use a password with at least 12 characters.")));
+                Apply(generation, () => SetState(AuthenticationState.SetupRequired, T("Create your local administrator account."), T("Use a password between 15 and 1024 characters.")));
                 return;
             }
             var result = await _setup.InitializeAsync(username, password, cancellationToken);
@@ -337,7 +338,7 @@ public sealed class AuthenticationViewModel : INotifyPropertyChanged, IDisposabl
                         SetState(AuthenticationState.SignedOut, T("Administrator already exists. Sign in to local Core."));
                         break;
                     case AdministratorSetupResult.InvalidInput:
-                        SetState(AuthenticationState.SetupRequired, T("Create your local administrator account."), T("Enter a valid username and a password of at least 12 characters."));
+                        SetState(AuthenticationState.SetupRequired, T("Create your local administrator account."), T("Enter a valid username and a password of 15 to 1024 characters."));
                         break;
                     case AdministratorSetupResult.PermissionRequired:
                         SetState(AuthenticationState.PermissionRequired, T("Administrator permission is required for initial setup."));

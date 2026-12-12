@@ -37,7 +37,7 @@ internal static partial class BackupRestoreTests
         }
 
         var live = Clone(root, "operator-source", snapshot, identity, key);
-        var secret = RandomNumberGenerator.GetBytes(20);
+        var secret = OperatorMfa.GenerateSecret();
         var usedBeforeBackup = RandomNumberGenerator.GetBytes(32);
         var usedAfterBackup = RandomNumberGenerator.GetBytes(32);
         var unused = RandomNumberGenerator.GetBytes(32);

@@ -3,6 +3,7 @@
     <ProjectReference Include="../../shared/updates/SentinelAI.Updates.csproj" />
     <ProjectReference Include="../../updater/SentinelAI.Updater.csproj" />
     <ProjectReference Include="../../tools/update-dev/SentinelAI.UpdateDev.csproj" />
+    <EmbeddedResource Include="Fixtures/NistMlDsa65SigGen45.txt" />
   </ItemGroup>
   <PropertyGroup>
     <OutputType>Exe</OutputType>

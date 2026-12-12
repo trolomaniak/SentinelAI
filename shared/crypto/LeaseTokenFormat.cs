@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SentinelAI.Contracts.Licensing;
+using SentinelAI.Cryptography;
 
 namespace SentinelAI.Licensing;
 
@@ -13,9 +14,10 @@ public static class LeaseTokenFormat
     public static readonly TimeSpan MaximumLeaseDuration = TimeSpan.FromDays(7);
 
     internal const int MaxHeaderLength = 1_024;
-    internal const int SignatureLength = 64;
-    internal const string Algorithm = "ES256";
-    internal const string TokenType = "sentinelai-lease-v1";
+    internal const int SignatureLength = MlDsa65Signature.SignatureBytes;
+    internal const int EncodedSignatureLength = (SignatureLength * 4 + 2) / 3;
+    internal const string Algorithm = "ML-DSA-65";
+    internal const string TokenType = "sentinelai-lease-v2";
 
     public static string CreateSigningInput(LeaseClaims claims, string keyId)
     {
@@ -55,7 +57,7 @@ public static class LeaseTokenFormat
     {
         if (!TryReadSigningInput(signingInput, out _, out var payload) || !TryReadClaims(payload, out _) ||
             signature.Length != SignatureLength)
-            throw new ArgumentException("The signing input and fixed-size ES256 signature must be valid.");
+            throw new ArgumentException("The signing input and fixed-size ML-DSA-65 signature must be valid.");
         var token = signingInput + "." + Encode(signature);
         if (token.Length > MaxTokenLength) throw new ArgumentException("Lease exceeds the token limit.");
         return token;
@@ -83,7 +85,7 @@ public static class LeaseTokenFormat
     {
         keyId = null;
         payload = [];
-        if (string.IsNullOrEmpty(input) || input.Length > MaxTokenLength - 87) return false;
+        if (string.IsNullOrEmpty(input) || input.Length > MaxTokenLength - EncodedSignatureLength - 1) return false;
         var separator = input.IndexOf('.');
         if (separator < 1 || separator > MaxHeaderLength || input.IndexOf('.', separator + 1) != -1 ||
             !TryDecode(input.AsSpan(0, separator), out var header) ||
@@ -97,7 +99,8 @@ public static class LeaseTokenFormat
                 !TryString(properties["kid"], out keyId) || !IsIdentifier(keyId)) return false;
             return true;
         }
-        catch (JsonException) { return false; }
+        // JsonDocument can defer Unicode decoding until a name or value is accessed.
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException) { return false; }
     }
 
     internal static bool TryReadClaims(byte[] payload, out LeaseClaims? claims)
@@ -129,7 +132,7 @@ public static class LeaseTokenFormat
             claims = result;
             return true;
         }
-        catch (JsonException) { return false; }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException) { return false; }
     }
 
     internal static bool TryDecode(ReadOnlySpan<char> encoded, out byte[] bytes)

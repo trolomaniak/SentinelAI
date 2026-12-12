@@ -106,8 +106,11 @@ internal static class OperatorAccessEndpoints
         if (username.Length == 0 || password.Length == 0) return Results.Unauthorized();
 
         var account = await store.FindByUsernameAsync(username, token);
-        if (!passwords.Verify(account, password) || account is not { Enabled: true })
+        var verification = passwords.Verify(account, password);
+        if (verification == PasswordVerificationResult.Failed || account is not { Enabled: true })
             return Results.Unauthorized();
+        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            await store.TryUpgradePasswordHashAsync(account, passwords.Hash(account.Username, password), token);
         OperatorAuditEndpoints.NoteVerifiedActor(context, new AuditActor(account.AccountId, account.Username, account.Role));
 
         if (account.ProtectedTotpSecret is not null)
@@ -135,7 +138,7 @@ internal static class OperatorAccessEndpoints
             var pending = challenges.TryCreate(account.AccountId, account.SecurityVersion, OperatorChallengeKind.Enrollment, secret, hashes);
             return pending is null ? Results.StatusCode(429) : Results.Json(
                 new OperatorChallengeResponse(pending.Ticket, "enroll", pending.ExpiresUtc, OperatorMfa.EncodeSecret(secret),
-                    recoveryCodes.Select(item => item.Code).ToArray()), statusCode: 202);
+                    recoveryCodes.Select(item => item.Code).ToArray(), OperatorTotpContract.EnrollmentProfile), statusCode: 202);
         }
         finally
         {
@@ -313,14 +316,14 @@ internal static class OperatorAccessEndpoints
 internal sealed class OperatorPasswordVerifier(IPasswordHasher<AdminRecord> hasher)
 {
     private static readonly AdminRecord UnknownAccount = new(string.Empty, string.Empty);
-    private readonly string _unknownHash = hasher.HashPassword(UnknownAccount, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+    private static readonly string UnknownHash = OperatorPasswordHasher.CreateDecoyHash();
 
     internal string Hash(string username, string password) => hasher.HashPassword(new AdminRecord(username, string.Empty), password);
 
-    internal bool Verify(OperatorAccount? account, string password)
+    internal PasswordVerificationResult Verify(OperatorAccount? account, string password)
     {
         var record = account is null ? UnknownAccount : new AdminRecord(account.Username, account.PasswordHash);
-        return hasher.VerifyHashedPassword(record, account?.PasswordHash ?? _unknownHash, password) != PasswordVerificationResult.Failed
-            && account is not null;
+        var result = hasher.VerifyHashedPassword(record, account?.PasswordHash ?? UnknownHash, password);
+        return account is null ? PasswordVerificationResult.Failed : result;
     }
 }

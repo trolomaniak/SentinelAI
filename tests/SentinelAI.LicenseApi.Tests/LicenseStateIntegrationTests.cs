@@ -16,6 +16,7 @@ using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.SecurityEvents;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Cryptography;
 using SentinelAI.LicenseApi;
 using SentinelAI.Rules;
 
@@ -38,15 +39,15 @@ internal static class LicenseStateIntegrationTests
         var previousPassword = Environment.GetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD");
         var initialUtc = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var clock = new MutableTimeProvider(initialUtc);
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keys = MlDsa65Signature.GenerateKeyPair();
         var privatePath = Path.Combine(directory, "private.pem");
         var publicPath = Path.Combine(directory, "public.pem");
         var credentialPath = Path.Combine(directory, "activation-credential.txt");
         var credential = Base64Url(RandomNumberGenerator.GetBytes(32));
         try
         {
-            await WriteProtectedFileAsync(privatePath, key.ExportPkcs8PrivateKeyPem());
-            await WriteProtectedFileAsync(publicPath, key.ExportSubjectPublicKeyInfoPem());
+            await WriteProtectedFileAsync(privatePath, keys.PrivateKeyPem);
+            await WriteProtectedFileAsync(publicPath, keys.PublicKeyPem);
             await WriteProtectedFileAsync(credentialPath, credential);
             Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME", username);
             Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD", password);

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Cryptography;
 using SentinelAI.Licensing;
 
 internal static class LicenseRenewalClientTests
@@ -87,9 +88,9 @@ internal static class LicenseRenewalClientTests
         }
         ExpectInvalid(() => LicenseVerificationOptions.Load(Config(credentialPath, "https://issuer.example")),
             "Network renewal without public verification trust was accepted.");
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keys = MlDsa65Signature.GenerateKeyPair();
         var publicPath = Path.Combine(directory, "public.pem");
-        await WriteProtectedAsync(publicPath, key.ExportSubjectPublicKeyInfoPem());
+        await WriteProtectedAsync(publicPath, keys.PublicKeyPem);
         var trusted = Config(credentialPath, "https://issuer.example");
         trusted["SentinelAI:Licensing:TrustedPublicKeys:test-key"] = publicPath;
         _ = LicenseVerificationOptions.Load(trusted);

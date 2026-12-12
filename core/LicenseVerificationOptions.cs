@@ -62,11 +62,11 @@ public sealed class LicenseVerificationOptions
         }
         catch (ArgumentException)
         {
-            throw new InvalidOperationException("License trust anchors must be named P-256 SPKI public PEM keys.");
+            throw new InvalidOperationException("License trust anchors must be named ML-DSA-65 SPKI public PEM keys.");
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
-            throw new InvalidOperationException("License trust anchors must be named P-256 SPKI public PEM keys.");
+            throw new InvalidOperationException("License trust anchors must be named ML-DSA-65 SPKI public PEM keys.");
         }
     }
 }

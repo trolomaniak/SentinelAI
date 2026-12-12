@@ -1,6 +1,6 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
+using SentinelAI.Cryptography;
 using SentinelAI.Desktop.Foundation;
 using SentinelAI.Licensing;
 using SentinelAI.Setup.Foundation;
@@ -22,8 +22,9 @@ internal static class PilotSetupTests
             throw new InvalidOperationException("Setup pilot license accepted: " + context);
         }
 
-        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keys = MlDsa65Signature.GenerateKeyPair();
+        using var signer = MlDsa65Signature.ReadPrivateKeyPem(keys.PrivateKeyPem);
+        using var stranger = MlDsa65Signature.ReadPrivateKeyPem(MlDsa65Signature.GenerateKeyPair().PrivateKeyPem);
         var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var work = Path.Combine(Path.GetTempPath(), $"sentinelai-setup-pilot-{Guid.NewGuid():N}");
         var trust = Path.Combine(work, "setup", "pilot-license", "trust");
@@ -33,7 +34,7 @@ internal static class PilotSetupTests
             Ensure(SetupPilotLicense.Load(work) is null, "a build without pilot keys asks for no key");
             Directory.CreateDirectory(trust);
             await Reject(() => Task.FromResult(SetupPilotLicense.Load(work)), "empty pilot trust");
-            File.WriteAllText(Path.Combine(trust, "dev-pilot.pem"), signer.ExportSubjectPublicKeyInfoPem());
+            File.WriteAllText(Path.Combine(trust, "dev-pilot.pem"), keys.PublicKeyPem);
             var pilot = SetupPilotLicense.Load(work) ?? throw new InvalidOperationException("Pilot trust did not load.");
             Ensure(SetupPilotLicense.Accepted(pilot.Verify(Issue(signer, "dev-pilot", now.AddDays(-1), now.AddDays(30)), now)), "a current key is accepted");
             Ensure(SetupPilotLicense.Accepted(pilot.Verify(Issue(signer, "dev-pilot", now.AddDays(2), now.AddDays(30)), now)), "a key starting later is accepted as in Core");
@@ -43,7 +44,7 @@ internal static class PilotSetupTests
             Ensure(SetupPilotLicense.Normalize("  a.b.c\r\n") == "a.b.c" && SetupPilotLicense.Normalize(null) == "", "pasted whitespace is ignored");
             foreach (var text in new[] { "", "a.b", "a.b.c.d", "a.b.c ", "a.b.ć", "a.b.c/", new string('a', PilotLicenseFormat.MaxKeyLength - 3) + ".b.c" })
                 Ensure(!SetupPilotLicense.IsKeyText(text), "only bounded base64url key text is handed to Core");
-            File.WriteAllText(Path.Combine(trust, "private.pem"), signer.ExportPkcs8PrivateKeyPem());
+            File.WriteAllText(Path.Combine(trust, "private.pem"), keys.PrivateKeyPem);
             await Reject(() => Task.FromResult(SetupPilotLicense.Load(work)), "a private key in Setup's pilot trust");
             File.Delete(Path.Combine(trust, "private.pem"));
             File.WriteAllText(Path.Combine(trust, "notes.txt"), "synthetic");
@@ -53,6 +54,7 @@ internal static class PilotSetupTests
 
         // The key reaches Core after the administrator exists and Core runs, and before the Agent enrolls.
         var key = Issue(signer, "dev-pilot", now, now.AddDays(30));
+        Ensure(key.Length > 4_096 && SetupPilotLicense.IsKeyText(key), "a complete ML-DSA-65 key fits Setup's text boundary");
         var sequence = new List<string>();
         var client = new FakePilotClient(sequence);
         var stored = await SetupWorkflow.InstallAsync(new FakeWorker(sequence), new FakeAdministrator(sequence), new FakeIssuer(sequence), null,
@@ -107,11 +109,10 @@ internal static class PilotSetupTests
         return checks;
     }
 
-    private static string Issue(ECDsa key, string keyId, DateTimeOffset issued, DateTimeOffset expires)
+    private static string Issue(MlDsa65Signature.PrivateKey key, string keyId, DateTimeOffset issued, DateTimeOffset expires)
     {
         var input = PilotLicenseFormat.CreateSigningInput(new PilotLicenseClaims("Example Company", issued, expires), keyId);
-        return PilotLicenseFormat.Assemble(input, key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256,
-            DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        return PilotLicenseFormat.Assemble(input, key.Sign(Encoding.ASCII.GetBytes(input)));
     }
 
     private sealed class FakePilotClient(List<string> sequence) : ISetupPilotLicenseClient

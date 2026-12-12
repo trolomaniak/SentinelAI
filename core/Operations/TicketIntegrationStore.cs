@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using SentinelAI.Contracts.Notifications;
 using SentinelAI.Contracts.Operations;
 using SentinelAI.Core.Notifications;
 using SentinelAI.Core.Persistence;
@@ -67,7 +68,7 @@ internal sealed partial class TicketIntegrationStore(AdminStore admins, INotific
         if (input.ExpectedVersion < 1 || input.ClearDestination && input.Destination is not null ||
             input.ClearSecret && input.Secret is not null ||
             input.Destination is { } raw && !TryReadDestination(raw, out _) ||
-            input.Secret is { } secret && !ValidSecret(secret))
+            input.Secret is { } secret && !WebhookSigningKey.IsValidNew(secret))
             throw new ArgumentException("Invalid ticket integration settings.");
 
         if (!await _outboundGate.WaitAsync(0, token)) return null;
@@ -128,13 +129,6 @@ internal sealed partial class TicketIntegrationStore(AdminStore admins, INotific
         }
         catch (CryptographicException) { throw new ArgumentException("Ticket integration credentials are unavailable."); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
-    }
-
-    private static bool ValidSecret(string value)
-    {
-        if (value.Length is < 1 or > 512 || value.Any(char.IsControl)) return false;
-        try { return StrictUtf8.GetByteCount(value) is >= 16 and <= 512; }
-        catch (EncoderFallbackException) { return false; }
     }
 
     private static bool TryReadDestination(string value, out Uri? uri) =>

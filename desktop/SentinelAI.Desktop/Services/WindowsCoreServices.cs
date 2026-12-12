@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
+using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Desktop.Foundation;
 
 namespace SentinelAI.Desktop.Services;
@@ -131,7 +132,9 @@ internal sealed class LocalAdministratorSetupClient : IAdministratorSetupClient
     }
     public async Task<AdministratorSetupResult> InitializeAsync(string username, ReadOnlyMemory<char> password, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(username) || username.Trim().Length > 128 || username.Any(char.IsControl) || password.Length is < 12 or > 1024) return AdministratorSetupResult.InvalidInput;
+        if (string.IsNullOrWhiteSpace(username) || username.Trim().Length > 128 || username.Any(char.IsControl) ||
+            !OperatorAccessContract.IsNewPassword(password.Span))
+            return AdministratorSetupResult.InvalidInput;
         var result = await RunAsync(true, username.Trim(), password, token).ConfigureAwait(false);
         return result switch
         {

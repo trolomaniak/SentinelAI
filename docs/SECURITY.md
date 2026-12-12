@@ -5,7 +5,8 @@ This records the current pilot's controls and limits, not an independent audit o
 ## Authority and local state
 
 - Core owns operator authentication and authorization, enrollment, SQLite state, deterministic detections and scores. Desktop is a separately authenticated local client and does not control service lifetime.
-- Operator sessions use in-memory bearer credentials and expire after 15 minutes. MFA uses TOTP secrets protected by Windows and hashed single-use recovery codes. Recovery and local administrator controls are described in [operator access](OPERATOR-ACCESS.md).
+- Operator sessions use in-memory bearer credentials and expire after 15 minutes. New MFA registrations use eight-digit HMAC-SHA-256 TOTP with 30-second steps. Windows protects TOTP secrets, and Core hashes single-use recovery codes. Recovery and local administrator controls are described in [operator access](OPERATOR-ACCESS.md).
+- New and reset operator passwords require 15–1,024 characters. Core writes Argon2id hashes with 64 MiB of memory, three passes and four lanes. Successful verification of an older password upgrades its hash without changing the account's password or MFA state. [Cryptography review](reviews/CRYPTOGRAPHY-2026-12-12.pl.md)
 - The audit and diagnostics workspace requires an active administrator session on loopback. The history contains fixed operation and outcome codes with bounded actor and target identifiers. The diagnostic export contains only Core status and aggregate audit activity in a locally saved ZIP. [Audit and diagnostics](AUDIT-AND-DIAGNOSTICS.md)
 - Core runs as its limited virtual service account; Agent runs as LocalService with its own service SID for the configured Windows event access. Protected Program Files code is separate from ProgramData state. Administrators and SYSTEM control installation and maintenance; these controls do not protect against a malicious local administrator.
 - Agent enrollment credentials use current-user Windows DPAPI under the service account. Changing that account is not an enrollment migration. Enrollment codes are secrets, displayed once; Core retains token hashes and refuses expired, used or revoked codes.
@@ -16,7 +17,9 @@ This records the current pilot's controls and limits, not an independent audit o
 
 - Desktop uses the trusted local Core origin. The local-network HTTPS listener exposes Agent routes and refuses administrator/Desktop routes.
 - Agents trust the central Core by the exact certificate SHA-256 fingerprint provided with the enrollment code. No public certificate authority is installed for this purpose.
+- Setup provisions new LAN certificates with ECDSA P-384 and SHA-384. Existing P-256 certificates remain valid for their enrolled Agents.
 - TLS 1.3 is used where supported; the documented Windows 10 fallback permits TLS 1.2 with the restricted AEAD policy. The owned firewall rule permits only the Domain/Private profiles and local subnet. See [network deployment](SETUP.md#central-computer-and-the-local-network).
+- The HTTPS clients for licensing, AI and central updates, and the optional HTTPS listeners in the cloud hosts, explicitly allow TLS 1.2 and 1.3. These connections retain hostname and certificate-chain validation.
 
 ## Update trust and recovery
 

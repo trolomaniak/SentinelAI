@@ -92,6 +92,9 @@ internal static class NotificationApiTests
             const string smtpPassword = "synthetic-smtp-password-not-production";
             var write = new NotificationPolicyWrite(initial.Version, true, true, 5, 1, false, url, webhookSecret, false, false,
                 false, "smtp.example.com", 587, "synthetic-user", smtpPassword, false, "core@example.com", "owner@example.com");
+            using (var response = await SendAsync(client, HttpMethod.Put, "/policy", bearer,
+                JsonContent.Create(write with { WebhookSecret = new string('a', 31) })))
+                Check(response.StatusCode == HttpStatusCode.BadRequest, "previously accepted short secret refused for new writes");
             using (var response = await SendAsync(client, HttpMethod.Put, "/policy", bearer, JsonContent.Create(write)))
             {
                 Check(response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore == true, "save-disabled-channel-settings");

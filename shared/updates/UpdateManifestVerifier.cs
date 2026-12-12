@@ -30,10 +30,8 @@ public static class UpdateManifestVerifier
             throw new UpdateValidationException();
         try
         {
-            using var key = ECDsa.Create();
-            key.ImportSubjectPublicKeyInfo(publicKey, out _);
-            if (!key.VerifyData(UpdateManifestFormat.CreateSigningData(manifest, keyId), signature,
-                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)) throw new UpdateValidationException();
+            if (!publicKey.Verify(UpdateManifestFormat.CreateSigningData(manifest, keyId), signature))
+                throw new UpdateValidationException();
         }
         catch (Exception exception) when (exception is CryptographicException or ArgumentException) { throw new UpdateValidationException(); }
         if (manifest.Environment != policy.RequiredEnvironment || manifest.Channel != policy.Channel ||

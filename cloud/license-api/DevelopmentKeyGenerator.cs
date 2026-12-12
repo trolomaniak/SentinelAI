@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using SentinelAI.Cryptography;
 
 namespace SentinelAI.LicenseApi;
 
@@ -20,13 +21,13 @@ public static class DevelopmentKeyGenerator
         {
             Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var key = MlDsa65Signature.GenerateKeyPair();
         var credential = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var files = new[]
         {
-            ("private.pem", key.ExportPkcs8PrivateKeyPem()),
-            ("public.pem", key.ExportSubjectPublicKeyInfoPem()),
+            ("private.pem", key.PrivateKeyPem),
+            ("public.pem", key.PublicKeyPem),
             ("activation-credential.txt", credential),
             ("activation-credential.sha256", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(credential))))
         };

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using SentinelAI.Contracts.Ai;
+using SentinelAI.Hosting;
 
 namespace SentinelAI.Core;
 
@@ -21,7 +22,7 @@ public sealed class AiGatewayClient : IAiGatewayClient, IDisposable
     private readonly SemaphoreSlim concurrency = new(2, 2);
 
     public AiGatewayClient(AiOptions options)
-        : this(options, new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        : this(options, new HttpClient(HttpsTransport.CreateClientHandler())
         { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, ownsClient: true) { }
 
     // An injected transport permits deterministic transport tests without production credentials.

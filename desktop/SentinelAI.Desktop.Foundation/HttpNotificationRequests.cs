@@ -42,8 +42,10 @@ public sealed partial class HttpAuthenticationClient : INotificationsClient
         ArgumentNullException.ThrowIfNull(policy);
         cancellationToken.ThrowIfCancellationRequested();
         if (policy.WebhookUrl is not null || policy.WebhookSecret is not null || policy.SmtpPassword is not null ||
-            webhookUrl.Length > 2048 || webhookSecret.Length > 512 || smtpPassword.Length > 512)
+            webhookUrl.Length > 2048 || webhookSecret.Length > WebhookSigningKey.MaximumBytes || smtpPassword.Length > 512)
             throw new ArgumentException("Secret values must use bounded input buffers.");
+        if (!webhookSecret.IsEmpty && !WebhookSigningKey.IsValidNew(webhookSecret.Span))
+            return Task.FromResult(new NotificationResult<NotificationPolicy>(NotificationRequestOutcome.InvalidPolicy));
         // Utf8JsonWriter accepts character spans: no immutable plaintext secret strings are created.
         // The existing fixed-capacity buffer never grows or returns old arrays to a pool.
         var bytes = new RequestBuffer();

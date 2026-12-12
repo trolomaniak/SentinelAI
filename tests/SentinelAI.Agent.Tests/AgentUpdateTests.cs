@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
 using SentinelAI.Agent;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 /// <summary>
@@ -123,10 +124,10 @@ internal static class AgentUpdateTests
         // Version text that is not canonical cannot be written; such a manifest is built by hand.
         if (!UpdateManifestFormat.TryParseVersion(version, out _))
             return System.Text.Encoding.UTF8.GetBytes(
-                "{\"format\":\"sentinelai-update-v1\",\"keyId\":\"dev-test\",\"manifest\":{\"version\":\"" + version + "\"}}");
+                "{\"format\":\"sentinelai-update-v2\",\"keyId\":\"dev-test\",\"manifest\":{\"version\":\"" + version + "\"}}");
         var manifest = new UpdateManifest(version, artifactId, "https://updates.example.invalid/agent.zip",
             Convert.ToHexStringLower(SHA256.HashData(package)), package.Length, "pilot", "development");
-        return UpdateManifestFormat.SerializeSigned(manifest, "dev-test", RandomNumberGenerator.GetBytes(64));
+        return UpdateManifestFormat.SerializeSigned(manifest, "dev-test", RandomNumberGenerator.GetBytes(MlDsa65Signature.SignatureBytes));
     }
 
     private static byte[] Tamper(byte[] package)

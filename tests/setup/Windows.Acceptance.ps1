@@ -33,7 +33,7 @@ $ExecutablePath = (Resolve-Path -LiteralPath $ExecutablePath).ProviderPath
 $pilotLicenseKey = $null
 if (-not [string]::IsNullOrWhiteSpace($PilotLicenseKeyPath)) {
     $pilotLicenseKey = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $PilotLicenseKeyPath).ProviderPath).Trim()
-    if ($pilotLicenseKey.Length -gt 1024 -or $pilotLicenseKey -cnotmatch '\A[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z') { throw 'A development pilot license key is required.' }
+    if ($pilotLicenseKey.Length -gt 8192 -or $pilotLicenseKey -cnotmatch '\A[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z') { throw 'A development pilot license key is required.' }
 }
 if (-not (Test-Path -LiteralPath $ExecutablePath -PathType Leaf) -or
     [IO.Path]::GetFileName($ExecutablePath) -cne 'SentinelAI-Setup.exe') { throw 'The actual published Setup executable is required.' }
@@ -938,7 +938,8 @@ function Assert-SetupLocalNetworkCertificate([string]$Pin) {
     $names = @($certificate.Extensions | Where-Object { $_.Oid.Value -ceq '2.5.29.17' } | ForEach-Object { $_.Format($false) })
     Assert-SetupAcceptance ($names.Count -eq 1 -and $names[0] -match ('(?i)DNS Name=' + [Regex]::Escape([Net.Dns]::GetHostName()))) "Core's certificate does not name this computer."
     Assert-SetupAcceptance ($certificate.NotAfter.ToUniversalTime() -gt [DateTime]::UtcNow.AddYears(10).AddDays(-2) -and
-        $certificate.PublicKey.Oid.Value -ceq '1.2.840.10045.2.1') "Core's certificate is not an ECDSA certificate valid for ten years."
+        $certificate.PublicKey.Oid.Value -ceq '1.2.840.10045.2.1' -and
+        $certificate.SignatureAlgorithm.Value -ceq '1.2.840.10045.4.3.3') "Core's certificate does not use ECDSA with SHA-384 and ten-year validity."
     foreach ($storeName in @('Root', 'CA', 'TrustedPeople')) {
         $trusted = New-Object Security.Cryptography.X509Certificates.X509Store($storeName, 'LocalMachine')
         $trusted.Open([Security.Cryptography.X509Certificates.OpenFlags]'ReadOnly')
@@ -950,7 +951,8 @@ function Assert-SetupLocalNetworkCertificate([string]$Pin) {
     $key = [Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($certificate)
     try {
         Assert-SetupAcceptance ($key -is [Security.Cryptography.ECDsaCng] -and $key.Key.IsMachineKey -and
-            [string]$key.Key.ExportPolicy -ceq 'None' -and $key.KeySize -eq 256) "Core's private key is not a non-exportable P-256 machine key."
+            [string]$key.Key.ExportPolicy -ceq 'None' -and $key.KeySize -eq 384 -and
+            $key.Key.Algorithm -eq [Security.Cryptography.CngAlgorithm]::ECDsaP384) "Core's private key is not a non-exportable P-384 machine key."
         $descriptor = New-Object Security.AccessControl.RawSecurityDescriptor -ArgumentList @($key.Key.GetProperty('Security Descr', [Security.Cryptography.CngPropertyOptions]4).GetValue(), 0)
         $entries = @($descriptor.DiscretionaryAcl | ForEach-Object {
             $common = $_ -is [Security.AccessControl.CommonAce]

@@ -17,10 +17,12 @@ Configure and explicitly enable either channel in Notifications. No external tes
 
 | Channel | Supported configuration |
 | --- | --- |
-| Webhook | One public HTTPS destination on port 443; optional signing secret of 16–512 UTF-8 bytes |
+| Webhook | One public HTTPS destination on port 443 and an optional signing secret. New secrets require 32–512 UTF-8 bytes. |
 | E-mail | One SMTP server on port 587 with STARTTLS and authenticated PLAIN or LOGIN, one sender and one recipient |
 
 SMTP passwords are 8–512 UTF-8 bytes. The integration does not provide OAuth, implicit TLS on port 465, anonymous relaying, custom mail templates, attachments, proxy configuration or private/intranet destinations. A provider that disables password authentication requires another supported integration or a compatible relay.
+
+Generate 32 random bytes with a cryptographic generator and use the same Base64 text as the signing secret in Core and at the receiver. Previously stored signing secrets still work until replaced.
 
 DNS results are checked for public routability on every new connection; any nonpublic answer rejects the entire result. Connections use a checked IP without a second DNS resolution. TLS still validates the original hostname and normal certificate trust. Webhooks do not follow redirects or use a proxy. Protocol responses and processing time are bounded. There is no arbitrary callback command or header setting.
 

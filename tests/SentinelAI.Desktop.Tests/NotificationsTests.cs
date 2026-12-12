@@ -57,9 +57,13 @@ internal static class NotificationsTests
             "Explicit policy save lost CAS, bounded settings or write-only metadata semantics.");
         Check(client.LastSecretLengths.SequenceEqual([0, 0, 0]) && !client.LastWrite!.ClearSmtpPassword, "Blank secret inputs cleared protected values.");
         var url = "https://public.example/hook?token=synthetic".ToCharArray();
-        var secret = "Synthetic-Webhook-Secret".ToCharArray();
+        var secret = "Synthetic-Webhook-Secret-For-Tests".ToCharArray();
         var password = "Synthetic-SMTP-Password".ToCharArray();
         model.WebhookEnabled = true;
+        var beforeShortKey = client.Writes;
+        await model.SavePolicyAsync(url, new string('a', 31).AsMemory(), password);
+        Check(client.Writes == beforeShortKey && model.Message.Contains("invalid", StringComparison.Ordinal),
+            "The policy editor submitted a new webhook key shorter than 32 bytes.");
         await model.SavePolicyAsync(url, secret, password);
         Check(client.LastSecretLengths.SequenceEqual([url.Length, secret.Length, password.Length]) && client.LastWrite!.WebhookUrl is null,
             "Secret input buffers were not passed separately from policy metadata.");
@@ -176,12 +180,24 @@ internal static class NotificationsTests
         handler.Next = (_, _) => Task.FromResult(Response(Policy()));
         var write = new NotificationPolicyWrite(4, true, false, 30, 10, false, null, null, false, false, false, null, 587, null, null, false, null, null);
         var url = "https://public.example/hook?token=synthetic".ToCharArray();
-        var secret = "Synthetic-Webhook-Token".ToCharArray(); var password = "Synthetic-Smtp-Password".ToCharArray();
+        const string signedSecret = "Synthetic-Webhook-Token-For-Tests";
+        var secret = signedSecret.ToCharArray(); var password = "Synthetic-Smtp-Password".ToCharArray();
+        var beforeShortKey = handler.NotificationCalls;
+        Check((await client.SetNotificationPolicyAsync(write, url, new string('ą', 15).AsMemory(), password, default)).Outcome ==
+            NotificationRequestOutcome.InvalidPolicy && handler.NotificationCalls == beforeShortKey,
+            "A new notification key shorter than 32 UTF-8 bytes reached Core.");
+        const string multiByteKey = "ąąąąąąąąąąąąąąąą";
+        Check((await client.SetNotificationPolicyAsync(write, url, multiByteKey.AsMemory(), password, default)).Outcome ==
+            NotificationRequestOutcome.Success && handler.NotificationCalls == beforeShortKey + 1,
+            "The 32-byte minimum was treated as a character limit.");
         var put = client.SetNotificationPolicyAsync(write, url, secret, password, default);
         Array.Clear(url); Array.Clear(secret); Array.Clear(password);
         Check((await put).Outcome == NotificationRequestOutcome.Success, "A valid policy response was rejected.");
         using (var body = JsonDocument.Parse(handler.LastBody))
-            Check(body.RootElement.GetProperty("webhookUrl").GetString() == "https://public.example/hook?token=synthetic" && body.RootElement.GetProperty("smtpPassword").GetString() == "Synthetic-Smtp-Password" && body.RootElement.GetProperty("expectedVersion").GetInt64() == 4,
+            Check(body.RootElement.GetProperty("webhookUrl").GetString() == "https://public.example/hook?token=synthetic" &&
+                body.RootElement.GetProperty("webhookSecret").GetString() == signedSecret &&
+                body.RootElement.GetProperty("smtpPassword").GetString() == "Synthetic-Smtp-Password" &&
+                body.RootElement.GetProperty("expectedVersion").GetInt64() == 4,
                 "Policy input buffers were consumed after their lifetime or lost CAS.");
         await client.SetNotificationPolicyAsync(write with { ClearSmtpPassword = true }, default, default, default, default);
         using (var body = JsonDocument.Parse(handler.LastBody))

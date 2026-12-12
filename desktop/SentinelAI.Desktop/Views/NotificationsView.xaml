@@ -81,7 +81,7 @@
                 </Border>
                 <TextBlock Text="{Binding ProtectedValuesText, Mode=OneWay}" Style="{StaticResource Hint}" AutomationProperties.AutomationId="NotificationsProtectedValues" />
                 <TextBlock Text="{loc:T 'Blank protected inputs retain saved values. Use the clear choices to remove them. Inputs are cleared after submission and when you leave this page.'}" Style="{StaticResource Hint}" />
-                <TextBlock Text="{loc:T 'Webhook secret: 16–512 UTF-8 bytes. SMTP password: 8–512 UTF-8 bytes.'}" Style="{StaticResource Hint}" />
+                <TextBlock Text="{loc:T 'New webhook secret must be 32–512 UTF-8 bytes. SMTP password must be 8–512 UTF-8 bytes.'}" Style="{StaticResource Hint}" />
                 <CheckBox IsChecked="{Binding WebhookEnabled}" Margin="0,16,0,4" AutomationProperties.AutomationId="NotificationsWebhookEnabled"><TextBlock Text="{loc:T 'Enable HTTPS webhook'}" TextWrapping="Wrap" /></CheckBox>
                 <TextBlock Text="{loc:T 'New webhook URL (protected, write only)'}" Style="{StaticResource Label}" />
                 <PasswordBox x:Name="WebhookUrlInput" MaxLength="2048" AutomationProperties.Name="{loc:T 'New webhook URL (protected, write only)'}" AutomationProperties.AutomationId="NotificationsWebhookUrl" />

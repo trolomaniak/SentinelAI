@@ -67,15 +67,19 @@ internal static partial class Program
                     NotificationButton(view, "NotificationsMarkRead").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await WaitForAsync(() => client.ReadWrites == 1 && !notifications.IsBusy, "Native mark-read did not complete.");
                     Ensure(!notifications.CanMarkRead, "The native read action kept an already-read notification enabled.");
+                    secret.Password = new string('a', 31);
+                    NotificationButton(view, "NotificationsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Ensure(client.PolicyWrites == 0 && secret.Password.Length == 0,
+                        "A new signing key shorter than 32 bytes was submitted or retained.");
                     url.Password = "https://public.example/hook?token=synthetic";
-                    secret.Password = "Synthetic-Native-Webhook-Secret";
+                    secret.Password = "Synthetic-Native-Webhook-Secret-2";
                     password.Password = "Synthetic-Native-Smtp-Password";
                     var controlsWereCleared = false;
                     client.OnSave = () => controlsWereCleared = url.Password.Length == 0 && secret.Password.Length == 0 && password.Password.Length == 0;
                     client.PendingWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     NotificationButton(view, "NotificationsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Ensure(controlsWereCleared, "Native secret controls retained plaintext during submission.");
-                    Ensure(client.PolicyWrites == 1 && client.InputLengths.SequenceEqual([43, 31, 30]), "Native protected input buffers lost their exact values before submission.");
+                    Ensure(client.PolicyWrites == 1 && client.InputLengths.SequenceEqual([43, 33, 30]), "Native protected input buffers lost their exact values before submission.");
                     Ensure(client.Inputs.All(memory => memory.Span.IndexOfAnyExcept('\0') < 0), "Plaintext input buffers survived serialization while HTTP was pending.");
                     client.PendingWrite.SetResult(new(NotificationRequestOutcome.Success, NativeNotificationsClient.Policy()));
                     await WaitForAsync(() => !notifications.IsBusy, "Native notification save did not settle.");

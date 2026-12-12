@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using SentinelAI.Hosting;
 
 namespace SentinelAI.LicenseApi;
 
@@ -19,7 +20,11 @@ public static class LicenseApiHost
         {
             builder.WebHost.UseUrls("http://127.0.0.1:5100");
         }
-        builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = MaximumRequestBytes);
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Limits.MaxRequestBodySize = MaximumRequestBytes;
+            options.ConfigureHttpsDefaults(https => https.SslProtocols = HttpsTransport.EnabledProtocols);
+        });
         builder.Logging.ClearProviders();
         builder.Logging.AddJsonConsole();
 

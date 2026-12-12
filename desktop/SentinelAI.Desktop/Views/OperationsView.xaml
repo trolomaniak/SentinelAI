@@ -138,6 +138,7 @@
                                 <TextBlock Text="{loc:T 'New webhook secret (write only)'}" Style="{StaticResource Field}" />
                                 <PasswordBox x:Name="TicketSecretInput" MaxLength="512" PasswordChanged="OnSettingsEdit"
                                              AutomationProperties.AutomationId="OperationsTicketSecret" AutomationProperties.Name="{loc:T 'New webhook secret (write only)'}" />
+                                <TextBlock Text="{loc:T 'New webhook secret must be 32–512 UTF-8 bytes.'}" Style="{StaticResource Hint}" />
                                 <CheckBox IsChecked="{Binding ClearTicketSecret, Mode=TwoWay}" Click="OnSettingsEdit"
                                           Margin="0,4,0,0" AutomationProperties.AutomationId="OperationsClearTicketSecret"
                                           AutomationProperties.Name="{loc:T 'Clear saved webhook secret'}">

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 namespace SentinelAI.Updater;
@@ -58,7 +59,8 @@ public sealed class CentralUpdateApplier(CentralUpdateLayout layout, ICentralUpd
     public async Task<CentralUpdateOutcome> ApplyAsync(bool scheduled, CancellationToken cancellationToken)
     {
         var (keyId, channel) = await ReadSetupReceiptAsync(cancellationToken);
-        var publicKey = System.Text.Encoding.ASCII.GetString(await ReadBoundedAsync(layout.PublicKey, 16 * 1024, cancellationToken));
+        var publicKey = System.Text.Encoding.ASCII.GetString(
+            await ReadBoundedAsync(layout.PublicKey, MlDsa65Signature.MaximumPublicKeyPemChars, cancellationToken));
         var installed = await ReadInstalledVersionAsync(cancellationToken);
         if (!File.Exists(layout.StagedManifest) || !File.Exists(layout.StagedPackage)) return CentralUpdateOutcome.NoUpdate;
         if (scheduled && !File.Exists(layout.AutoInstallMarker)) return CentralUpdateOutcome.NotScheduled;

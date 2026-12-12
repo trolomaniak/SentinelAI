@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using SentinelAI.Contracts.Ai;
+using SentinelAI.Hosting;
 
 namespace SentinelAI.AiGateway;
 
@@ -34,7 +35,7 @@ public sealed class OpenAiExplanationProvider : IAiExplanationProvider, IDisposa
         if (_providerKey is { } key && (key.Length > 4096 || key.Any(char.IsControl)))
             throw new InvalidOperationException("AI provider credential is invalid.");
         _ownsClient = client is null;
-        _client = client ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+        _client = client ?? new HttpClient(HttpsTransport.CreateClientHandler())
         {
             Timeout = Timeout.InfiniteTimeSpan
         };

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
@@ -19,6 +20,7 @@ internal static class OperatorAccountStoreTests
     internal static async Task RunAsync()
     {
         _checks = 0;
+        VerifyPasswordHashing();
         var directory = Path.Combine(Path.GetTempPath(), "sentinelai-operator-store-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -26,8 +28,9 @@ internal static class OperatorAccountStoreTests
             {
                 ["SentinelAI:DataDirectory"] = directory
             }).Build();
-            var hasher = new PasswordHasher<AdminRecord>(Options.Create(new PasswordHasherOptions { IterationCount = AdminStore.PasswordHashIterations }));
-            var admins = new AdminStore(configuration, hasher, NullLogger<AdminStore>.Instance);
+            var hasher = new OperatorPasswordHasher();
+            var legacyHasher = new PasswordHasher<AdminRecord>(Options.Create(new PasswordHasherOptions { IterationCount = 310_000 }));
+            var admins = new AdminStore(configuration, legacyHasher, NullLogger<AdminStore>.Instance);
             Check(await admins.InitializeWithCredentialsAsync(OwnerName, OwnerPassword) == AdministratorInitializationResult.Created,
                 "Could not seed the legacy setup credentials.");
             using var protector = new FixtureProtection();
@@ -36,7 +39,8 @@ internal static class OperatorAccountStoreTests
             var owner = (await store.FindByUsernameAsync("  SYNTHETIC LEGACY OWNER  "))!;
             Check(owner is { IsOwner: true, Enabled: true, Role: OperatorAccessContract.Administrator,
                       MfaState: "optional", Version: 1, SecurityVersion: 1, LastSignInUtc: null } && owner.AccountId != Guid.Empty &&
-                  hasher.VerifyHashedPassword(new(OwnerName, owner.PasswordHash), owner.PasswordHash, OwnerPassword) != PasswordVerificationResult.Failed,
+                  hasher.VerifyHashedPassword(new(OwnerName, owner.PasswordHash), owner.PasswordHash, OwnerPassword) ==
+                      PasswordVerificationResult.SuccessRehashNeeded,
                 "Legacy setup did not become the same authenticated owner.");
             await new OperatorAccountStore(admins, protector).InitializeAsync();
             Check(await store.FindAsync(owner.AccountId) == owner && (await store.ListAsync()).Count == 1,
@@ -46,6 +50,15 @@ internal static class OperatorAccountStoreTests
                   (await store.UpdateAsync(owner.AccountId, owner.Version, OperatorAccessContract.Administrator, false)).Outcome ==
                       OperatorAccountWriteOutcome.Rejected && await store.FindAsync(owner.AccountId) == owner,
                 "A role change could disable or demote the owner.");
+
+            var upgradedHash = hasher.HashPassword(new(OwnerName, string.Empty), OwnerPassword);
+            var upgrades = await Task.WhenAll(
+                Task.Run(() => store.TryUpgradePasswordHashAsync(owner, upgradedHash)),
+                Task.Run(() => store.TryUpgradePasswordHashAsync(owner, upgradedHash)));
+            Check(upgrades.Count(upgraded => upgraded) == 1 &&
+                  await store.FindAsync(owner.AccountId) == (owner with { PasswordHash = upgradedHash }) &&
+                  (await admins.FindByUsernameAsync(OwnerName))?.PasswordHash == upgradedHash,
+                "Parallel hash upgrades overwrote each other, changed account versions, or lost the mirrored owner credential.");
 
             var now = new DateTimeOffset(2099, 1, 5, 9, 0, 0, TimeSpan.Zero);
             Check(await store.RecordSignInAsync(owner.AccountId, owner.SecurityVersion, now) &&
@@ -57,7 +70,9 @@ internal static class OperatorAccountStoreTests
             var rotated = await store.ResetPasswordAsync(owner.AccountId, owner.Version, ownerHash);
             Check(rotated is { Outcome: OperatorAccountWriteOutcome.Saved, Account: { Version: 2, SecurityVersion: 2 } } &&
                   rotated.Account.LastSignInUtc == now && (await admins.FindByUsernameAsync(OwnerName))?.PasswordHash == ownerHash &&
-                  !await store.RecordSignInAsync(owner.AccountId, owner.SecurityVersion, now.AddSeconds(1)),
+                  !await store.RecordSignInAsync(owner.AccountId, owner.SecurityVersion, now.AddSeconds(1)) &&
+                  !await store.TryUpgradePasswordHashAsync(owner with { PasswordHash = upgradedHash }, upgradedHash) &&
+                  await store.FindAsync(owner.AccountId) == rotated.Account && (await admins.FindByUsernameAsync(OwnerName))?.PasswordHash == ownerHash,
                 "The owner's password did not update setup's legacy credentials and revoke previous security state together.");
 
             var passwordHash = hasher.HashPassword(new(TechnicianName, string.Empty), "Synthetic technician password!");
@@ -81,7 +96,49 @@ internal static class OperatorAccountStoreTests
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
 
-        Console.WriteLine($"Operator account store tests passed ({_checks} assertions: migration, owner invariant, security versions, TOTP replay, recovery codes, sign-in time and bounds).");
+        Console.WriteLine($"Operator account store tests passed ({_checks} assertions: migration, owner invariant, atomic hash upgrades, security versions, TOTP replay, recovery codes, sign-in time and bounds).");
+    }
+
+    private static void VerifyPasswordHashing()
+    {
+        var hasher = new OperatorPasswordHasher();
+        var record = new AdminRecord("synthetic", string.Empty);
+        const string password = "Zażółć Synthetic 🚦";
+        // The fixed profile and UTF-8 bytes were independently checked with OpenSSL's Argon2id.
+        const string known = "$argon2id$v=19$m=65536,t=3,p=4$AAECAwQFBgcICQoLDA0ODw$urqWZSIjm8VyeaGSPJyM0tXIj+pIJMbb3J/+e/LD+jI";
+        Check(hasher.VerifyHashedPassword(record, known, password) == PasswordVerificationResult.Success &&
+              hasher.VerifyHashedPassword(record, known, "Synthetic wrong password") == PasswordVerificationResult.Failed,
+            "Argon2id did not use the fixed RFC 9106 profile and UTF-8 password encoding.");
+        const string invalidUnicode = "Synthetic malformed \ud800";
+        Check(!OperatorAccessContract.IsNewPassword(invalidUnicode) &&
+              hasher.VerifyHashedPassword(record, known, invalidUnicode) == PasswordVerificationResult.Failed,
+            "An ill-formed UTF-16 password reached derivation with replacement characters.");
+        Check(!OperatorAccessContract.IsNewPassword(string.Concat(Enumerable.Repeat("🚦", 8))) &&
+              OperatorAccessContract.IsNewPassword(string.Concat(Enumerable.Repeat("🚦", 15))),
+            "The minimum password length did not count Unicode scalar values.");
+        foreach (var malformed in new[]
+        {
+            known.Replace("65536", "999999", StringComparison.Ordinal),
+            known.Replace("v=19", "v=16", StringComparison.Ordinal),
+            known[..^1] + "J",
+            known + "=",
+            known.Replace("AAECA", " AECA", StringComparison.Ordinal)
+        })
+            Check(hasher.VerifyHashedPassword(record, malformed, password) == PasswordVerificationResult.Failed,
+                "A noncanonical or differently parameterized Argon2id hash was accepted.");
+        var generated = hasher.HashPassword(record, password);
+        Check(generated != known && generated != hasher.HashPassword(record, password) &&
+              generated.StartsWith("$argon2id$v=19$m=65536,t=3,p=4$", StringComparison.Ordinal) &&
+              hasher.VerifyHashedPassword(record, generated, password) == PasswordVerificationResult.Success,
+            "New Argon2id hashes did not encode independent random salts.");
+        var oldHasher = new PasswordHasher<AdminRecord>();
+        var oldReplacementPasswordHash = oldHasher.HashPassword(record, "Synthetic malformed \ufffd");
+        Check(hasher.VerifyHashedPassword(record, oldReplacementPasswordHash, invalidUnicode) == PasswordVerificationResult.Failed,
+            "An ill-formed UTF-16 password matched a legacy hash as a replacement character.");
+        var legacyHash = Convert.FromBase64String(oldHasher.HashPassword(record, password));
+        BinaryPrimitives.WriteUInt32BigEndian(legacyHash.AsSpan(5, 4), 600_001);
+        Check(hasher.VerifyHashedPassword(record, Convert.ToBase64String(legacyHash), password) == PasswordVerificationResult.Failed,
+            "A legacy PBKDF2 hash exceeded the allowed verification cost.");
     }
 
     private static async Task VerifyActingPermissionAsync(OperatorAccountStore store, OperatorAccount owner,
@@ -115,13 +172,14 @@ internal static class OperatorAccountStoreTests
         DateTimeOffset now)
     {
         var id = technician.AccountId;
-        var secret = RandomNumberGenerator.GetBytes(20);
+        var secret = OperatorMfa.GenerateSecret();
         var hashes = Enumerable.Range(0, 3).Select(_ => SHA256.HashData(RandomNumberGenerator.GetBytes(16))).ToArray();
         try
         {
-            Check(await store.EnrollMfaAsync(id, technician.SecurityVersion, secret, 100, [hashes[0], hashes[0]]) is null &&
+            Check(await store.EnrollMfaAsync(id, technician.SecurityVersion, secret.AsMemory(0, OperatorMfa.LegacySecretLength), 100, hashes) is null &&
+                  await store.EnrollMfaAsync(id, technician.SecurityVersion, secret, 100, [hashes[0], hashes[0]]) is null &&
                   await store.EnrollMfaAsync(id, technician.SecurityVersion + 1, secret, 100, hashes) is null,
-                "Enrollment accepted duplicate recovery hashes or a stale challenge version.");
+                "Enrollment accepted a legacy seed, duplicate recovery hashes or a stale challenge version.");
             var enrolled = await store.EnrollMfaAsync(id, technician.SecurityVersion, secret, 100, hashes);
             Check(enrolled is { MfaState: "configured", LastTotpStep: 100, SecurityVersion: 2, Version: 2 } &&
                   enrolled.ProtectedTotpSecret is { } ciphertext && !ciphertext.AsSpan().SequenceEqual(secret) &&
@@ -130,6 +188,21 @@ internal static class OperatorAccountStoreTests
             var decrypted = store.TryUnprotectMfaSecret(enrolled!);
             try { Check(decrypted is not null && decrypted.AsSpan().SequenceEqual(secret), "The stored factor could not be decrypted."); }
             finally { if (decrypted is not null) CryptographicOperations.ZeroMemory(decrypted); }
+
+            using var legacyProtection = new FixtureProtection();
+            var legacyStore = new OperatorAccountStore(admins, legacyProtection);
+            var legacyAccount = enrolled! with
+            {
+                ProtectedTotpSecret = legacyProtection.Protect("12345678901234567890"u8),
+                LastTotpStep = 0
+            };
+            var legacy = legacyStore.TryUnprotectMfaSecret(legacyAccount);
+            try
+            {
+                Check(legacy is not null && OperatorMfa.TryVerifyTotp(legacy, "287082", DateTimeOffset.FromUnixTimeSeconds(59), out _),
+                    "The store could not read a protected factor from before the enrollment upgrade.");
+            }
+            finally { if (legacy is not null) CryptographicOperations.ZeroMemory(legacy); }
 
             var securityVersion = enrolled!.SecurityVersion;
             Check(!await store.TryAcceptTotpAsync(id, securityVersion, 100) &&

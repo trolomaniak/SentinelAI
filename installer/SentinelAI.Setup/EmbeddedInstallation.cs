@@ -3,7 +3,9 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using SentinelAI.Cryptography;
 using SentinelAI.Setup.Foundation;
+using SentinelAI.Updates;
 
 namespace SentinelAI.Setup;
 
@@ -21,11 +23,16 @@ internal sealed class EmbeddedInstallation : IDisposable
         using var metadataStream = Resource("SentinelAI.Setup.Metadata");
         var metadata = SetupMetadata.Parse(ReadSmall(metadataStream, 4096));
         using var trustStream = Resource("SentinelAI.Setup.Trust");
-        var trust = ReadSmall(trustStream, 4096);
-        var text = Encoding.UTF8.GetString(trust);
-        if (!text.TrimStart().StartsWith("-----BEGIN PUBLIC KEY-----", StringComparison.Ordinal) || text.Contains("PRIVATE", StringComparison.Ordinal)) throw new InvalidDataException("Invalid public trust.");
-        using var key = ECDsa.Create(); key.ImportFromPem(text);
-        if (key.KeySize != 256) throw new InvalidDataException("Unsupported public trust.");
+        var trust = ReadSmall(trustStream, MlDsa65Signature.MaximumPublicKeyPemChars);
+        try
+        {
+            UpdateVerificationPolicy.ValidatePublicKeyPem(new UTF8Encoding(false, true).GetString(trust));
+        }
+        catch (ArgumentException exception)
+        {
+            CryptographicOperations.ZeroMemory(trust);
+            throw new InvalidDataException("Invalid public trust.", exception);
+        }
         return new(metadata, Resource("SentinelAI.Setup.Payload"), trust);
     }
 

@@ -3,10 +3,12 @@
   <ItemGroup>
     <Compile Include="..\shared\hosting\PilotHostConfiguration.cs" Link="PilotHostConfiguration.cs" />
     <Compile Include="..\shared\hosting\LocalNetworkCertificate.cs" Link="LocalNetworkCertificate.cs" />
+    <Compile Include="..\shared\hosting\HttpsTransport.cs" Link="HttpsTransport.cs" />
     <Compile Include="..\shared\enrollment\EnrollmentCode.cs" Link="EnrollmentCode.cs" />
     <ProjectReference Include="..\shared\contracts\SentinelAI.Contracts.csproj" />
     <ProjectReference Include="..\shared\backup\SentinelAI.Backup.csproj" />
     <ProjectReference Include="..\shared\crypto\SentinelAI.Licensing.csproj" />
+    <ProjectReference Include="..\shared\kdf\SentinelAI.Cryptography.Kdf.csproj" />
     <ProjectReference Include="..\shared\updates\SentinelAI.Updates.csproj" />
     <ProjectReference Include="..\rules\SentinelAI.Rules.csproj" />
     <ProjectReference Include="..\scoring\SentinelAI.Scoring.csproj" />
