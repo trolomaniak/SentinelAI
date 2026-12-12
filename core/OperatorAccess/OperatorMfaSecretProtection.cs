@@ -30,7 +30,7 @@ internal sealed class WindowsOperatorMfaSecretProtection : IOperatorMfaSecretPro
     public byte[] Unprotect(ReadOnlySpan<byte> value)
     {
         var secret = MachineDpapiSecretProtection.Transform(value, Purpose, Failure, protect: false);
-        if (secret.Length == OperatorMfa.SecretLength)
+        if (secret.Length is OperatorMfa.SecretLength or OperatorMfa.LegacySecretLength)
         {
             return secret;
         }

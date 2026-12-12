@@ -202,7 +202,7 @@ internal static class OperatorMfaTests
     {
         var protection = new WindowsOperatorMfaSecretProtection();
         Ensure(protection.IsSupported == OperatingSystem.IsWindows(), "Production advertised an unsupported secret protector.");
-        var secret = "12345678901234567890"u8.ToArray();
+        var secret = "12345678901234567890123456789012"u8.ToArray();
         try
         {
             if (!protection.IsSupported)
@@ -220,6 +220,18 @@ internal static class OperatorMfaTests
                     "Machine DPAPI did not round-trip the TOTP secret as ciphertext.");
                 EnsureThrows<CryptographicException>(() => backup.Unprotect(ciphertext));
                 EnsureThrows<CryptographicException>(() => protection.Unprotect(backup.Protect(secret)));
+
+                // Recreate a record with the previous Windows protection purpose and a SHA-1 profile.
+                var legacy = "12345678901234567890"u8;
+                var legacyCiphertext = MachineDpapiSecretProtection.Transform(legacy,
+                    "SentinelAI/Core/operator-totp-secret/v1", "Test fixture protection failed.", protect: true);
+                var legacyPlaintext = protection.Unprotect(legacyCiphertext);
+                try
+                {
+                    Ensure(legacyPlaintext.AsSpan().SequenceEqual(legacy), "The existing protected MFA factor could not be read.");
+                    EnsureThrows<CryptographicException>(() => protection.Protect("12345678901234567890"u8));
+                }
+                finally { CryptographicOperations.ZeroMemory(legacyPlaintext); }
             }
             finally
             {
