@@ -118,7 +118,7 @@ public static class PilotLicenseFormat
                    LeaseTokenFormat.TryString(properties["typ"], out var type) && type == TokenType &&
                    LeaseTokenFormat.TryString(properties["kid"], out keyId) && LeaseTokenFormat.IsIdentifier(keyId);
         }
-        catch (JsonException) { return false; }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException) { return false; }
     }
 
     internal static bool TryReadClaims(byte[] payload, out PilotLicenseClaims? claims)
@@ -138,7 +138,7 @@ public static class PilotLicenseFormat
             claims = result;
             return true;
         }
-        catch (JsonException) { return false; }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException) { return false; }
     }
 }
 

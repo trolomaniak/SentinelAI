@@ -501,12 +501,20 @@ static async Task<EnrollmentState> WaitForEnrollmentStateAsync(
 
 static async Task<Guid> WaitForInstallationIdAsync(string path)
 {
+    const int WindowsSharingViolation = 32;
     var deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
     {
-        if (File.Exists(path) && Guid.TryParse(await File.ReadAllTextAsync(path), out var installationId))
+        try
         {
-            return installationId;
+            if (File.Exists(path) && Guid.TryParse(await File.ReadAllTextAsync(path), out var installationId))
+            {
+                return installationId;
+            }
+        }
+        catch (IOException exception) when (OperatingSystem.IsWindows() && (exception.HResult & 0xffff) == WindowsSharingViolation)
+        {
+            // A Windows reader can see the identity while the atomic rename still holds a sharing lock.
         }
 
         await Task.Delay(50);

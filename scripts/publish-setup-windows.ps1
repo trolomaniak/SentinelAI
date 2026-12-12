@@ -60,7 +60,7 @@ function Assert-SetupPath {
 
 function New-SetupPilotLicense {
     param([string]$Destination)
-    # Core and Desktop recheck everything: trust/<key ID>.pem holds P-256 public keys only; contact.json is optional.
+    # Core and Desktop recheck everything: trust/<key ID>.pem holds ML-DSA-65 public keys only; contact.json is optional.
     if ($PilotLicensePublicKey.Count -gt 32) { throw 'At most 32 pilot public keys are supported.' }
     $trustDirectory = Join-Path $Destination 'trust'
     New-Item -ItemType Directory -Path $trustDirectory -Force | Out-Null

@@ -99,7 +99,8 @@ public static class LeaseTokenFormat
                 !TryString(properties["kid"], out keyId) || !IsIdentifier(keyId)) return false;
             return true;
         }
-        catch (JsonException) { return false; }
+        // JsonDocument can defer Unicode decoding until a name or value is accessed.
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException) { return false; }
     }
 
     internal static bool TryReadClaims(byte[] payload, out LeaseClaims? claims)
@@ -131,7 +132,7 @@ public static class LeaseTokenFormat
             claims = result;
             return true;
         }
-        catch (JsonException) { return false; }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException) { return false; }
     }
 
     internal static bool TryDecode(ReadOnlySpan<char> encoded, out byte[] bytes)
