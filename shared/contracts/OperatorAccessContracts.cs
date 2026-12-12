@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+
 namespace SentinelAI.Contracts.OperatorAccess;
 
 public static class OperatorAccessContract
@@ -10,7 +14,7 @@ public static class OperatorAccessContract
     public const int MaximumLegacyUsernameLength = 16 * 1024;
     public const int MaximumUsernameLength = 256;
     public const int MaximumPasswordLength = 1024;
-    public const int MinimumNewPasswordLength = 12;
+    public const int MinimumNewPasswordLength = 15;
 
     public static bool IsRole(string? role) => role is Administrator or Technician or Reader;
 
@@ -19,9 +23,24 @@ public static class OperatorAccessContract
         char.IsAsciiLetterOrDigit(name[0]) &&
         name.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
 
-    public static bool IsNewPassword(string? password) =>
-        password is { Length: >= MinimumNewPasswordLength and <= MaximumPasswordLength } &&
-        password.Any(character => !char.IsWhiteSpace(character));
+    public static bool IsNewPassword([NotNullWhen(true)] string? password) =>
+        password is not null && IsNewPassword(password.AsSpan());
+
+    public static bool IsNewPassword(ReadOnlySpan<char> password)
+    {
+        if (password.Length is < MinimumNewPasswordLength or > MaximumPasswordLength || password.IsWhiteSpace())
+            return false;
+        // Different ill-formed UTF-16 inputs must never derive the same replacement characters.
+        var characters = 0;
+        while (!password.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(password, out _, out var consumed) != OperationStatus.Done)
+                return false;
+            characters++;
+            password = password[consumed..];
+        }
+        return characters >= MinimumNewPasswordLength;
+    }
 }
 
 public sealed record OperatorAccountSummary(Guid AccountId, string Username, string Role, bool IsOwner, bool Enabled,
@@ -39,8 +58,17 @@ public sealed record OperatorPasswordReset(long ExpectedVersion, string? Passwor
 }
 public sealed record OperatorAccountAction(long ExpectedVersion);
 
+public static class OperatorTotpContract
+{
+    public const string EnrollmentProfile = "sha256-8";
+    public const int Digits = 8;
+    public const int LegacyDigits = 6;
+    public const int PeriodSeconds = 30;
+    public const int EncodedSecretLength = 52;
+}
+
 public sealed record OperatorChallengeResponse(Guid ChallengeId, string Mode, DateTimeOffset ExpiresUtc,
-    string? Secret = null, IReadOnlyList<string>? RecoveryCodes = null)
+    string? Secret = null, IReadOnlyList<string>? RecoveryCodes = null, string? TotpProfile = null)
 {
     public override string ToString() => nameof(OperatorChallengeResponse);
 }

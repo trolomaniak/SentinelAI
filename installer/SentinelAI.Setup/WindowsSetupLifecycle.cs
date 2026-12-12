@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Setup.Foundation;
 using SentinelAI.Updates;
 using static SentinelAI.Localization.Localizer;
@@ -146,10 +147,12 @@ internal sealed class WindowsSetupLifecycle(string workDirectory, SetupMetadata 
         if (receipt.GetProperty("keyId").GetString() != metadata.KeyId ||
             receipt.GetProperty("environment").GetString() != "development" || receipt.GetProperty("channel").GetString() != metadata.Channel)
             throw new InvalidDataException("Installed trust policy does not match this Setup.");
-        var installed = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(Path.Combine(SetupData, "public-key.pem"), 4096, token).ConfigureAwait(false));
-        var candidate = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(Path.Combine(workDirectory, "trust", "root.pem"), 4096, token).ConfigureAwait(false));
-        using var installedKey = ECDsa.Create(); using var candidateKey = ECDsa.Create();
-        installedKey.ImportFromPem(installed); candidateKey.ImportFromPem(candidate);
+        var installed = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(Path.Combine(SetupData, "public-key.pem"),
+            MlDsa65Signature.MaximumPublicKeyPemChars, token).ConfigureAwait(false));
+        var candidate = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(Path.Combine(workDirectory, "trust", "root.pem"),
+            MlDsa65Signature.MaximumPublicKeyPemChars, token).ConfigureAwait(false));
+        var installedKey = MlDsa65Signature.ReadPublicKeyPem(installed);
+        var candidateKey = MlDsa65Signature.ReadPublicKeyPem(candidate);
         if (!CryptographicOperations.FixedTimeEquals(installedKey.ExportSubjectPublicKeyInfo(), candidateKey.ExportSubjectPublicKeyInfo()))
             throw new InvalidDataException("The installed public trust root cannot be replaced by a candidate.");
         return new Dictionary<string, string>(StringComparer.Ordinal) { [metadata.KeyId] = installed };

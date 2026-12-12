@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 namespace SentinelAI.Updates.Tests;
@@ -280,7 +281,7 @@ internal static class UpdaterTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        private readonly MlDsa65Signature.PrivateKey _key = MlDsa65Signature.GeneratePrivateKey();
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "sentinelai-update-tests-" + Guid.NewGuid().ToString("N"));
         public string Target => Path.Combine(Root, "Agent");
         public string Journal => Path.Combine(Root, ".Agent.sentinelai-update.json");
@@ -292,7 +293,7 @@ internal static class UpdaterTests
             Directory.CreateDirectory(Target);
             File.WriteAllText(Path.Combine(Target, "SentinelAI.Agent.exe"), "previous");
             Policy = new UpdateVerificationPolicy("development", "stable", "sentinelai-agent-win-x64", "1.0.0",
-                new Dictionary<string, string> { ["development-update-test"] = _key.ExportSubjectPublicKeyInfoPem() });
+                new Dictionary<string, string> { ["development-update-test"] = _key.PublicKeyPem });
         }
 
         public (byte[] Document, string Path) Package(string version = "2.0.0", string code = "candidate",
@@ -309,7 +310,7 @@ internal static class UpdaterTests
             var manifest = new UpdateManifest(version, "sentinelai-agent-win-x64", "https://updates.example.invalid/agent.zip",
                 Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bytes.Length, "stable", "development");
             var input = UpdateManifestFormat.CreateSigningData(manifest, "development-update-test");
-            var signature = _key.SignData(input, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            var signature = _key.Sign(input);
             return (UpdateManifestFormat.SerializeSigned(manifest, "development-update-test", signature), path);
         }
 

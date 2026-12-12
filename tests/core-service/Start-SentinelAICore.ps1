@@ -41,7 +41,7 @@ try {
     try { $probe.Start() } finally { $probe.Stop() }
     if (($InitializeAdministrator -or -not (Test-Path -LiteralPath (Join-Path $DataDirectory 'sentinelai.db') -PathType Leaf)) -and $null -eq $AdminCredential) {
         $username = Read-Host 'Initial Core administrator username'
-        $password = Read-Host 'Initial Core administrator password (at least 12 characters)' -AsSecureString
+        $password = Read-Host 'Initial Core administrator password (15 to 1024 characters)' -AsSecureString
         $AdminCredential = New-Object System.Management.Automation.PSCredential($username, $password)
     }
     $start = New-Object System.Diagnostics.ProcessStartInfo
@@ -53,7 +53,7 @@ try {
     $start.EnvironmentVariables.Remove('SENTINELAI_BOOTSTRAP_USERNAME')
     $start.EnvironmentVariables.Remove('SENTINELAI_BOOTSTRAP_PASSWORD')
     if ($null -ne $AdminCredential) {
-        if ([string]::IsNullOrWhiteSpace($AdminCredential.UserName) -or $AdminCredential.Password.Length -lt 12) { throw 'Invalid initial administrator credential.' }
+        if ([string]::IsNullOrWhiteSpace($AdminCredential.UserName) -or $AdminCredential.Password.Length -lt 15 -or $AdminCredential.Password.Length -gt 1024) { throw 'Invalid initial administrator credential.' }
         $start.EnvironmentVariables['SENTINELAI_BOOTSTRAP_USERNAME'] = $AdminCredential.UserName
         $start.EnvironmentVariables['SENTINELAI_BOOTSTRAP_PASSWORD'] = $AdminCredential.GetNetworkCredential().Password
     }

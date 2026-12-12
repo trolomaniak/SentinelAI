@@ -1,5 +1,10 @@
 namespace SentinelAI.Contracts.Licensing;
 
+public static class PilotLicenseLimits
+{
+    public const int MaximumKeyCharacters = 8192;
+}
+
 public sealed record LeaseClaims(
     Guid OrganizationId,
     Guid InstallationId,

@@ -127,7 +127,8 @@ internal static class NotificationStoreTests
                 "A new endpoint that missed its first monitoring scan never notified its offline transition.");
 
             const string url = "https://hooks.example.com/private/synthetic-token?access=synthetic-query-secret";
-            const string secret = "synthetic-webhook-signing-secret";
+            const string secret = "synthetic-webhook-signing-secret-v2";
+            const string legacySecret = "synthetic-legacy-webhook-key";
             const string password = "Synthetic-SMTP-Password!";
             policy = (await store.UpdatePolicyAsync(Write(await store.GetPolicyAsync(), true, true, url, secret, password)))!;
             Check(policy.HasWebhookDestination && policy.HasWebhookSecret && policy.HasSmtpPassword && policy.WebhookOrigin == "https://hooks.example.com",
@@ -147,9 +148,14 @@ internal static class NotificationStoreTests
                 foreach (var (index, plain) in new[] { (0, url), (1, secret), (2, password) })
                     Check(!((byte[])reader[index]).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(plain)), "SQLite stored an unprotected credential.");
             }
+            await SqlAsync("UPDATE NotificationPolicy SET ProtectedWebhookSecret=$secret;",
+                ("$secret", protection.Protect(Encoding.UTF8.GetBytes(legacySecret))));
             var stale = Write(policy);
             policy = (await store.UpdatePolicyAsync(Write(policy, true, true)))!;
             Check(policy.HasWebhookDestination && policy.HasWebhookSecret && policy.HasSmtpPassword, "Null write-only values erased credentials instead of retaining them.");
+            using (var destination = await store.GetDestinationAsync(policy.Version, "webhook", CancellationToken.None))
+                Check(destination?.WebhookSecret is { } legacy && Encoding.UTF8.GetString(legacy) == legacySecret,
+                    "A policy change without a new key discarded its previously saved signing key.");
             Check(await store.UpdatePolicyAsync(stale) is null, "Stale policy version overwrote newer settings.");
             foreach (var invalid in new[]
             {

@@ -21,7 +21,8 @@ using SentinelAI.Core.Recovery;
 internal static class TicketIntegrationTests
 {
     private const string Route = "/api/admin/ticket-integration";
-    private const string TestSecret = "synthetic-ticket-hmac-test-only";
+    private const string TestSecret = "synthetic-ticket-hmac-test-key-v";
+    private const string LegacySecret = "synthetic-ticket-hmac-test-only";
     private const string TestDestination = "https://example.com/tickets?key=synthetic-ticket-route";
     private const string PrivateTitle = "Synthetic internal case title";
     private static readonly DateOnly DueDate = new(2031, 5, 23);
@@ -68,6 +69,8 @@ internal static class TicketIntegrationTests
             var badPolicies = new[]
             {
                 new TicketIntegrationUpdate(1, true, TestDestination),
+                new TicketIntegrationUpdate(1, true, TestDestination, LegacySecret),
+                new TicketIntegrationUpdate(1, true, TestDestination, new string('ą', 257)),
                 new TicketIntegrationUpdate(1, true, "http://example.com/tickets", TestSecret),
                 new TicketIntegrationUpdate(1, true, "https://127.0.0.1/tickets", TestSecret),
                 new TicketIntegrationUpdate(1, true, "https://example.com:8443/tickets", TestSecret),
@@ -103,12 +106,23 @@ internal static class TicketIntegrationTests
             await VerifyDispatchAsync(client, bearer, sink, input);
             var uncertainId = Guid.NewGuid();
             var uncertainInput = input with { CaseId = secondCase };
+            // Simulate the protected key already stored by a version that accepted 31 UTF-8 bytes.
+            await using (var live = await OpenAsync(admins.DatabasePath))
+            await using (var seed = live.CreateCommand())
+            {
+                seed.CommandText = "UPDATE TicketIntegrationPolicy SET ProtectedSecret=$secret WHERE Singleton=1;";
+                seed.Parameters.AddWithValue("$secret", new SyntheticProtection().Protect(Encoding.UTF8.GetBytes(LegacySecret)));
+                Check(await seed.ExecuteNonQueryAsync() == 1, "staged previously accepted signing key");
+            }
             await ExecAsync(admins.DatabasePath, "UPDATE TicketIntegrationPolicy SET DestinationOrigin='https://example.net';");
             using (var mismatch = await Request(client, HttpMethod.Post, DeliveryPath(uncertainId), bearer, JsonContent.Create(uncertainInput)))
                 Check(mismatch.StatusCode == HttpStatusCode.ServiceUnavailable && sink.Count == 1, "a recipient different from the displayed origin never receives the case");
             await ExecAsync(admins.DatabasePath, "UPDATE TicketIntegrationPolicy SET DestinationOrigin='https://example.com';");
             using (var pending = await Request(client, HttpMethod.Post, DeliveryPath(uncertainId), bearer, JsonContent.Create(uncertainInput)))
                 Check(await Read<TicketDeliveryView>(pending) is { Status: "unknown", HttpStatus: 503 }, "ambiguous HTTP outcomes retained");
+            Check(sink.SecondSent is { } legacy && legacy.Signature == "sha256=" +
+                Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(LegacySecret), legacy.Payload)),
+                "previously stored signing key authenticates the unchanged payload");
             using (var duplicate = await Request(client, HttpMethod.Post, DeliveryPath(uncertainId), bearer, JsonContent.Create(uncertainInput)))
                 Check(await Read<TicketDeliveryView>(duplicate) is { Status: "unknown", HttpStatus: 503 }, "ambiguous replay returns original result");
             Check(sink.Count == 2, "two explicit attempts and no automatic resend");
@@ -207,7 +221,7 @@ internal static class TicketIntegrationTests
                 """;
             await using var row = await command.ExecuteReaderAsync();
             Check(await row.ReadAsync() && !Encoding.UTF8.GetString((byte[])row[0]).Contains("synthetic-ticket-route", StringComparison.Ordinal) &&
-                !Encoding.UTF8.GetString((byte[])row[1]).Contains(TestSecret, StringComparison.Ordinal), "database stores protected credentials");
+                !Encoding.UTF8.GetString((byte[])row[1]).Contains(LegacySecret, StringComparison.Ordinal), "database stores protected credentials");
         }
         await using (var live = await OpenAsync(admins.DatabasePath)) await SeedInterruptedAsync(live, uncertainId);
         await store.InitializeAsync(default);
@@ -319,6 +333,7 @@ internal static class TicketIntegrationTests
     private sealed class SyntheticSink
     {
         internal int Count;
+        internal Captured? SecondSent;
         internal TaskCompletionSource<Captured> FirstSent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource ReleaseFirst { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -330,10 +345,15 @@ internal static class TicketIntegrationTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var attempt = Interlocked.Increment(ref sink.Count);
-            if (attempt != 1) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
-            sink.FirstSent.TrySetResult(new Captured(request.RequestUri, request.Method,
+            var captured = new Captured(request.RequestUri, request.Method,
                 request.Headers.GetValues("Idempotency-Key").Single(), request.Headers.GetValues("X-SentinelAI-Signature").Single(),
-                await request.Content!.ReadAsByteArrayAsync(token)));
+                await request.Content!.ReadAsByteArrayAsync(token));
+            if (attempt != 1)
+            {
+                if (attempt == 2) sink.SecondSent = captured;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+            sink.FirstSent.TrySetResult(captured);
             await sink.ReleaseFirst.Task.WaitAsync(token);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }

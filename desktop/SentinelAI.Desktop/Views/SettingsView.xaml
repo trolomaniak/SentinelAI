@@ -1,6 +1,7 @@
 <UserControl xmlns:foundation="clr-namespace:SentinelAI.Desktop.Foundation;assembly=SentinelAI.Desktop.Foundation" xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization" x:Class="SentinelAI.Desktop.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:licensing="clr-namespace:SentinelAI.Contracts.Licensing;assembly=SentinelAI.Contracts"
              AutomationProperties.AutomationId="SettingsView" SizeChanged="OnViewSizeChanged">
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
@@ -98,7 +99,8 @@
                                    AutomationProperties.AutomationId="PilotLicenseDaysLeft" />
                         <Label Content="{loc:T 'New pilot license _key'}" Target="{Binding ElementName=PilotLicenseKeyBox}" Padding="0" />
                         <TextBox x:Name="PilotLicenseKeyBox" Text="{Binding KeyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 MaxLength="2048" TextWrapping="Wrap" AcceptsReturn="False" Margin="0,4,0,8" MinHeight="48"
+                                 MaxLength="{x:Static licensing:PilotLicenseLimits.MaximumKeyCharacters}" TextWrapping="Wrap" AcceptsReturn="False" Margin="0,4,0,8" MinHeight="48"
+                                 MaxHeight="112" VerticalScrollBarVisibility="Auto"
                                  AutomationProperties.AutomationId="PilotLicenseKeyBox" AutomationProperties.Name="{loc:T 'New pilot license key'}" />
                         <WrapPanel>
                             <Button Content="{loc:T 'Apply key'}" Click="OnApplyPilotKey" IsEnabled="{Binding CanSubmit}" Margin="0,0,8,8"

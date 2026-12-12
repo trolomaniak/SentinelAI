@@ -161,6 +161,28 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
         account => ValidPasswordHash(passwordHash) ? account with { PasswordHash = passwordHash } : null,
         cancellationToken, actor, mirrorOwnerPassword: true);
 
+    internal async Task<bool> TryUpgradePasswordHashAsync(OperatorAccount verifiedAccount, string passwordHash,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ValidPasswordHash(passwordHash)) return false;
+        await using var connection = await OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        // The password itself is unchanged, so existing sessions and pending MFA challenges stay valid.
+        await using var update = Command(connection, transaction, """
+            UPDATE OperatorAccounts SET PasswordHash = $hash
+            WHERE AccountId = $id AND Enabled = 1 AND SecurityVersion = $security AND PasswordHash = $verifiedHash;
+            """, ("$hash", passwordHash), ("$id", verifiedAccount.AccountId.ToString("D")),
+            ("$security", verifiedAccount.SecurityVersion), ("$verifiedHash", verifiedAccount.PasswordHash));
+        if (await update.ExecuteNonQueryAsync(cancellationToken) != 1) return false;
+        // A pre-migration account can still have a copy of the same hash in the legacy table.
+        var mirrored = await UpdateLegacyPasswordHashAsync(connection, transaction, verifiedAccount.Username, passwordHash,
+            verifiedAccount.IsOwner ? null : verifiedAccount.PasswordHash, cancellationToken);
+        if (verifiedAccount.IsOwner && mirrored != 1)
+            throw new InvalidDataException("The legacy administrator owner is unavailable.");
+        transaction.Commit();
+        return true;
+    }
+
     internal Task<OperatorAccountWriteResult> ResetMfaAsync(Guid id, long expectedVersion,
         CancellationToken cancellationToken = default, OperatorMutationActor? actor = null) => ChangeAsync(id, expectedVersion, account => account with
         {
@@ -207,17 +229,22 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
         await SaveAsync(connection, transaction, next, cancellationToken);
         if (removeRecoveryCodes)
             await DeleteRecoveryCodesAsync(connection, transaction, id, cancellationToken);
-        if (mirrorOwnerPassword && next.IsOwner)
-        {
-            await using var mirror = Command(connection, transaction, """
-                UPDATE Administrators SET PasswordHash = $hash WHERE Username = $name;
-                """, ("$name", next.Username), ("$hash", next.PasswordHash));
-            if (await mirror.ExecuteNonQueryAsync(cancellationToken) != 1)
-                throw new InvalidDataException("The legacy administrator owner is unavailable.");
-        }
+        if (mirrorOwnerPassword && next.IsOwner &&
+            await UpdateLegacyPasswordHashAsync(connection, transaction, next.Username, next.PasswordHash, null, cancellationToken) != 1)
+            throw new InvalidDataException("The legacy administrator owner is unavailable.");
 
         transaction.Commit();
         return new(OperatorAccountWriteOutcome.Saved, next);
+    }
+
+    private static async Task<int> UpdateLegacyPasswordHashAsync(SqliteConnection connection, SqliteTransaction transaction,
+        string username, string passwordHash, string? verifiedHash, CancellationToken cancellationToken)
+    {
+        await using var mirror = Command(connection, transaction, """
+            UPDATE Administrators SET PasswordHash = $hash
+            WHERE Username = $name AND ($verifiedHash IS NULL OR PasswordHash = $verifiedHash);
+            """, ("$name", username), ("$hash", passwordHash), ("$verifiedHash", verifiedHash));
+        return await mirror.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static async Task<bool> CanMutateAsAsync(SqliteConnection connection, SqliteTransaction transaction,

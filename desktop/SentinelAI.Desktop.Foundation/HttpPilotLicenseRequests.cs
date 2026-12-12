@@ -1,11 +1,11 @@
 using System.Text.Json;
+using SentinelAI.Contracts.Licensing;
 
 namespace SentinelAI.Desktop.Foundation;
 
 public sealed partial class HttpAuthenticationClient : IPilotLicenseClient
 {
     private const int MaximumPilotBytes = 4 * 1024;
-    private const int MaximumPilotKeyCharacters = 1024;
     private const int MaximumPilotContactCharacters = 128;
     private static readonly string[] PilotStates = ["unavailable", "none", "invalid", "scheduled", "active", "ending", "ended"];
 
@@ -15,7 +15,7 @@ public sealed partial class HttpAuthenticationClient : IPilotLicenseClient
     {
         var text = key?.Trim(' ', '\t', '\r', '\n') ?? string.Empty;
         // A pilot key is three base64url parts; anything else never leaves Desktop.
-        if (text.Length is 0 or > MaximumPilotKeyCharacters || text.Count(character => character == '.') != 2 ||
+        if (text.Length is 0 or > PilotLicenseLimits.MaximumKeyCharacters || text.Count(character => character == '.') != 2 ||
             !text.All(character => character is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' or '.'))
             return Task.FromResult(new PilotLicenseResult(PilotLicenseOutcome.Rejected));
         using var body = new MemoryStream();

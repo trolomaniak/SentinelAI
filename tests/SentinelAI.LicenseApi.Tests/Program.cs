@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Cryptography;
 using SentinelAI.LicenseApi;
 
 await LicenseApiIntegrationTests.RunAsync();
@@ -36,9 +37,11 @@ internal static class LicenseApiIntegrationTests
         var oldUsername = Environment.GetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME");
         var oldPassword = Environment.GetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD");
         var clock = new MutableTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
-        using var originalKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var rotationKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var untrustedKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var originalPair = MlDsa65Signature.GenerateKeyPair();
+        var rotationPair = MlDsa65Signature.GenerateKeyPair();
+        using var originalKey = MlDsa65Signature.ReadPrivateKeyPem(originalPair.PrivateKeyPem);
+        using var rotationKey = MlDsa65Signature.ReadPrivateKeyPem(rotationPair.PrivateKeyPem);
+        using var untrustedKey = MlDsa65Signature.ReadPrivateKeyPem(MlDsa65Signature.GenerateKeyPair().PrivateKeyPem);
         var privatePath = Path.Combine(directory, "issuer-private.pem");
         var publicPath = Path.Combine(directory, "issuer-public.pem");
         var rotationPublicPath = Path.Combine(directory, "rotation-public.pem");
@@ -49,9 +52,9 @@ internal static class LicenseApiIntegrationTests
             // Every key is generated for this run, held outside the repository,
             // and deleted afterwards. No credential or token is logged.
             await VerifyDevelopmentKeyGenerationAsync(Path.Combine(directory, "generated-development-keys"));
-            await WriteTestFileAsync(privatePath, originalKey.ExportPkcs8PrivateKeyPem());
-            await WriteTestFileAsync(publicPath, originalKey.ExportSubjectPublicKeyInfoPem());
-            await WriteTestFileAsync(rotationPublicPath, rotationKey.ExportSubjectPublicKeyInfoPem());
+            await WriteTestFileAsync(privatePath, originalPair.PrivateKeyPem);
+            await WriteTestFileAsync(publicPath, originalPair.PublicKeyPem);
+            await WriteTestFileAsync(rotationPublicPath, rotationPair.PublicKeyPem);
             await WriteTestFileAsync(malformedPublicPath, "not a public key");
             Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME", username);
             Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD", password);
@@ -154,14 +157,12 @@ internal static class LicenseApiIntegrationTests
     {
         var generated = DevelopmentKeyGenerator.Generate(directory);
         Check(generated.Count == 4 && generated.All(File.Exists), "Development setup did not generate all key and activation files.");
-        using var signing = ECDsa.Create();
-        using var verifying = ECDsa.Create();
         var privatePem = await File.ReadAllTextAsync(Path.Combine(directory, "private.pem"));
-        signing.ImportFromPem(privatePem);
-        verifying.ImportFromPem(await File.ReadAllTextAsync(Path.Combine(directory, "public.pem")));
+        using var signing = MlDsa65Signature.ReadPrivateKeyPem(privatePem);
+        var verifying = MlDsa65Signature.ReadPublicKeyPem(await File.ReadAllTextAsync(Path.Combine(directory, "public.pem")));
         var syntheticMessage = RandomNumberGenerator.GetBytes(32);
-        var signature = signing.SignData(syntheticMessage, HashAlgorithmName.SHA256);
-        Check(verifying.VerifyData(syntheticMessage, signature, HashAlgorithmName.SHA256),
+        var signature = signing.Sign(syntheticMessage);
+        Check(signature.Length == MlDsa65Signature.SignatureBytes && verifying.Verify(syntheticMessage, signature),
             "Development generation returned unrelated public and private keys.");
         var activation = await File.ReadAllTextAsync(Path.Combine(directory, "activation-credential.txt"));
         var digest = await File.ReadAllTextAsync(Path.Combine(directory, "activation-credential.sha256"));
@@ -253,7 +254,7 @@ internal static class LicenseApiIntegrationTests
         var changedHeader = JsonNode.Parse(FromBase64Url(parts[0]))!.AsObject();
         changedHeader["alg"] = "none";
         await VerifyAsync(client, adminToken, $"{Base64Url(Encoding.UTF8.GetBytes(changedHeader.ToJsonString()))}.{parts[1]}.{parts[2]}", "invalid");
-        changedHeader["alg"] = "ES256";
+        changedHeader["alg"] = "ML-DSA-65";
         changedHeader["kid"] = "untrusted-key";
         await VerifyAsync(client, adminToken, $"{Base64Url(Encoding.UTF8.GetBytes(changedHeader.ToJsonString()))}.{parts[1]}.{parts[2]}", "invalid");
         await VerifyAsync(client, adminToken, lease + ".extra", "invalid");
@@ -261,7 +262,7 @@ internal static class LicenseApiIntegrationTests
     }
 
     private static async Task VerifyTimeAndBindingAsync(HttpClient client, string adminToken, string lease,
-        ECDsa key, CoreIdentity identity, MutableTimeProvider clock, string username, string password)
+        MlDsa65Signature.PrivateKey key, CoreIdentity identity, MutableTimeProvider clock, string username, string password)
     {
         var payload = Payload(lease);
         var issuedAt = DateTimeOffset.Parse(payload["issued_at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
@@ -292,7 +293,7 @@ internal static class LicenseApiIntegrationTests
             "Cloud lease was not bound to the persisted Core identity.");
     }
 
-    private static async Task VerifySignedClaimValidationAsync(HttpClient client, string adminToken, string lease, ECDsa key)
+    private static async Task VerifySignedClaimValidationAsync(HttpClient client, string adminToken, string lease, MlDsa65Signature.PrivateKey key)
     {
         var noEndpointLimit = Payload(lease);
         noEndpointLimit.Remove("endpoint_limit");
@@ -420,14 +421,13 @@ internal static class LicenseApiIntegrationTests
 
     private static JsonObject Payload(string lease) => JsonNode.Parse(FromBase64Url(lease.Split('.')[1]))!.AsObject();
 
-    private static string Sign(string template, ECDsa key, string keyId, JsonObject? payload = null)
+    private static string Sign(string template, MlDsa65Signature.PrivateKey key, string keyId, JsonObject? payload = null)
     {
         var header = JsonNode.Parse(FromBase64Url(template.Split('.')[0]))!.AsObject();
         header["kid"] = keyId;
         var input = Base64Url(Encoding.UTF8.GetBytes(header.ToJsonString())) + "." +
                     Base64Url(Encoding.UTF8.GetBytes((payload ?? Payload(template)).ToJsonString()));
-        var signature = key.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256,
-            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var signature = key.Sign(Encoding.ASCII.GetBytes(input));
         return input + "." + Base64Url(signature);
     }
 

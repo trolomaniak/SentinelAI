@@ -1,12 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
+using SentinelAI.Cryptography;
 
 namespace SentinelAI.Updates;
 
-/// <summary>Exact, bounded JSON and an ES256 signing domain distinct from licensing tokens.</summary>
+/// <summary>Exact, bounded JSON and an ML-DSA-65 signing domain distinct from licensing tokens.</summary>
 public static class UpdateManifestFormat
 {
-    public const string Format = "sentinelai-update-v1";
+    public const string Format = "sentinelai-update-v2";
     public const int MaximumDocumentBytes = 8_192;
     public const long MaximumArtifactBytes = 512L * 1024 * 1024;
     /// <summary>
@@ -17,7 +18,7 @@ public static class UpdateManifestFormat
     public const long MaximumSetupArtifactBytes = 1024L * 1024 * 1024;
 
     public static long MaximumBytes(string? artifactId) => artifactId == SetupArtifactId ? MaximumSetupArtifactBytes : MaximumArtifactBytes;
-    internal const int SignatureBytes = 64;
+    private const int SignatureCharacters = MlDsa65Signature.SignatureBytes / 3 * 4;
 
     /// <summary>Canonical UTF-8 JSON covering format, key ID and every manifest field.</summary>
     public static byte[] CreateSigningData(UpdateManifest manifest, string keyId)
@@ -26,11 +27,12 @@ public static class UpdateManifestFormat
         return Write(manifest, keyId, null);
     }
 
-    /// <summary>Assembles an externally created P-256/SHA-256 P1363 signature; never imports a private key.</summary>
+    /// <summary>Assembles an externally created ML-DSA-65 signature; never imports a private key.</summary>
     public static byte[] SerializeSigned(UpdateManifest manifest, string keyId, ReadOnlySpan<byte> signature)
     {
         ValidateForWriting(manifest, keyId);
-        if (signature.Length != SignatureBytes) throw new ArgumentException("A fixed-size ES256 signature is required.", nameof(signature));
+        if (signature.Length != MlDsa65Signature.SignatureBytes)
+            throw new ArgumentException("A fixed-size ML-DSA-65 signature is required.", nameof(signature));
         return Write(manifest, keyId, Encode(signature));
     }
 
@@ -170,11 +172,12 @@ public static class UpdateManifestFormat
     private static bool TryDecodeSignature(string encoded, out byte[] signature)
     {
         signature = [];
-        if (encoded.Length != 86 || !encoded.All(character => character is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_')) return false;
+        if (encoded.Length != SignatureCharacters ||
+            !encoded.All(character => character is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_')) return false;
         try
         {
-            signature = Convert.FromBase64String(encoded.Replace('-', '+').Replace('_', '/') + "==");
-            return signature.Length == SignatureBytes && Encode(signature) == encoded;
+            signature = Convert.FromBase64String(encoded.Replace('-', '+').Replace('_', '/'));
+            return signature.Length == MlDsa65Signature.SignatureBytes;
         }
         catch (FormatException) { return false; }
     }

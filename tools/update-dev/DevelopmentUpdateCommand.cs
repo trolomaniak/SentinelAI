@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using SentinelAI.Cryptography;
 using SentinelAI.Rules.Vulnerabilities;
 using SentinelAI.Updates;
 
@@ -44,8 +45,8 @@ public static class DevelopmentUpdateCommand
                 // TASK-030: built into Core, which verifies vulnerability feeds with it; public data only.
                 var trust = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string>
                 {
-                    ["format"] = "sentinelai-update-trust-v1", ["keyId"] = options["key-id"], ["environment"] = "development",
-                    ["channel"] = options["channel"], ["publicKey"] = trusted.ExportSubjectPublicKeyInfoPem()
+                    ["format"] = UpdateVerificationPolicy.TrustFileFormat, ["keyId"] = options["key-id"], ["environment"] = "development",
+                    ["channel"] = options["channel"], ["publicKey"] = trusted.PublicKeyPem
                 });
                 await using var trustFile = CreatePrivateFile(Path.GetFullPath(options["output"]));
                 await trustFile.WriteAsync(trust);
@@ -62,7 +63,7 @@ public static class DevelopmentUpdateCommand
                     if ((File.GetUnixFileMode(directory) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
                         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0) throw new ArgumentException();
                 }
-                using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                var key = MlDsa65Signature.GenerateKeyPair();
                 var privatePath = Path.Combine(directory, options["key-id"] + ".private.pem");
                 var publicPath = Path.Combine(directory, options["key-id"] + ".public.pem");
                 // Reserve both files first: an existing public or private key is never replaced.
@@ -74,8 +75,10 @@ public static class DevelopmentUpdateCommand
                     privateCreated = true;
                     await using var publicFile = CreatePrivateFile(publicPath);
                     publicCreated = true;
-                    await privateFile.WriteAsync(Encoding.UTF8.GetBytes(key.ExportPkcs8PrivateKeyPem()));
-                    await publicFile.WriteAsync(Encoding.UTF8.GetBytes(key.ExportSubjectPublicKeyInfoPem()));
+                    var privatePem = Encoding.UTF8.GetBytes(key.PrivateKeyPem);
+                    try { await privateFile.WriteAsync(privatePem); }
+                    finally { CryptographicOperations.ZeroMemory(privatePem); }
+                    await publicFile.WriteAsync(Encoding.UTF8.GetBytes(key.PublicKeyPem));
                 }
                 catch
                 {
@@ -96,7 +99,7 @@ public static class DevelopmentUpdateCommand
                 var manifest = new UpdateManifest(options["version"], options["artifact-id"], options["artifact-url"], hash,
                     size, options["channel"], "development");
                 var data = UpdateManifestFormat.CreateSigningData(manifest, options["key-id"]);
-                var signature = key.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+                var signature = key.Sign(data);
                 var document = UpdateManifestFormat.SerializeSigned(manifest, options["key-id"], signature);
                 await using var destination = CreatePrivateFile(Path.GetFullPath(options["output"]));
                 await destination.WriteAsync(document);
@@ -113,32 +116,14 @@ public static class DevelopmentUpdateCommand
         }
     }
 
-    private static async Task<ECDsa> LoadPrivateKeyAsync(string path)
+    private static async Task<MlDsa65Signature.PrivateKey> LoadPrivateKeyAsync(string path)
     {
         var privatePath = EnsureOutsideRepository(path);
-        if (new FileInfo(privatePath).Length is <= 0 or > 16384) throw new ArgumentException();
+        if (new FileInfo(privatePath).Length is <= 0 or > MlDsa65Signature.MaximumPrivateKeyPemChars) throw new ArgumentException();
         if (!OperatingSystem.IsWindows() &&
             (File.GetUnixFileMode(privatePath) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
                 UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0) throw new ArgumentException();
-        var pem = await File.ReadAllTextAsync(privatePath);
-        if (!PemEncoding.TryFind(pem, out var fields) || pem[fields.Label] != "PRIVATE KEY" ||
-            !string.IsNullOrWhiteSpace(pem[..fields.Location.Start.GetOffset(pem.Length)]) ||
-            !string.IsNullOrWhiteSpace(pem[fields.Location.End.GetOffset(pem.Length)..])) throw new ArgumentException();
-        var key = ECDsa.Create();
-        try
-        {
-            var der = Convert.FromBase64String(pem[fields.Base64Data]);
-            key.ImportPkcs8PrivateKey(der, out var consumed);
-            if (consumed != der.Length) throw new ArgumentException();
-            var parameters = key.ExportParameters(false);
-            if (parameters.Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value || key.KeySize != 256) throw new ArgumentException();
-            return key;
-        }
-        catch
-        {
-            key.Dispose();
-            throw;
-        }
+        return MlDsa65Signature.ReadPrivateKeyPem(await File.ReadAllTextAsync(privatePath));
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Security.AccessControl;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 namespace SentinelAI.Updater;
@@ -40,14 +41,14 @@ public sealed class AgentUpdateApplier(
 {
     public const string ArtifactId = "sentinelai-agent-win-x64";
     private const int MaximumReceiptBytes = 4096;
-    private const int MaximumPublicKeyBytes = 16 * 1024;
     internal const int MaximumAttempts = 3;
     private static readonly string[] ReceiptFields = ["format", "version", "keyId", "environment", "channel", "coreUrl"];
 
     public async Task<AgentUpdateOutcome> ApplyAsync(CancellationToken cancellationToken)
     {
         var receipt = await ReadReceiptAsync(cancellationToken);
-        var publicKey = System.Text.Encoding.ASCII.GetString(await ReadBoundedAsync(layout.PublicKey, MaximumPublicKeyBytes, cancellationToken));
+        var publicKey = System.Text.Encoding.ASCII.GetString(
+            await ReadBoundedAsync(layout.PublicKey, MlDsa65Signature.MaximumPublicKeyPemChars, cancellationToken));
         var policy = new UpdateVerificationPolicy(receipt["environment"], receipt["channel"], ArtifactId, receipt["version"],
             new Dictionary<string, string>(StringComparer.Ordinal) { [receipt["keyId"]] = publicKey });
 

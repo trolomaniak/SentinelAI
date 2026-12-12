@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SentinelAI.Cryptography;
 using SentinelAI.UpdateDev;
 using SentinelAI.Updater;
 
@@ -34,12 +35,10 @@ internal static class CommandTests
             Ensure(generated.ExitCode == 0 && File.Exists(privateKey) && File.Exists(publicKey),
                 "Development key generation did not create the separate key files.");
             EnsureNoSecrets(generated, privateKey);
-            using (var key = ECDsa.Create())
-            {
-                key.ImportFromPem(await File.ReadAllTextAsync(publicKey));
-                Ensure(key.KeySize == 256 && key.ExportParameters(false).Curve.Oid.Value == "1.2.840.10045.3.1.7",
-                    "Development public key is not a P-256 key.");
-            }
+            var publishedKey = MlDsa65Signature.ReadPublicKeyPem(await File.ReadAllTextAsync(publicKey));
+            using (var signingKey = MlDsa65Signature.ReadPrivateKeyPem(await File.ReadAllTextAsync(privateKey)))
+                Ensure(publishedKey.Verify("synthetic dev-key validation"u8, signingKey.Sign("synthetic dev-key validation"u8)),
+                    "Development PKCS#8 and ML-DSA-65 public SPKI keys did not agree.");
             if (!OperatingSystem.IsWindows())
             {
                 Ensure(File.GetUnixFileMode(privateKey) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
@@ -64,15 +63,12 @@ internal static class CommandTests
             EnsureNoSecrets(trust, privateKey);
             var trustText = await File.ReadAllTextAsync(trustFile);
             using (var document = JsonDocument.Parse(trustText))
-            using (var trusted = ECDsa.Create())
-            using (var expected = ECDsa.Create())
             {
                 var root = document.RootElement;
-                trusted.ImportFromPem(root.GetProperty("publicKey").GetString());
-                expected.ImportFromPem(await File.ReadAllTextAsync(publicKey));
-                Ensure(root.GetProperty("format").GetString() == "sentinelai-update-trust-v1" && root.GetProperty("keyId").GetString() == KeyId &&
+                var trusted = MlDsa65Signature.ReadPublicKeyPem(root.GetProperty("publicKey").GetString()!);
+                Ensure(root.GetProperty("format").GetString() == UpdateVerificationPolicy.TrustFileFormat && root.GetProperty("keyId").GetString() == KeyId &&
                        root.GetProperty("environment").GetString() == "development" && root.GetProperty("channel").GetString() == "pilot" &&
-                       trusted.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(expected.ExportSubjectPublicKeyInfo()) &&
+                       trusted.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(publishedKey.ExportSubjectPublicKeyInfo()) &&
                        !trustText.Contains("PRIVATE", StringComparison.Ordinal), "The update trust file does not hold exactly the public key.");
             }
 

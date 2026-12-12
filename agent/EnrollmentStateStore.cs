@@ -74,20 +74,20 @@ public sealed class EnrollmentStateStore(AgentOptions options)
         }
 
         var bytes = await File.ReadAllBytesAsync(StatePath, cancellationToken);
-        if (OperatingSystem.IsWindows())
-        {
-            bytes = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
-        }
-
         EnrollmentState? state;
         try
         {
+            if (OperatingSystem.IsWindows())
+            {
+                bytes = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
+            }
             state = JsonSerializer.Deserialize<EnrollmentState>(bytes);
         }
         catch (JsonException exception)
         {
             throw new InvalidDataException("The Agent enrollment state is invalid.", exception);
         }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
 
         if (state is null || state.InstallationId != installationId ||
             state.EndpointId == Guid.Empty || state.CoreInstallationId == Guid.Empty ||
@@ -123,15 +123,16 @@ public sealed class EnrollmentStateStore(AgentOptions options)
         }
 
         EnsurePrivateDirectory();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
-        if (OperatingSystem.IsWindows())
-        {
-            bytes = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
-        }
-
         var temporaryPath = Path.Combine(options.DataDirectory, $".enrollment-state.{Guid.NewGuid():N}.tmp");
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(state);
         try
         {
+            var bytes = plaintext;
+            if (OperatingSystem.IsWindows())
+            {
+                bytes = ProtectedData.Protect(plaintext, null, DataProtectionScope.CurrentUser);
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
             var streamOptions = new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
@@ -155,6 +156,7 @@ public sealed class EnrollmentStateStore(AgentOptions options)
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(plaintext);
             if (File.Exists(temporaryPath))
             {
                 File.Delete(temporaryPath);

@@ -2,7 +2,7 @@
 
 Każda osoba pracuje na swoim koncie SentinelAI. Po aktualizacji dotychczasowy administrator pozostaje właścicielem i loguje się swoim hasłem. Aby włączyć MFA na tym koncie, wybiera **Skonfiguruj uwierzytelnianie wieloskładnikowe** na ekranie logowania. Administrator nadaje dostęp pozostałym osobom w widoku **Konta i sesje**.
 
-Jeśli starsza baza zawiera dodatkowe konta administratorów, Core zachowuje ich nazwy i hasła. MFA pozostaje na tych kontach opcjonalne do czasu jego włączenia lub zresetowania konfiguracji przez administratora. Konta są dostępne w widoku **Konta i sesje**.
+Nowe i resetowane hasła mają od 15 do 1024 znaków. Jeśli starsza baza zawiera dodatkowe konta administratorów, Core zachowuje ich nazwy i hasła. Po poprawnej weryfikacji starszego hasła Core aktualizuje jego skrót. MFA pozostaje na tych kontach opcjonalne do czasu jego włączenia lub zresetowania konfiguracji przez administratora. Konta są dostępne w widoku **Konta i sesje**.
 
 - **Administrator** zarządza kontami, wdrożeniem, profilami, wyjątkami, rejestrem ryzyk, powiadomieniami, raportami, kopiami i ustawieniami. Może też wykonywać pracę technika.
 - **Technik** przegląda dane, zmienia statusy alertów, prowadzi sprawy i zadania oraz zleca weryfikację napraw.
@@ -11,7 +11,7 @@ Jeśli starsza baza zawiera dodatkowe konta administratorów, Core zachowuje ich
 ## Pierwsze logowanie
 
 1. W Desktop wpisz nazwę konta i hasło. Nowe konto wymaga skonfigurowania MFA przed wejściem do programu.
-2. Dodaj wyświetlony klucz do aplikacji uwierzytelniającej TOTP. Zapisz dziesięć jednorazowych kodów odzyskiwania w chronionym miejscu i potwierdź ich zapis. Wpisz aktualny sześciocyfrowy kod z aplikacji, żeby zakończyć konfigurację i aktywować kody odzyskiwania.
+2. Dodaj wyświetlony klucz do aplikacji TOTP z ręcznym wyborem parametrów. Ustaw SHA-256, osiem cyfr i okres 30 sekund. Zapisz dziesięć jednorazowych kodów odzyskiwania w chronionym miejscu i potwierdź ich zapis. Wpisz aktualny ośmiocyfrowy kod z aplikacji, żeby zakończyć konfigurację i aktywować kody odzyskiwania.
 3. Przy kolejnych logowaniach wpisuj bieżący kod z aplikacji. Jeśli stracisz do niej dostęp, podaj hasło i jeden niewykorzystany kod odzyskiwania. MFA pozostaje włączone przy kolejnych logowaniach.
 
 Sesja wygasa po 15 minutach. Zaloguj się ponownie, żeby wrócić do pracy. Wylogowanie kończy bieżącą sesję. Administrator może odebrać dostęp odchodzącej osobie lub zmienić jej rolę.

@@ -79,7 +79,9 @@ internal sealed class NotificationSender : INotificationSender, ITicketWebhookSe
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, Json);
         try
         {
-            if (destination.Channel != "webhook" || destination.WebhookSecret is not { Length: >= 16 and <= 512 } || bytes.Length > 1024)
+            if (destination.Channel != "webhook" ||
+                destination.WebhookSecret is not { Length: >= WebhookSigningKey.MinimumStoredBytes and <= WebhookSigningKey.MaximumBytes } ||
+                bytes.Length > 1024)
                 return new("failed");
             // The receiver deduplicates by case even if a restored database predates its delivery receipt.
             var code = await PostWebhookAsync(payload.CaseId, bytes, destination, deadline.Token);

@@ -7,7 +7,9 @@ internal static class MfaTransportTests
 {
     private const string Password = "synthetic-operator-password";
     private const string SixDigits = "123456";
-    private const string SyntheticSecret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    private const string EightDigits = "12345678";
+    private const string SyntheticSecret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSA";
+    private const string EnrollmentProfile = "sha256-8";
     private const string FirstToken = "synthetic.first-token";
     private const string SecondToken = "synthetic.second-token";
     private static readonly Guid ChallengeId = Guid.Parse("d20ec1e5-dbe8-4239-8afb-9eaa00b04b77");
@@ -83,7 +85,7 @@ internal static class MfaTransportTests
         var clock = new TestClock();
         using var handler = new Handler((request, _) => Task.FromResult(request.Uri.AbsolutePath switch
         {
-            "/api/auth/login" => Challenge(clock, "enroll", SyntheticSecret, RecoveryFixture),
+            "/api/auth/login" => Challenge(clock, "enroll", SyntheticSecret, RecoveryFixture, EnrollmentProfile),
             "/api/auth/mfa" => Token(FirstToken),
             "/api/admin/me" => Json(HttpStatusCode.OK, new { username = "operator", role = "reader" }),
             _ => throw new InvalidOperationException("Unexpected transport route.")
@@ -98,9 +100,10 @@ internal static class MfaTransportTests
               !first.Challenge!.ToString().Contains(RecoveryFixture[0], StringComparison.Ordinal),
             "An authentication result exposed MFA setup material through diagnostics.");
         Check((await client.CompleteMfaAsync(ChallengeId, RecoveryFixture[0].AsMemory(), default)).Outcome == AuthenticationOutcome.InvalidMfaCode &&
-              handler.Count == 1, "An inactive recovery code was sent as the enrollment proof.");
+              (await client.CompleteMfaAsync(ChallengeId, SixDigits.AsMemory(), default)).Outcome == AuthenticationOutcome.InvalidMfaCode &&
+              handler.Count == 1, "An inactive recovery code or weaker TOTP profile was sent as the enrollment proof.");
 
-        var finish = await client.CompleteMfaAsync(ChallengeId, SixDigits.AsMemory(), default);
+        var finish = await client.CompleteMfaAsync(ChallengeId, EightDigits.AsMemory(), default);
         Check(finish is { Outcome: AuthenticationOutcome.Authenticated, Role: OperatorRole.Reader, Challenge: null },
             "A successful enrollment retained MFA setup material or lost the reader role.");
     }
@@ -114,6 +117,23 @@ internal static class MfaTransportTests
         Check((await client.SignInAsync("operator", Password.AsMemory(), default)).Outcome == AuthenticationOutcome.InvalidResponse &&
               (await client.CompleteMfaAsync(ChallengeId, SixDigits.AsMemory(), default)).Outcome == AuthenticationOutcome.MfaExpired &&
               handler.Count == 1, "Setup material in a verification challenge was accepted.");
+
+        foreach (var (secret, profile) in new (string, string?)[]
+        {
+            (SyntheticSecret, null),
+            (SyntheticSecret, "sha1-6"),
+            (SyntheticSecret[..32], EnrollmentProfile),
+            (SyntheticSecret[..^1] + "B", EnrollmentProfile)
+        })
+        {
+            handler.Reply = (_, _) => Task.FromResult(Challenge(clock, "enroll", secret, RecoveryFixture, profile));
+            Check((await client.SignInAsync("operator", Password.AsMemory(), default)).Outcome == AuthenticationOutcome.InvalidResponse,
+                "Enrollment accepted an unspecified profile, a downgraded profile or a noncanonical seed.");
+        }
+
+        handler.Reply = (_, _) => Task.FromResult(Challenge(clock, totpProfile: EnrollmentProfile));
+        Check((await client.SignInAsync("operator", Password.AsMemory(), default)).Outcome == AuthenticationOutcome.InvalidResponse,
+            "A verification challenge accepted an enrollment-only profile.");
 
         handler.Reply = (_, _) => Task.FromResult(Challenge(clock));
         await client.SignInAsync("operator", Password.AsMemory(), default);
@@ -143,7 +163,7 @@ internal static class MfaTransportTests
         });
         using var client = new HttpAuthenticationClient(new TestTrust(), handler, timeProvider: clock);
         await client.SignInAsync("operator", Password.AsMemory(), default);
-        var inFlight = client.CompleteMfaAsync(ChallengeId, SixDigits.AsMemory(), default);
+        var inFlight = client.CompleteMfaAsync(ChallengeId, EightDigits.AsMemory(), default);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await client.SignOutAsync(default);
         response.TrySetResult(Token(FirstToken));
@@ -196,8 +216,8 @@ internal static class MfaTransportTests
     }
 
     private static HttpResponseMessage Challenge(TestClock clock, string mode = "verify", string? secret = null,
-        string[]? recoveryCodes = null) => Json(HttpStatusCode.Accepted,
-        new { challengeId = ChallengeId, mode, expiresUtc = clock.GetUtcNow().AddMinutes(5), secret, recoveryCodes });
+        string[]? recoveryCodes = null, string? totpProfile = null) => Json(HttpStatusCode.Accepted,
+        new { challengeId = ChallengeId, mode, expiresUtc = clock.GetUtcNow().AddMinutes(5), secret, recoveryCodes, totpProfile });
 
     private static HttpResponseMessage Token(string token) =>
         Json(HttpStatusCode.OK, new { tokenType = "Bearer", accessToken = token, expiresIn = 900 });

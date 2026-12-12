@@ -16,7 +16,7 @@ internal static class ControlledOperationsTests
     private const string Deliveries = Integration + "/deliveries";
     private const string Origin = "https://tickets.example.invalid";
     private const string Destination = Origin + "/synthetic-private-route";
-    private const string Secret = "synthetic-ticket-secret-test";
+    private const string Secret = "synthetic-ticket-secret-test-value";
     private const string Bearer = "synthetic-operations-admin";
     private const int PageSize = OperationsContract.DefaultPageSize;
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
@@ -74,6 +74,10 @@ internal static class ControlledOperationsTests
             "The operations reader accepted a version encoded as a string.");
 
         var update = new TicketIntegrationUpdate(Settings.Version, true);
+        var beforeShortKey = handler.Requests.Count;
+        Check((await client.SaveTicketSettingsAsync(update, Destination.AsMemory(), new string('a', 31).AsMemory(), default)).Outcome ==
+            ComputerEnrollmentOutcome.Rejected && handler.Requests.Count == beforeShortKey,
+            "A new ticket key shorter than 32 bytes reached Core.");
         handler.Reply = _ => Task.FromResult(Json(Settings));
         Check((await client.SaveTicketSettingsAsync(update, Destination.AsMemory(), Secret.AsMemory(), default)).Outcome ==
             ComputerEnrollmentOutcome.InvalidResponse, "An unchanged version was accepted as an updated policy.");

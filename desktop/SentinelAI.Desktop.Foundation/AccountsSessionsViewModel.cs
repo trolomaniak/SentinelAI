@@ -176,7 +176,7 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
             var username = NewUsername.Trim();
             if (!OperatorAccessContract.IsNewUsername(username) || !OperatorAccessContract.IsRole(NewRole))
                 return Invalid(T("Use 3–64 characters. Use A–Z, 0–9, dots, underscores or hyphens, and start with a letter or digit."));
-            if (!HttpAuthenticationClient.ValidOperatorPassword(password.Span)) return Invalid(PasswordHint);
+            if (!OperatorAccessContract.IsNewPassword(password.Span)) return Invalid(PasswordHint);
             var role = NewRole;
             return RunAsync(token => client.CreateAccountAsync(username, role, password, token), account =>
             {
@@ -204,7 +204,7 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
         lock (_gate)
         {
             if (!CanResetCredentials || SelectedAccount is not { Account: var account }) return Task.CompletedTask;
-            if (!HttpAuthenticationClient.ValidOperatorPassword(password.Span)) return Invalid(PasswordHint);
+            if (!OperatorAccessContract.IsNewPassword(password.Span)) return Invalid(PasswordHint);
             return RunAsync(token => client.ResetAccountPasswordAsync(account.AccountId, account.Version, password, token),
                 updated => SaveAccount(updated, T("Account password reset.")), endCurrentSession: IsCurrent(account));
         }

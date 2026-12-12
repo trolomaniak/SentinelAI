@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
+using SentinelAI.Cryptography;
 using SentinelAI.Licensing;
 
 namespace SentinelAI.PilotLicense;
@@ -58,13 +59,13 @@ public static class PilotLicenseCommand
         var directory = EnsureOutsideRepository(options["directory"]);
         if (Directory.Exists(directory) || File.Exists(directory)) throw new ArgumentException("The key directory must not exist yet.");
         CreateOwnerOnlyDirectory(directory);
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var key = MlDsa65Signature.GenerateKeyPair();
         var privatePath = Path.Combine(directory, options["key-id"] + ".private.pem");
         var publicPath = Path.Combine(directory, options["key-id"] + ".public.pem");
         await using (var privateFile = CreateOwnerOnlyFile(privatePath))
-            await privateFile.WriteAsync(Encoding.UTF8.GetBytes(key.ExportPkcs8PrivateKeyPem()));
+            await privateFile.WriteAsync(Encoding.UTF8.GetBytes(key.PrivateKeyPem));
         await using (var publicFile = CreateOwnerOnlyFile(publicPath))
-            await publicFile.WriteAsync(Encoding.UTF8.GetBytes(key.ExportSubjectPublicKeyInfoPem()));
+            await publicFile.WriteAsync(Encoding.UTF8.GetBytes(key.PublicKeyPem));
         await output.WriteLineAsync(privatePath);
         await output.WriteLineAsync(publicPath);
     }
@@ -88,33 +89,22 @@ public static class PilotLicenseCommand
         if (OperatingSystem.IsWindows() ? !IsOwnerOnly(file) : (File.GetUnixFileMode(privatePath) & GroupOrOther) != 0)
             throw new ArgumentException("The private key file must be readable by its owner only.");
         var pem = await File.ReadAllTextAsync(privatePath);
-        if (!PemEncoding.TryFind(pem, out var fields) || pem[fields.Label] != "PRIVATE KEY" ||
-            !string.IsNullOrWhiteSpace(pem[..fields.Location.Start.GetOffset(pem.Length)]) ||
-            !string.IsNullOrWhiteSpace(pem[fields.Location.End.GetOffset(pem.Length)..])) throw new ArgumentException("The private key file is missing or invalid.");
-        using var key = ECDsa.Create();
-        var der = Convert.FromBase64String(pem[fields.Base64Data]);
-        try
-        {
-            key.ImportPkcs8PrivateKey(der, out var consumed);
-            if (consumed != der.Length || key.KeySize != 256 || key.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
-                throw new ArgumentException("The private key must be ECDSA P-256.");
-        }
-        finally { CryptographicOperations.ZeroMemory(der); }
+        using var key = MlDsa65Signature.ReadPrivateKeyPem(pem);
         var signingInput = PilotLicenseFormat.CreateSigningInput(claims, options["key-id"]);
-        var signature = key.SignData(Encoding.ASCII.GetBytes(signingInput), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var signature = key.Sign(Encoding.ASCII.GetBytes(signingInput));
         await output.WriteLineAsync(PilotLicenseFormat.Assemble(signingInput, signature));
     }
 
     /// <summary>
-    /// The packaging check for a pilot public key: exactly what Core and Setup accept (one P-256 SPKI PEM, never a
+    /// The packaging check for a pilot public key: exactly what Core and Setup accept (one ML-DSA-65 SPKI PEM, never a
     /// private key), so a wrong key fails the build instead of the installed product. Exit 0 means usable.
     /// </summary>
     private static void CheckPublicKey(string path)
     {
         var file = new FileInfo(Path.GetFullPath(path));
-        if (!file.Exists || file.Length is <= 0 or > 4096) throw new ArgumentException("The public key file is missing or invalid.");
+        if (!file.Exists || file.Length is <= 0 or > MlDsa65Signature.MaximumPublicKeyPemChars) throw new ArgumentException("The public key file is missing or invalid.");
         try { _ = new PilotLicenseVerifier(new Dictionary<string, string> { ["check"] = File.ReadAllText(file.FullName) }); }
-        catch (ArgumentException) { throw new ArgumentException("Only a P-256 public key in SPKI PEM form can be a pilot public key."); }
+        catch (ArgumentException) { throw new ArgumentException("Only an ML-DSA-65 public key in SPKI PEM form can be a pilot public key."); }
     }
 
     // Windows counterpart of the Unix group/other check: only the current user, SYSTEM and Administrators may read the key.

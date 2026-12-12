@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 namespace SentinelAI.Updater;
@@ -40,8 +41,9 @@ public static class UpdaterCommand
             if (command is not ("verify" or "stage" or "prepare")) throw new ArgumentException();
             if (command == "prepare") deadline.CancelAfter(prepareDeadline);
             var options = Parse(args, command is "stage" or "prepare" ? [.. allowed, "output"] : allowed);
-            var manifest = await ReadBoundedAsync(options["manifest"], 8192);
-            var publicKey = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(options["public-key"], 16384));
+            var manifest = await ReadBoundedAsync(options["manifest"], UpdateManifestFormat.MaximumDocumentBytes);
+            var publicKey = new System.Text.UTF8Encoding(false, true).GetString(
+                await ReadBoundedAsync(options["public-key"], MlDsa65Signature.MaximumPublicKeyPemChars));
             var policy = new UpdateVerificationPolicy(options["environment"], options["channel"], options["artifact-id"],
                 options["installed-version"], new Dictionary<string, string>(StringComparer.Ordinal)
                 { [options["key-id"]] = publicKey });

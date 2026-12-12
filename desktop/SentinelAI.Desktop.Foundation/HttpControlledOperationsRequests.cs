@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SentinelAI.Contracts.Notifications;
 using SentinelAI.Contracts.Operations;
 
 namespace SentinelAI.Desktop.Foundation;
@@ -11,7 +12,7 @@ internal static class TicketInput
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal static bool IsDestination(ReadOnlySpan<char> value) => value.Length <= 2048 && IsText(value, 0, 8192);
-    internal static bool IsSecret(ReadOnlySpan<char> value) => value.IsEmpty || IsText(value, 16, 512);
+    internal static bool IsSecret(ReadOnlySpan<char> value) => value.IsEmpty || WebhookSigningKey.IsValidNew(value);
 
     private static bool IsText(ReadOnlySpan<char> value, int minimumBytes, int maximumBytes)
     {

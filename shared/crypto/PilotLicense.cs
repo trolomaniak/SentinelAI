@@ -1,4 +1,6 @@
 using System.Text.Json;
+using SentinelAI.Contracts.Licensing;
+using SentinelAI.Cryptography;
 
 namespace SentinelAI.Licensing;
 
@@ -14,19 +16,19 @@ public enum PilotLicenseStatus { Valid, Expired, NotYetValid, Invalid }
 public sealed record PilotLicenseResult(PilotLicenseStatus Status, PilotLicenseClaims? Claims = null, string? KeyId = null);
 
 /// <summary>
-/// Compact JWS like the lease: base64url(header).base64url(payload).base64url(signature), ES256 with a fixed 64-byte
-/// P1363 signature. Header: exactly alg ES256, typ sentinelai-pilot-v1 and kid. Payload: exactly version 1, plan
+/// Compact JWS like the lease: base64url(header).base64url(payload).base64url(signature), with fixed-size ML-DSA-65.
+/// Header: exactly alg ML-DSA-65, typ sentinelai-pilot-v2 and kid. Payload: exactly version 2, plan
 /// "pilot", customer (1–64 characters), issued_at and expires_at (explicit UTC, at most 365 days apart).
 /// This library never accepts or uses a private key; the issuer tool signs.
 /// </summary>
 public static class PilotLicenseFormat
 {
-    public const int Version = 1;
+    public const int Version = 2;
     public const string Plan = "pilot";
-    public const int MaxKeyLength = 1024;
+    public const int MaxKeyLength = PilotLicenseLimits.MaximumKeyCharacters;
     public const int MaxCustomerLength = 64;
     public static readonly TimeSpan MaximumDuration = TimeSpan.FromDays(365);
-    internal const string TokenType = "sentinelai-pilot-v1";
+    internal const string TokenType = "sentinelai-pilot-v2";
 
     public static string CreateSigningInput(PilotLicenseClaims claims, string keyId)
     {
@@ -37,7 +39,7 @@ public static class PilotLicenseFormat
         using (var writer = new Utf8JsonWriter(header))
         {
             writer.WriteStartObject();
-            writer.WriteString("alg", "ES256");
+            writer.WriteString("alg", LeaseTokenFormat.Algorithm);
             writer.WriteString("typ", TokenType);
             writer.WriteString("kid", keyId);
             writer.WriteEndObject();
@@ -59,7 +61,7 @@ public static class PilotLicenseFormat
     public static string Assemble(string signingInput, ReadOnlySpan<byte> signature)
     {
         if (signature.Length != LeaseTokenFormat.SignatureLength || !TryReadSigningInput(signingInput, out _, out var payload) ||
-            !TryReadClaims(payload, out _)) throw new ArgumentException("The signing input and fixed-size ES256 signature must be valid.");
+            !TryReadClaims(payload, out _)) throw new ArgumentException("The signing input and fixed-size ML-DSA-65 signature must be valid.");
         var key = signingInput + "." + LeaseTokenFormat.Encode(signature);
         if (key.Length > MaxKeyLength) throw new ArgumentException("The pilot key exceeds its length limit.");
         return key;
@@ -104,14 +106,15 @@ public static class PilotLicenseFormat
         keyId = null;
         payload = [];
         var separator = input.IndexOf('.');
-        if (separator < 1 || input.IndexOf('.', separator + 1) != -1 ||
+        if (input.Length > MaxKeyLength - LeaseTokenFormat.EncodedSignatureLength - 1 ||
+            separator < 1 || separator > LeaseTokenFormat.MaxHeaderLength || input.IndexOf('.', separator + 1) != -1 ||
             !LeaseTokenFormat.TryDecode(input.AsSpan(0, separator), out var header) ||
             !LeaseTokenFormat.TryDecode(input.AsSpan(separator + 1), out payload)) return false;
         try
         {
             using var document = JsonDocument.Parse(header, LeaseTokenFormat.DocumentOptions);
             return LeaseTokenFormat.TryProperties(document.RootElement, ["alg", "typ", "kid"], out var properties) &&
-                   LeaseTokenFormat.TryString(properties["alg"], out var algorithm) && algorithm == "ES256" &&
+                   LeaseTokenFormat.TryString(properties["alg"], out var algorithm) && algorithm == LeaseTokenFormat.Algorithm &&
                    LeaseTokenFormat.TryString(properties["typ"], out var type) && type == TokenType &&
                    LeaseTokenFormat.TryString(properties["kid"], out keyId) && LeaseTokenFormat.IsIdentifier(keyId);
         }
@@ -142,7 +145,7 @@ public static class PilotLicenseFormat
 /// <summary>Offline verification against the pilot public keys supplied with the Setup bundle, by key ID.</summary>
 public sealed class PilotLicenseVerifier
 {
-    private readonly Dictionary<string, byte[]> _publicKeys;
+    private readonly Dictionary<string, MlDsa65Signature.PublicKey> _publicKeys;
 
     public PilotLicenseVerifier(IReadOnlyDictionary<string, string> publicKeyPems) => _publicKeys = TrustAnchors.Load(publicKeyPems);
 

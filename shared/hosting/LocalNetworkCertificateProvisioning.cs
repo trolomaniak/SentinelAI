@@ -84,9 +84,15 @@ internal static class LocalNetworkCertificateProvisioning
     {
         if (!IsDnsName(hostName) || fullyQualifiedName is not null && !IsDnsName(fullyQualifiedName))
             throw new ArgumentException("Certificate names must be DNS names.");
+        var digest = key.KeySize switch
+        {
+            256 => HashAlgorithmName.SHA256,
+            384 => HashAlgorithmName.SHA384,
+            _ => throw new ArgumentException("A P-256 or P-384 certificate key is required.", nameof(key))
+        };
         var subject = new X500DistinguishedNameBuilder();
         subject.AddCommonName(hostName);
-        var request = new CertificateRequest(subject.Build(), key, HashAlgorithmName.SHA256);
+        var request = new CertificateRequest(subject.Build(), key, digest);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(ServerAuthentication)], false));
@@ -99,7 +105,7 @@ internal static class LocalNetworkCertificateProvisioning
         return request;
     }
 
-    // Creates a non-exportable ECDSA P-256 machine key whose DACL is set in the same creation,
+    // Creates a non-exportable ECDSA P-384 machine key whose DACL is set in the same creation,
     // a self-signed certificate valid for 10 years and adds it to LocalMachine\My only.
     // Returns the certificate's SHA-256, the value Agents pin. Requires administrator rights.
     [SupportedOSPlatform("windows")]
@@ -118,7 +124,7 @@ internal static class LocalNetworkCertificateProvisioning
         };
         parameters.Parameters.Add(new CngProperty(SecurityDescriptorProperty, binary,
             CngPropertyOptions.Persist | DaclSecurityInformation));
-        var key = CngKey.Create(CngAlgorithm.ECDsaP256, KeyNamePrefix + Guid.NewGuid().ToString("N"), parameters);
+        var key = CngKey.Create(CngAlgorithm.ECDsaP384, KeyNamePrefix + Guid.NewGuid().ToString("N"), parameters);
         var added = false;
         try
         {

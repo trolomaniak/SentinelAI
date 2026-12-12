@@ -4,7 +4,7 @@ The Windows pilot can create consistent SQLite backups while monitoring continue
 
 ## First setup
 
-1. Enter and repeat a recovery password of 12–1,024 characters.
+1. Enter and repeat a recovery password of 15–1,024 characters. The new `SAIRKY02` file protects the recovery key with Argon2id (64 MiB, three passes, four lanes) and AES-256-GCM. Earlier recovery key files open with their original passphrase.
 2. Choose **Save recovery key and configure backups** and save the encrypted `.sakey` file. Existing recovery key files are never overwritten. Cancelling the picker leaves Core unconfigured.
 3. Keep this file and its password available outside the central computer. The file is encrypted; it is still recovery material and should have controlled access.
 4. Explicitly save the desired schedule and retention. The defaults are disabled, every 24 hours, and seven copies. The supported interval is 1–168 hours and retention is 1–30 copies.

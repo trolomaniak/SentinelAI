@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.Win32.SafeHandles;
+using SentinelAI.Contracts.Licensing;
 using SentinelAI.Desktop.Foundation;
 using SentinelAI.Desktop.Services;
 using SentinelAI.Localization;
@@ -23,7 +24,11 @@ public sealed class SetupWindow : Window
     private readonly TextBox _username = new() { MaxLength = 128 };
     private readonly PasswordBox _password = new() { MaxLength = 1024 };
     private readonly PasswordBox _confirmation = new() { MaxLength = 1024 };
-    private readonly TextBox _pilotKey = new() { MaxLength = 2048, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _pilotKey = new()
+    {
+        MaxLength = PilotLicenseLimits.MaximumKeyCharacters, TextWrapping = TextWrapping.Wrap,
+        MaxHeight = 100, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
     private readonly StackPanel _pilotPanel = new() { Visibility = Visibility.Collapsed };
     private SetupPilotLicense? _pilot;
     private readonly StackPanel _credentials = new() { Visibility = Visibility.Collapsed };
@@ -90,7 +95,7 @@ public sealed class SetupWindow : Window
             () => T("Paste the pilot license key you received. Setup checks it on this computer before installing; no data is sent anywhere.")));
         _credentials.Children.Add(_pilotPanel);
         AddField(_credentials, () => T("Administrator username"), _username, "SetupAdministratorUsername");
-        AddField(_credentials, () => T("Administrator password (12–1024 characters)"), _password, "SetupAdministratorPassword");
+        AddField(_credentials, () => T("Administrator password (15–1024 characters)"), _password, "SetupAdministratorPassword");
         AddField(_credentials, () => T("Confirm administrator password"), _confirmation, "SetupAdministratorConfirmPassword");
         AutomationProperties.SetAutomationId(_install, "SetupInstallButton"); AutomationProperties.SetAutomationId(_open, "SetupOpenDesktopButton");
         AutomationProperties.SetAutomationId(_progress, "SetupProgressText"); AutomationProperties.SetAutomationId(_finished, "SetupFinishedText"); AutomationProperties.SetAutomationId(_error, "SetupErrorText");
@@ -211,7 +216,7 @@ public sealed class SetupWindow : Window
         if (!SetupWorkflow.ValidCredentials(_username.Text, password, confirmation))
         {
             Array.Clear(password); Array.Clear(confirmation); _password.Clear(); _confirmation.Clear();
-            ShowError(() => T("Enter a valid username and matching password with 12–1024 characters.")); return;
+            ShowError(() => T("Enter a valid username and matching password with 15–1024 characters.")); return;
         }
         Array.Clear(confirmation); var username = _username.Text.Trim(); var localNetworkAccess = _localNetwork.IsChecked == true;
         _password.Clear(); _confirmation.Clear(); _username.Clear(); _pilotKey.Clear();

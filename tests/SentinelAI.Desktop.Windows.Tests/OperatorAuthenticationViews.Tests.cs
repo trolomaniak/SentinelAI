@@ -18,6 +18,7 @@ internal static partial class Program
         try
         {
             await OperatorAuthenticationViewAsync(UiLanguage.English, OperatorRole.Reader, MfaChallengeMode.Enroll);
+            await OperatorAuthenticationViewAsync(UiLanguage.Polish, OperatorRole.Reader, MfaChallengeMode.Enroll);
             await OperatorAuthenticationViewAsync(UiLanguage.Polish, OperatorRole.Technician, MfaChallengeMode.Verify);
         }
         finally { Localizer.Use(previous); }
@@ -68,8 +69,14 @@ internal static partial class Program
                 "The MFA field was inaccessible or could not accept recovery codes.");
             var secret = OperatorAuthControl<TextBlock>(view, "AuthenticationMfaSecret");
             var recovery = OperatorAuthControl<TextBlock>(view, "AuthenticationRecoveryCodes");
+            var setupInstructions = OperatorAuthControl<TextBlock>(view, "AuthenticationMfaSetupInstructions");
             if (mode == MfaChallengeMode.Enroll)
             {
+                var instructions = language == UiLanguage.Polish
+                    ? "Użyj aplikacji uwierzytelniającej z możliwością wyboru ustawień. Wybierz kody czasowe (TOTP), SHA-256, 8 cyfr i okres 30 sekund. Wpisz ten klucz konfiguracji."
+                    : "Use a configurable authenticator app. Choose time-based codes (TOTP), SHA-256, 8 digits and a 30-second period. Enter this setup key.";
+                Ensure(setupInstructions.IsVisible && setupInstructions.Text == instructions,
+                    "Enrollment did not display the full localized eight-digit TOTP profile.");
                 Ensure(secret.IsVisible && secret.Text == NativeOperatorAuthenticationClient.Secret &&
                     recovery.IsVisible && recovery.Text.Contains(NativeOperatorAuthenticationClient.RecoveryCode, StringComparison.Ordinal) &&
                     !verify.IsEnabled, "Enrollment did not display temporary setup material or require saving the recovery codes.");
@@ -82,11 +89,11 @@ internal static partial class Program
             }
             else
             {
-                Ensure(!secret.IsVisible && secret.Text.Length == 0 && !recovery.IsVisible && recovery.Text.Length == 0,
+                Ensure(!setupInstructions.IsVisible && !secret.IsVisible && secret.Text.Length == 0 && !recovery.IsVisible && recovery.Text.Length == 0,
                     "An ordinary MFA prompt rendered enrollment secrets.");
             }
 
-            code.Password = "123456";
+            code.Password = "12345678";
             await InvokeOperatorAuthAsync(window, view, "AuthenticationVerifyMfa");
             await WaitForAsync(() => auth.IsSignedIn, "The WPF verification did not complete.");
             await FlushAsync();
@@ -138,7 +145,7 @@ internal static partial class Program
     private sealed class NativeOperatorAuthenticationClient(OperatorRole role, MfaChallengeMode mode) : IAuthenticationClient
     {
         public const string Username = "synthetic-operator-with-a-long-local-username-for-testing-the-session-header";
-        public const string Secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        public const string Secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSA";
         public const string RecoveryCode = "01234567-89ABCDEF-01234567-89ABCDEF";
         public Guid ChallengeId { get; } = Guid.NewGuid();
         public Guid LastChallengeId { get; private set; }
@@ -153,7 +160,7 @@ internal static partial class Program
         public Task<AuthenticationResult> CompleteMfaAsync(Guid challengeId, ReadOnlyMemory<char> code, CancellationToken token)
         {
             LastChallengeId = challengeId;
-            SawExpectedCode = code.Span.SequenceEqual("123456");
+            SawExpectedCode = code.Span.SequenceEqual("12345678");
             return Task.FromResult(new AuthenticationResult(AuthenticationOutcome.Authenticated, Username, role));
         }
 

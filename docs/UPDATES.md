@@ -4,7 +4,7 @@ The public-only verification library, local verification/staging client, develop
 
 ## Manifest and explicit trust
 
-An update is a bounded UTF-8 JSON envelope with exactly `format`, `keyId`, `manifest` and `signature`. The format is `sentinelai-update-v1`. The nested manifest contains exactly:
+An update is a bounded UTF-8 JSON envelope with exactly `format`, `keyId`, `manifest` and `signature`. The format is `sentinelai-update-v2`. The nested manifest contains exactly:
 
 - `version`: canonical numeric `major.minor.patch`, each component 0–65535;
 - `artifactId`: the expected artifact identifier;
@@ -14,9 +14,9 @@ An update is a bounded UTF-8 JSON envelope with exactly `format`, `keyId`, `mani
 - `channel`: `stable`, `pilot` or `beta`;
 - `environment`: `development` or `production`.
 
-The client pins the expected environment, channel, artifact identifier, installed version and named public SPKI P-256 trust anchors. Pilot and Beta are explicit opt-in channels; neither is accepted under Stable policy. Development manifests are rejected under Production policy even if their public key is accidentally supplied there. Keys are provisioned locally, not downloaded from the manifest. Update keys are separate from licensing keys and Agent credentials.
+The client pins the expected environment, channel, artifact identifier, installed version and named public SPKI ML-DSA-65 trust anchors. Pilot and Beta are explicit opt-in channels; neither is accepted under Stable policy. Development manifests are rejected under Production policy even if their public key is accidentally supplied there. Keys are provisioned locally, not downloaded from the manifest. Update keys are separate from licensing keys and Agent credentials.
 
-ECDSA P-256/SHA-256 signs the canonical JSON containing the format, key ID and all manifest fields. The signature is a fixed 64-byte IEEE P1363 value encoded as canonical unpadded base64url. There is no algorithm negotiation. Missing/duplicate/unknown fields, malformed types, oversized documents, invalid signatures and policy mismatches fail closed. The maximum manifest size is 8 KiB. Ordinary upgrade candidates must be strictly newer than the configured installed version; an authenticated installed receipt also prevents applying a stale candidate when the caller's version floor is outdated. Explicit repair accepts only the authoritative installed version. Restoration of an empty owned code directory accepts an equal or newer version against the retained floor; it does not create a downgrade exception.
+ML-DSA-65 (FIPS 204) signs the canonical JSON containing the format, key ID and all manifest fields. The signature is 3,309 bytes encoded as canonical unpadded base64url. There is no algorithm negotiation. Missing/duplicate/unknown fields, malformed types, oversized documents, invalid signatures and policy mismatches fail closed. The maximum manifest size is 8 KiB. Generate new ML-DSA-65 signing keys and build a fresh Setup for this version. ES256 manifests and public keys are rejected. Ordinary upgrade candidates must be strictly newer than the configured installed version; an authenticated installed receipt also prevents applying a stale candidate when the caller's version floor is outdated. Explicit repair accepts only the authoritative installed version. Restoration of an empty owned code directory accepts an equal or newer version against the retained floor; it does not create a downgrade exception.
 
 Public verification code contains no private-key importer or signer. Production private keys and production signing stay outside this repository and the client. The separate development tool generates disposable development keys outside the checkout, uses only `dev-` key IDs and always signs `environment: development`; it has no production mode. Unix private key files are owner-only; Windows key directories require account-restricted ACLs. Private PEM files are also ignored by Git as a secondary guard.
 

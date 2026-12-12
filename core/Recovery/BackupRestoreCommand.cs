@@ -136,7 +136,7 @@ internal static class BackupRestoreCommand
         var work = storage.CreateWorkDirectory();
         try
         {
-            var keyFile = await ReadSmallFileAsync(request.RecoveryKeyPath!, 4096, cancellationToken);
+            var keyFile = await ReadSmallFileAsync(request.RecoveryKeyPath!, RecoveryKeyFile.MaximumFileBytes, cancellationToken);
             try { key = RecoveryKeyFile.Open(keyFile, request.Passphrase.AsSpan()); }
             finally { CryptographicOperations.ZeroMemory(keyFile); }
             string archiveHash;

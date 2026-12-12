@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SentinelAI.Contracts.Ai;
+using SentinelAI.Hosting;
 
 namespace SentinelAI.AiGateway;
 
@@ -18,6 +19,8 @@ public static class AiGatewayHost
         var builder = WebApplication.CreateBuilder(args);
         builder.Logging.ClearProviders();
         builder.Logging.AddJsonConsole();
+        builder.WebHost.ConfigureKestrel(options =>
+            options.ConfigureHttpsDefaults(https => https.SslProtocols = HttpsTransport.EnabledProtocols));
         configureBuilder?.Invoke(builder);
         if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
         {

@@ -7,6 +7,7 @@ using SentinelAI.Contracts.Fleet;
 using SentinelAI.Core;
 using SentinelAI.Core.Fleet;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Cryptography;
 using SentinelAI.Updates;
 
 internal static class FleetReadStoreTests
@@ -72,7 +73,7 @@ internal static class FleetReadStoreTests
 
     private static byte[] BuildEnvelope(string artifactId) => UpdateManifestFormat.SerializeSigned(
         new UpdateManifest(Offered, artifactId, "https://synthetic.example.invalid/agent.zip",
-            new string('0', 64), 1, "pilot", "development"), "synthetic-fleet", new byte[64]);
+            new string('0', 64), 1, "pilot", "development"), "synthetic-fleet", new byte[MlDsa65Signature.SignatureBytes]);
 
     private static async Task VerifyReadAsync(FleetReadStore store, Fixture fixture)
     {

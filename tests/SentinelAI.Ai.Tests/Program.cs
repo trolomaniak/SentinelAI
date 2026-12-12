@@ -17,6 +17,7 @@ using SentinelAI.Contracts.Ai;
 using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.Licensing;
+using SentinelAI.Cryptography;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
 using SentinelAI.Licensing;
@@ -487,7 +488,7 @@ sealed class RecordingProvider : IAiExplanationProvider
     }
 }
 
-sealed class SyntheticLeaseClient(ECDsa signingKey) : ILicenseLeaseClient
+sealed class SyntheticLeaseClient(MlDsa65Signature.PrivateKey signingKey) : ILicenseLeaseClient
 {
     public IReadOnlyList<string> Features { get; set; } = [];
     public bool Unavailable { get; set; }
@@ -499,8 +500,7 @@ sealed class SyntheticLeaseClient(ECDsa signingKey) : ILicenseLeaseClient
         var claims = new LeaseClaims(identity.OrganizationId, identity.CoreInstallationId, "development", 10,
             Features, issued, issued.AddDays(7));
         var input = LeaseTokenFormat.CreateSigningInput(claims, "ai-test-key");
-        var signature = signingKey.SignData(Encoding.UTF8.GetBytes(input), HashAlgorithmName.SHA256,
-            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var signature = signingKey.Sign(Encoding.UTF8.GetBytes(input));
         return Task.FromResult<string?>(LeaseTokenFormat.Assemble(input, signature));
     }
 }
@@ -530,7 +530,7 @@ sealed class RemoteConnectionFilter : Microsoft.AspNetCore.Hosting.IStartupFilte
 sealed class CoreFixture : IAsyncDisposable
 {
     public string Directory { get; } = Path.Combine(Path.GetTempPath(), $"sentinelai-ai-tests-{Guid.NewGuid():N}");
-    private readonly ECDsa signingKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private readonly MlDsa65Signature.PrivateKey signingKey;
     private readonly WebApplication app;
     private string accessToken = "";
     private DateTimeOffset collected = DateTimeOffset.UtcNow.AddMinutes(-1);
@@ -546,7 +546,9 @@ sealed class CoreFixture : IAsyncDisposable
     {
         System.IO.Directory.CreateDirectory(Directory);
         var publicKeyPath = Path.Combine(Directory, "public.pem");
-        File.WriteAllText(publicKeyPath, signingKey.ExportSubjectPublicKeyInfoPem());
+        var keys = MlDsa65Signature.GenerateKeyPair();
+        File.WriteAllText(publicKeyPath, keys.PublicKeyPem);
+        signingKey = MlDsa65Signature.ReadPrivateKeyPem(keys.PrivateKeyPem);
         var args = new List<string>
         {
             $"--SentinelAI:DataDirectory={Directory}",

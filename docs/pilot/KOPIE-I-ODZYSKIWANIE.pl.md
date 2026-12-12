@@ -5,7 +5,7 @@ Kopie obejmują bazę Core: konta aplikacji, urządzenia, obserwacje, alerty, de
 ## Włączenie kopii
 
 1. Otwórz **Ustawienia → Szyfrowane kopie zapasowe i odzyskiwanie**.
-2. Wpisz i powtórz hasło odzyskiwania, a następnie zapisz plik klucza `.sakey`. Anulowanie zapisu nie konfiguruje Core. Istniejący plik klucza nie zostanie zastąpiony.
+2. Wpisz i powtórz hasło odzyskiwania o długości od 15 do 1024 znaków, a następnie zapisz plik klucza `.sakey`. Nowy plik chroni klucz przez Argon2id i AES-256-GCM. Starszy plik można otworzyć jego dotychczasowym hasłem. Anulowanie zapisu nie konfiguruje Core. Istniejący plik klucza nie zostanie zastąpiony.
 3. Przechowuj ten plik oraz hasło w bezpiecznych miejscach dostępnych po utracie komputera centralnego.
 4. Jawnie zapisz harmonogram i retencję. Domyślnie harmonogram jest wyłączony; proponowane wartości to co 24 godziny i siedem kopii. Zakres wynosi 1–168 godzin i 1–30 kopii.
 5. Utwórz kopię ręcznie, sprawdź wynik weryfikacji i wyeksportuj zaszyfrowane archiwum `.sab` na osobny nośnik lub do kontrolowanego magazynu.

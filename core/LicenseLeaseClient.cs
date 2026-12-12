@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Hosting;
 using SentinelAI.Licensing;
 
 namespace SentinelAI.Core;
@@ -23,7 +24,7 @@ public sealed class LicenseLeaseClient : ILicenseLeaseClient, IDisposable
     public LicenseLeaseClient(LicenseRenewalOptions options)
     {
         this.options = options;
-        client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        client = new HttpClient(HttpsTransport.CreateClientHandler())
         {
             // The linked cancellation token bounds both headers and the streamed response body.
             Timeout = System.Threading.Timeout.InfiniteTimeSpan

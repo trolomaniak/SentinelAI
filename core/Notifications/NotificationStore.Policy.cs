@@ -78,7 +78,7 @@ public sealed partial class NotificationStore
             !Uri.TryCreate(request.WebhookUrl,UriKind.Absolute,out var uri) || !NotificationNetwork.IsValidWebhookUri(uri)))
             throw new ArgumentException("invalid_webhook");
         if (request.SmtpPassword is not null && !ValidSecret(request.SmtpPassword,8,512) ||
-            request.WebhookSecret is not null && !ValidSecret(request.WebhookSecret,16,512))
+            request.WebhookSecret is not null && !WebhookSigningKey.IsValidNew(request.WebhookSecret))
             throw new ArgumentException("invalid_secret");
         if (request.SmtpHost is not null && !NotificationNetwork.IsValidHost(request.SmtpHost) ||
             request.SmtpUsername is not null && !ValidText(request.SmtpUsername,254) ||

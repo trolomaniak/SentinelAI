@@ -1,6 +1,8 @@
+using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using SentinelAI.Cryptography;
 
 namespace SentinelAI.Updates.Tests;
 
@@ -13,12 +15,13 @@ public static class ManifestTests
     public static async Task RunAsync()
     {
         _assertions = 0;
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var secondKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        VerifyNistVector();
+        using var key = MlDsa65Signature.GeneratePrivateKey();
+        using var secondKey = MlDsa65Signature.GeneratePrivateKey();
         var package = Enumerable.Range(0, 131_173).Select(index => (byte)(index % 251)).ToArray();
         var manifest = new UpdateManifest("1.2.3", ArtifactId, "https://updates.example.invalid/agent-1.2.3.zip",
             Convert.ToHexStringLower(SHA256.HashData(package)), package.LongLength, "stable", "development");
-        var keys = new Dictionary<string, string> { [KeyId] = key.ExportSubjectPublicKeyInfoPem() };
+        var keys = new Dictionary<string, string> { [KeyId] = key.PublicKeyPem };
         var policy = Policy(keys);
         var signed = Sign(manifest, key);
         var verified = UpdateManifestVerifier.Verify(signed, policy);
@@ -34,19 +37,19 @@ public static class ManifestTests
         };
         Check(UpdateManifestVerifier.Verify(Encoding.UTF8.GetBytes(reorderedEnvelope.ToJsonString()), policy).Manifest == manifest,
             "JSON ordering and whitespace do not alter the canonical authenticated claims.");
-        Check(Encoding.UTF8.GetString(UpdateManifestFormat.CreateSigningData(manifest, KeyId)).Contains("\"format\":\"sentinelai-update-v1\"", StringComparison.Ordinal),
+        Check(Encoding.UTF8.GetString(UpdateManifestFormat.CreateSigningData(manifest, KeyId)).Contains("\"format\":\"sentinelai-update-v2\"", StringComparison.Ordinal),
             "Signing is domain-separated from licensing tokens.");
 
         // The trust set is a snapshot, never an alias to caller configuration.
-        keys[KeyId] = secondKey.ExportSubjectPublicKeyInfoPem();
+        keys[KeyId] = secondKey.PublicKeyPem;
         keys.Clear();
         Check(UpdateManifestVerifier.Verify(signed, policy).Manifest == manifest, "Later dictionary mutations cannot replace trust anchors.");
-        Reject(signed, Policy(new Dictionary<string, string> { [KeyId] = secondKey.ExportSubjectPublicKeyInfoPem() }));
+        Reject(signed, Policy(new Dictionary<string, string> { [KeyId] = secondKey.PublicKeyPem }));
         Reject(Sign(manifest, key, "unknown-update-key"), policy);
         var overlap = new Dictionary<string, string>
         {
-            [KeyId] = key.ExportSubjectPublicKeyInfoPem(),
-            ["dev-update-2"] = secondKey.ExportSubjectPublicKeyInfoPem()
+            [KeyId] = key.PublicKeyPem,
+            ["dev-update-2"] = secondKey.PublicKeyPem
         };
         Check(UpdateManifestVerifier.Verify(Sign(manifest, secondKey, "dev-update-2"), Policy(overlap)).KeyId == "dev-update-2",
             "Explicit overlapping public anchors support rotation.");
@@ -59,23 +62,34 @@ public static class ManifestTests
             manifest with { Sha256 = new string('a', 64) }, manifest with { SizeBytes = manifest.SizeBytes + 1 },
             manifest with { Channel = "pilot" }, manifest with { Environment = "production" }
         };
-        var originalSignature = key.SignData(UpdateManifestFormat.CreateSigningData(manifest, KeyId), HashAlgorithmName.SHA256,
-            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var originalSignature = key.Sign(UpdateManifestFormat.CreateSigningData(manifest, KeyId));
         foreach (var changed in altered)
         {
-            var changedPolicy = Policy(new Dictionary<string, string> { [KeyId] = key.ExportSubjectPublicKeyInfoPem() },
+            var changedPolicy = Policy(new Dictionary<string, string> { [KeyId] = key.PublicKeyPem },
                 changed.Environment, changed.Channel, changed.ArtifactId);
             Reject(UpdateManifestFormat.SerializeSigned(changed, KeyId, originalSignature), changedPolicy);
         }
         var corrupted = originalSignature.ToArray();
         corrupted[0] ^= 1;
         Reject(UpdateManifestFormat.SerializeSigned(manifest, KeyId, corrupted), policy);
+        Array.Fill(corrupted, byte.MaxValue);
+        Reject(UpdateManifestFormat.SerializeSigned(manifest, KeyId, corrupted), policy);
         Reject(UpdateManifestFormat.SerializeSigned(manifest, "dev-update-2", originalSignature), Policy(overlap));
-        Reject(Modify(signed, body => body["signature"] = Base64Url(key.SignData(UpdateManifestFormat.CreateSigningData(manifest, KeyId),
-            HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence))), policy);
+        using (var oldSigningKey = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+        {
+            var oldFormatData = Encoding.UTF8.GetString(UpdateManifestFormat.CreateSigningData(manifest, KeyId))
+                .Replace(UpdateManifestFormat.Format, "sentinelai-update-v1", StringComparison.Ordinal);
+            var oldSignature = oldSigningKey.SignData(Encoding.UTF8.GetBytes(oldFormatData),
+                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            Reject(Modify(signed, body =>
+            {
+                body["format"] = "sentinelai-update-v1";
+                body["signature"] = Base64Url(oldSignature);
+            }), policy);
+        }
 
         // An accidentally configured development public key cannot make a development envelope production-valid.
-        var trusted = new Dictionary<string, string> { [KeyId] = key.ExportSubjectPublicKeyInfoPem() };
+        var trusted = new Dictionary<string, string> { [KeyId] = key.PublicKeyPem };
         Reject(signed, Policy(trusted, environment: "production"));
         Reject(Sign(manifest with { Environment = "production" }, key), policy);
         foreach (var channel in new[] { "pilot", "beta" })
@@ -105,7 +119,7 @@ public static class ManifestTests
         {
             "", "null", "[]", "{}", "[" + text + "]", text[..^1] + ",}", "/*comment*/" + text,
             text[..^1] + ",\"algorithm\":\"none\"}", text[..^1] + ",\"keyUrl\":\"https://example.invalid/key\"}",
-            text.Replace("\"format\":", "\"format\":\"sentinelai-update-v1\",\"format\":", StringComparison.Ordinal),
+            text.Replace("\"format\":", "\"format\":\"sentinelai-update-v2\",\"format\":", StringComparison.Ordinal),
             text.Replace("\"keyId\":", "\"keyId\":\"dev-update-1\",\"\\u006beyId\":", StringComparison.Ordinal),
             text.Replace("\"version\":", "\"version\":\"1.2.3\",\"version\":", StringComparison.Ordinal),
             text.Replace("\"version\":", "\"version\":\"1.2.3\",\"\\u0076ersion\":", StringComparison.Ordinal),
@@ -116,7 +130,7 @@ public static class ManifestTests
         Reject([0xff, 0xfe, 0xfd], policy);
         foreach (var surrogate in new[] { "\\uD800", "\\uDC00" })
         {
-            Reject(Encoding.UTF8.GetBytes(text.Replace("\"format\":\"sentinelai-update-v1\"", "\"format\":\"" + surrogate + "\"", StringComparison.Ordinal)), policy);
+            Reject(Encoding.UTF8.GetBytes(text.Replace("\"format\":\"sentinelai-update-v2\"", "\"format\":\"" + surrogate + "\"", StringComparison.Ordinal)), policy);
             Reject(Encoding.UTF8.GetBytes(text.Replace("\"format\":", "\"" + surrogate + "\":", StringComparison.Ordinal)), policy);
             Reject(Encoding.UTF8.GetBytes(text.Replace("\"version\":\"1.2.3\"", "\"version\":\"" + surrogate + "\"", StringComparison.Ordinal)), policy);
             Reject(Encoding.UTF8.GetBytes(text.Replace("\"version\":", "\"" + surrogate + "\":", StringComparison.Ordinal)), policy);
@@ -136,16 +150,10 @@ public static class ManifestTests
             Reject(Modify(signed, root => root["manifest"]![property] = null), policy);
             Reject(Modify(signed, root => root["manifest"]![property] = property == "sizeBytes" ? "123" : JsonValue.Create(123)), policy);
         }
-        foreach (var signature in new[] { "", "none", new string('a', 85), new string('a', 87), new string('a', 85) + "+", new string('a', 86) + "==" })
+        const int signatureCharacters = MlDsa65Signature.SignatureBytes / 3 * 4;
+        foreach (var signature in new[] { "", "none", new string('a', signatureCharacters - 1), new string('a', signatureCharacters + 1),
+                     new string('a', signatureCharacters - 1) + "+", new string('a', signatureCharacters - 1) + "=" })
             Reject(Modify(signed, root => root["signature"] = signature), policy);
-        // Base64url's unused trailing bits must be zero, even if they decode to the original signature bytes.
-        Reject(Modify(signed, root =>
-        {
-            const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-            var signature = root["signature"]!.GetValue<string>();
-            var last = alphabet.IndexOf(signature[^1]);
-            root["signature"] = signature[..^1] + alphabet[last | 1];
-        }), policy);
         foreach (var size in new JsonNode?[] { JsonValue.Create(0L), JsonValue.Create(-1L), JsonValue.Create(UpdateManifestFormat.MaximumArtifactBytes + 1), JsonValue.Create(1.5), JsonValue.Create(ulong.MaxValue) })
             Reject(Modify(signed, root => root["manifest"]!["sizeBytes"] = size?.DeepClone()), policy);
         foreach (var field in new[] { "version", "artifactId", "artifactUrl", "sha256", "channel", "environment" })
@@ -185,27 +193,60 @@ public static class ManifestTests
             Throws<ArgumentException>(() => UpdateManifestFormat.CreateSigningData(manifest, identifier));
             Throws<ArgumentException>(() => UpdateManifestFormat.CreateSigningData(manifest with { ArtifactId = identifier }, KeyId));
         }
-        Throws<ArgumentException>(() => UpdateManifestFormat.SerializeSigned(manifest, KeyId, new byte[63]));
-        Throws<ArgumentException>(() => UpdateManifestFormat.SerializeSigned(manifest, KeyId, new byte[65]));
+        Throws<ArgumentException>(() => UpdateManifestFormat.SerializeSigned(manifest, KeyId, new byte[MlDsa65Signature.SignatureBytes - 1]));
+        Throws<ArgumentException>(() => UpdateManifestFormat.SerializeSigned(manifest, KeyId, new byte[MlDsa65Signature.SignatureBytes + 1]));
     }
 
-    private static void ValidateKeys(ECDsa key, Dictionary<string, string> trusted)
+    private static void ValidateKeys(MlDsa65Signature.PrivateKey key, Dictionary<string, string> trusted)
     {
         using var rsa = RSA.Create(2048);
         using var otherCurve = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-        foreach (var pem in new[] { key.ExportPkcs8PrivateKeyPem(), key.ExportECPrivateKeyPem(), rsa.ExportSubjectPublicKeyInfoPem(), otherCurve.ExportSubjectPublicKeyInfoPem(),
-            "not a PEM", key.ExportSubjectPublicKeyInfoPem() + "\n" + key.ExportSubjectPublicKeyInfoPem(), "unknown\n" + key.ExportSubjectPublicKeyInfoPem(), new string(' ', 4_097) })
+        using var legacyCurve = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var publicPem = key.PublicKeyPem;
+        UpdateVerificationPolicy.ValidatePublicKeyPem("\r\n" + publicPem + "\r\n");
+        Check(true, "Setup trust validation accepts exactly one ML-DSA-65 public SPKI key.");
+        var der = MlDsa65Signature.ReadPublicKeyPem(publicPem).ExportSubjectPublicKeyInfo();
+        foreach (var pem in new[] { MlDsa65Signature.GenerateKeyPair().PrivateKeyPem, otherCurve.ExportECPrivateKeyPem(),
+            rsa.ExportSubjectPublicKeyInfoPem(), otherCurve.ExportSubjectPublicKeyInfoPem(), legacyCurve.ExportSubjectPublicKeyInfoPem(),
+            "not a PEM", publicPem + "\n" + publicPem, "unknown\n" + publicPem, publicPem + "\nunknown", new string(' ', 4_097),
+            PemEncoding.WriteString("PUBLIC KEY", [.. der, 0]) })
+        {
+            Throws<ArgumentException>(() => UpdateVerificationPolicy.ValidatePublicKeyPem(pem));
             Throws<ArgumentException>(() => Policy(new Dictionary<string, string> { [KeyId] = pem }));
+        }
         Throws<ArgumentException>(() => Policy(new Dictionary<string, string>()));
-        Throws<ArgumentException>(() => Policy(Enumerable.Range(0, 33).ToDictionary(index => "key-" + index, _ => key.ExportSubjectPublicKeyInfoPem())));
-        Throws<ArgumentException>(() => Policy(new Dictionary<string, string> { ["bad key"] = key.ExportSubjectPublicKeyInfoPem() }));
+        Throws<ArgumentException>(() => Policy(Enumerable.Range(0, 33).ToDictionary(index => "key-" + index, _ => key.PublicKeyPem)));
+        Throws<ArgumentException>(() => Policy(new Dictionary<string, string> { ["bad key"] = key.PublicKeyPem }));
         Throws<ArgumentException>(() => Policy(trusted, environment: "test"));
         Throws<ArgumentException>(() => Policy(trusted, channel: "Stable"));
         Throws<ArgumentException>(() => Policy(trusted, artifactId: "../agent"));
         Throws<ArgumentException>(() => Policy(trusted, installedVersion: "1.2"));
     }
 
-    private static async Task ValidateArtifactAsync(byte[] package, VerifiedUpdateManifest verified, UpdateManifest manifest, ECDsa key, UpdateVerificationPolicy policy)
+    private static void VerifyNistVector()
+    {
+        // NIST ACVP-Server c719d09ba78c58c8a2083f0967c23fafb2e088bc,
+        // ML-DSA-sigGen-FIPS204 internalProjection.json, tgId 3 / tcId 45, pure with empty context.
+        // The resource contains only the public key, message and signature.
+        using var resource = typeof(ManifestTests).Assembly.GetManifestResourceStream(
+            "SentinelAI.Updates.Tests.Fixtures.NistMlDsa65SigGen45.txt")!;
+        using var fixture = new StreamReader(resource);
+        var rawPublicKey = Convert.FromBase64String(fixture.ReadLine()!);
+        var message = Convert.FromBase64String(fixture.ReadLine()!);
+        var signature = Convert.FromBase64String(fixture.ReadLine()!);
+        var spki = new AsnWriter(AsnEncodingRules.DER);
+        using (spki.PushSequence())
+        {
+            using (spki.PushSequence()) spki.WriteObjectIdentifier("2.16.840.1.101.3.4.3.18");
+            spki.WriteBitString(rawPublicKey);
+        }
+        var key = MlDsa65Signature.ReadPublicKeyPem(PemEncoding.WriteString("PUBLIC KEY", spki.Encode()));
+        Check(key.Verify(message, signature), "The pure ML-DSA-65 signature in the NIST vector must verify.");
+        message[0] ^= 1;
+        Check(!key.Verify(message, signature), "A changed message must fail verification under the NIST public key.");
+    }
+
+    private static async Task ValidateArtifactAsync(byte[] package, VerifiedUpdateManifest verified, UpdateManifest manifest, MlDsa65Signature.PrivateKey key, UpdateVerificationPolicy policy)
     {
         var directory = Path.Combine(Path.GetTempPath(), "sentinelai-update-hash-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -255,8 +296,8 @@ public static class ManifestTests
     private static UpdateVerificationPolicy Policy(IReadOnlyDictionary<string, string> keys, string environment = "development", string channel = "stable",
         string artifactId = ArtifactId, string installedVersion = "1.0.0") => new(environment, channel, artifactId, installedVersion, keys);
 
-    private static byte[] Sign(UpdateManifest manifest, ECDsa key, string keyId = KeyId) => UpdateManifestFormat.SerializeSigned(manifest, keyId,
-        key.SignData(UpdateManifestFormat.CreateSigningData(manifest, keyId), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+    private static byte[] Sign(UpdateManifest manifest, MlDsa65Signature.PrivateKey key, string keyId = KeyId) => UpdateManifestFormat.SerializeSigned(manifest, keyId,
+        key.Sign(UpdateManifestFormat.CreateSigningData(manifest, keyId)));
 
     private static byte[] Modify(byte[] document, Action<JsonObject> change)
     {

@@ -243,9 +243,10 @@ function Assert-LifecycleVersion([string]$Version, [switch]$AllowLegacy) {
     if (-not $AllowLegacy -or (Test-Path -LiteralPath $receiptPath)) {
         Assert-SetupAcceptance ((Get-Item -LiteralPath $receiptPath).Length -le 8192) 'Installed transaction receipt exceeded its metadata bound.'
         $receipt = [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json
-        Assert-SetupAcceptance ($receipt.format -ceq 'sentinelai-update-v1' -and $receipt.manifest.version -ceq $Version -and
+        Assert-SetupAcceptance ($receipt.format -ceq 'sentinelai-update-v2' -and $receipt.manifest.version -ceq $Version -and
             $receipt.manifest.artifactId -ceq 'sentinelai-deployment-win-x64' -and $receipt.manifest.environment -ceq 'development' -and
-            $receipt.manifest.channel -ceq 'pilot' -and $receipt.keyId -ceq 'dev-ci-lifecycle' -and $receipt.signature.Length -eq 86) 'The healthy whole deployment did not retain its signed transaction receipt.'
+            $receipt.manifest.channel -ceq 'pilot' -and $receipt.keyId -ceq 'dev-ci-lifecycle' -and
+            $receipt.signature -cmatch '\A[A-Za-z0-9_-]{4412}\z') 'The healthy whole deployment did not retain its signed ML-DSA-65 transaction receipt.'
     }
     foreach ($path in @((Join-Path $script:coreData 'pilot-installation.json'), (Join-Path $script:agentData 'pilot-installation.json'),
         (Join-Path $script:coreData 'core-service-installation.json'))) {

@@ -1,12 +1,11 @@
-using System.Security.Cryptography;
-using System.Text;
+using SentinelAI.Cryptography;
 
 namespace SentinelAI.Licensing;
 
-/// <summary>Local verification using an immutable snapshot of public SPKI P-256 keys.</summary>
+/// <summary>Local verification using an immutable snapshot of public SPKI ML-DSA-65 keys.</summary>
 public sealed class LeaseTokenVerifier
 {
-    private readonly Dictionary<string, byte[]> _publicKeys;
+    private readonly Dictionary<string, MlDsa65Signature.PublicKey> _publicKeys;
 
     public LeaseTokenVerifier(IReadOnlyDictionary<string, string> publicKeyPems) => _publicKeys = TrustAnchors.Load(publicKeyPems);
 
@@ -38,14 +37,7 @@ public sealed class LeaseTokenVerifier
             keyId is null || !_publicKeys.TryGetValue(keyId, out var publicKey) ||
             !LeaseTokenFormat.TryDecode(token.AsSpan(signatureSeparator + 1), out var signature) ||
             signature.Length != LeaseTokenFormat.SignatureLength) return Invalid();
-        try
-        {
-            using var key = ECDsa.Create();
-            key.ImportSubjectPublicKeyInfo(publicKey, out _);
-            if (!key.VerifyData(Encoding.ASCII.GetBytes(token[..signatureSeparator]), signature,
-                    HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)) return Invalid();
-        }
-        catch (CryptographicException) { return Invalid(); }
+        if (!TrustAnchors.VerifySignature(publicKey, token[..signatureSeparator], signature)) return Invalid();
         if (!LeaseTokenFormat.TryReadClaims(payload, out var claims) || claims is null) return Invalid();
         if (claims.OrganizationId != expectedOrganizationId || claims.InstallationId != expectedInstallationId)
             return new(LeaseVerificationStatus.IdentityMismatch, KeyId: keyId);

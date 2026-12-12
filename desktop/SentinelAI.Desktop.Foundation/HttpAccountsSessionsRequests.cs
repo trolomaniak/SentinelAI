@@ -33,7 +33,7 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
         ReadOnlyMemory<char> password, CancellationToken cancellationToken)
     {
         if (!OperatorAccessContract.IsNewUsername(username) || !OperatorAccessContract.IsRole(role) ||
-            !ValidOperatorPassword(password.Span)) return RejectedAccountMutation();
+            !OperatorAccessContract.IsNewPassword(password.Span)) return RejectedAccountMutation();
 
         return SendAccountMutationAsync(HttpMethod.Post, OperatorAccountsPath, writer =>
         {
@@ -63,7 +63,7 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
     public Task<ComputerEnrollmentResult<OperatorAccountSummary>> ResetAccountPasswordAsync(Guid accountId, long version,
         ReadOnlyMemory<char> password, CancellationToken cancellationToken)
     {
-        if (accountId == Guid.Empty || version < 1 || !ValidOperatorPassword(password.Span)) return RejectedAccountMutation();
+        if (accountId == Guid.Empty || version < 1 || !OperatorAccessContract.IsNewPassword(password.Span)) return RejectedAccountMutation();
 
         return SendAccountMutationAsync(HttpMethod.Post, AccountPath(accountId) + "/password", writer =>
         {
@@ -109,15 +109,6 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
             }, cancellationToken).ConfigureAwait(false);
         }
         finally { CryptographicOperations.ZeroMemory(body); }
-    }
-
-    internal static bool ValidOperatorPassword(ReadOnlySpan<char> password)
-    {
-        if (password.Length is < OperatorAccessContract.MinimumNewPasswordLength or > OperatorAccessContract.MaximumPasswordLength)
-            return false;
-        foreach (var character in password)
-            if (!char.IsWhiteSpace(character)) return true;
-        return false;
     }
 
     private static string AccountPath(Guid accountId) => $"{OperatorAccountsPath}/{accountId:D}";

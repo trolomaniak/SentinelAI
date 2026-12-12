@@ -116,7 +116,9 @@ public sealed class BackupViewModel(IBackupClient client, IBackupFileService fil
         {
             if (operation == "key")
             {
-                if (password.Length is < 12 or > 1024) message = T("Use a recovery password between 12 and 1024 characters.");
+                if (password.Length is < RecoveryKeyFile.MinimumNewPassphraseLength or > RecoveryKeyFile.MaximumPassphraseLength ||
+                    password.Span.IsWhiteSpace())
+                    message = T("Use a recovery password between 15 and 1024 characters.");
                 else
                 {
                     var key = RandomNumberGenerator.GetBytes(32);

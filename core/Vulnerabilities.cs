@@ -32,12 +32,10 @@ public sealed record UpdateTrust(string KeyId, string Channel, string PublicKeyP
                 throw new InvalidDataException();
         }
 
-        if (fields.Count != 5 || fields["format"] != "sentinelai-update-trust-v1" || fields["environment"] != Environment ||
+        if (fields.Count != 5 || fields["format"] != UpdateVerificationPolicy.TrustFileFormat || fields["environment"] != Environment ||
             !System.Text.RegularExpressions.Regex.IsMatch(fields["keyId"], @"\Adev-[A-Za-z0-9_-]{1,48}\z") ||
             fields["channel"] is not ("stable" or "pilot" or "beta")) throw new InvalidDataException();
-        using var key = ECDsa.Create();
-        key.ImportFromPem(fields["publicKey"]);
-        if (key.KeySize != 256 || key.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value) throw new InvalidDataException();
+        UpdateVerificationPolicy.ValidatePublicKeyPem(fields["publicKey"]);
         return new UpdateTrust(fields["keyId"], fields["channel"], fields["publicKey"]);
     }
 }
@@ -56,7 +54,7 @@ public sealed record VulnerabilityOptions(UpdateTrust? Trust)
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException or InvalidDataException or
                                               ArgumentException or CryptographicException or KeyNotFoundException)
         {
-            throw new InvalidOperationException("update-trust.json must hold a development key ID, channel and P-256 public key.");
+            throw new InvalidOperationException("update-trust.json must hold a development key ID, channel and ML-DSA-65 public key.");
         }
     }
 }

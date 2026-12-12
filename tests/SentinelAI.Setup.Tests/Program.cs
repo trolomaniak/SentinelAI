@@ -116,6 +116,9 @@ finally { Directory.Delete(temporary, true); }
 Ensure(SetupWorkflow.ValidCredentials(" operator ", "synthetic-password".AsSpan(), "synthetic-password".AsSpan()), "Valid memory-only credentials");
 foreach (var username in new[] { "", " ", "invalid\nname", new string('x', 129) }) Ensure(!SetupWorkflow.ValidCredentials(username, "synthetic-password".AsSpan(), "synthetic-password".AsSpan()), "Reject invalid username");
 Ensure(!SetupWorkflow.ValidCredentials("operator", "short".AsSpan(), "short".AsSpan()), "Reject short password");
+Ensure(!SetupWorkflow.ValidCredentials("operator", "fourteen-chars".AsSpan(), "fourteen-chars".AsSpan()), "Reject a 14-character initial password");
+Ensure(SetupWorkflow.ValidCredentials("operator", "fifteen-chars!!".AsSpan(), "fifteen-chars!!".AsSpan()), "Accept a 15-character initial password");
+Ensure(!SetupWorkflow.ValidCredentials("operator", new string(' ', 15).AsSpan(), new string(' ', 15).AsSpan()), "Reject a blank initial password");
 Ensure(!SetupWorkflow.ValidCredentials("operator", new string('x', 1025).AsSpan(), new string('x', 1025).AsSpan()), "Reject long password");
 Ensure(!SetupWorkflow.ValidCredentials("operator", "synthetic-password".AsSpan(), "different-password".AsSpan()), "Reject confirmation mismatch");
 var oneUseToken = new string('a', 64);
