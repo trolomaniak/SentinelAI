@@ -1,4 +1,6 @@
-# Licensing lifecycle
+# Runtime licensing lifecycle
+
+The [Apache License 2.0](../LICENSE) covers the SentinelAI source. This document describes the optional cloud service lease and offline pilot key. A [default Setup build](SETUP.md#build-the-development-artifact) uses developer-supplied signing keys for package integrity and has no pilot key requirement.
 
 TASK-011 keeps licensing independent of the local security baseline. Core alone fetches and verifies signed leases; the cloud signer and its private key stay in the separate License API. Agent telemetry, local detection, all tracked alerts, incident access, alert status changes, and risk reads remain available in every licensing state. TASK-012 introduces the optional cloud AI explanation feature, requiring signed `cloud_ai` permission and currently enabled premium capabilities. Safe Mode withholds that cloud request while local security APIs continue.
 

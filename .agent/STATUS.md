@@ -1,5 +1,10 @@
 # Development status
 
+## Open-source distribution
+
+- Added the Apache License 2.0 for SentinelAI, contributor and security reporting guidance, and GitHub issue and pull request templates. The default source build, optional pilot settings and optional cloud services are documented separately. No installation or runtime checks changed.
+- Added a synthetic firewall example to the portable test script. On Linux with .NET SDK 10.0.404, the solution build passed with zero warnings and errors. The example and rule tests passed from clean source files, including 13 configuration, 12 event and 4 telemetry rules. The example exercises disabled, enabled and unknown observations without reading the host.
+
 ## Cryptography hardening
 
 - The owner confirmed that there are no active installations. New update, setup, vulnerability catalog, lease and pilot signatures use ML-DSA-65 and v2 formats. Build a fresh Setup with newly generated, purpose-specific public keys. Verification rejects v1 ES256 manifests and tokens.

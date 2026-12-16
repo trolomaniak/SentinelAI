@@ -1,8 +1,10 @@
 # SentinelAI product scope
 
-This describes the implemented pilot. [MVP](MVP.md) defines its deployment and delivery; the development status in `.agent/STATUS.md` records validation. The original Word specification contains broader plans and is not a list of delivered features.
+SentinelAI is an open-source Windows security monitoring project under the [Apache License 2.0](../LICENSE). Administrators can [build it locally](SETUP.md#build-the-development-artifact) with their own signing keys. Contributors can [exercise the rules](../CONTRIBUTING.md) with synthetic observations on Linux or Windows.
 
-## Customer and outcome
+The [pilot](MVP.md) is one distribution of this software. Its optional offline keys, the signing keys that authenticate packages and the permissions for hosted services serve separate purposes. The default source build needs no pilot key. The [development status](../.agent/STATUS.md) records validation.
+
+## Who it helps
 
 SentinelAI helps the administrator of a small Windows environment identify supported security configuration problems, investigate selected security events, prioritize findings and produce a local report. A small IT provider can evaluate it with one customer installation; there is no shared multi-tenant MSP console.
 
@@ -28,9 +30,9 @@ One central computer runs Core, Desktop, Updater and its own Agent. Other comput
 - Rules evaluate their documented observations. They do not establish that an endpoint is free of compromise. SentinelAI does not scan for malware, patch software or automatically remediate findings.
 - Vulnerability matching needs signed owner data and covers a curated product list. An absent match or an absent feed does not establish that software is current or safe.
 - Security event access and auditing depend on Windows permissions and domain policy. Coverage and observation times matter when interpreting results.
-- Historical risk-score trends, a multi-tenant MSP service, Linux/macOS Agents and enterprise availability guarantees are outside the delivered pilot.
+- [Risk history](RISK-HISTORY.md) uses retained measurements. A multi-tenant MSP service, Linux/macOS Agents and enterprise availability guarantees are outside the delivered pilot.
 - Assistive cloud AI requires separate configuration, entitlement, session consent and an explicit request. It neither decides detections nor changes endpoints. The pilot's local value does not depend on AI.
-- Pricing after the free pilot is an owner decision; the repository does not establish a validated paid subscription offer.
+- Local monitoring is available independently of a service subscription. The source license grants no access to hosted infrastructure or signing credentials.
 
 ## Pilot delivery and validation
 

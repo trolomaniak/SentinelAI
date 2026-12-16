@@ -1,14 +1,28 @@
 # SentinelAI
 
-SentinelAI is a Windows-first, local-first security platform in development. It collects endpoint inventory and selected Windows configuration observations, evaluates deterministic security rules, and provides native incident review, risk prioritization and local reports.
+SentinelAI is an open-source security monitoring tool for small Windows networks. It helps administrators see which devices have reported a problem, inspect the evidence and verify fixes against fresh observations. Detection, risk scoring and HTML reports work locally, including offline. The interface and reports support English and Polish.
 
-The operator interface is **SentinelAI.Desktop**, a native .NET 10 WPF application for Windows x64. Core and Agent run independently of the window. Normal operation requires no browser, and Core serves no browser interface.
+[Apache License 2.0](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Windows setup](docs/SETUP.md) · [Przewodnik IT po polsku](docs/pilot/SentinelAI-przewodnik-IT.pl.md)
+
+## Try a detection without installing an Agent
+
+With Git and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Linux or Windows, run
+
+```sh
+git clone https://github.com/trolomaniak/SentinelAI.git
+cd SentinelAI
+dotnet run --file examples/Firewall.cs
+```
+
+The [example](examples/Firewall.cs) passes three synthetic Windows snapshots to the [rule engine](rules/README.md). It never reads or changes your firewall. An explicitly disabled Domain profile triggers `SA-FW-001`. An enabled profile and an unobserved one both produce zero alerts. The latter still leaves a gap in coverage.
+
+Run `dotnet run --project tests/SentinelAI.Rules.Tests --configuration Release` to check configuration, event and telemetry rules against synthetic data. Neither command needs administrator privileges, a pilot key or cloud credentials. [Share feedback in English or Polish](https://github.com/trolomaniak/SentinelAI/issues/new?template=feedback.yml) using synthetic data only.
 
 ## Current project state
 
-The current implementation includes native Desktop workflows and a single **`SentinelAI-Setup.exe`**. TASK-025 adds detection of owned installations, version-aware repair/upgrade, signed whole-deployment replacement with rollback, explicit recovery and uninstall with data retained by default. Actual Windows acceptance passed fresh installation, upgrade, health-failed rollback, damaged-file repair, retained-data uninstall/restore and explicitly confirmed data removal. See [development status](.agent/STATUS.md) for exact results.
+**Development stage.** The full application runs on Windows x64. **SentinelAI.Desktop** is a native .NET 10 WPF application. Core and Agent continue running when the window closes. There is no published installer release yet. See [validation and limitations](#validation-and-limitations) before testing a deployment.
 
-Distribution is at the **development/pilot stage**: the two installers, `SentinelAI-Setup.exe` and `SentinelAI-Agent-Setup.exe`, are the only packages and can be built from source with development-signed payloads. There is no published release download; the earlier pilot release remains a draft with no uploaded assets. See [validation and limitations](#validation-and-limitations).
+**Building from source.** The [default Windows build](docs/SETUP.md#build-the-development-artifact) uses your own development signing keys and requires no pilot key. The [pilot distribution](#run-the-windows-pilot) can include an offline key check. [Optional cloud AI](docs/AI.md) requires separate configuration and authorization. These runtime settings do not change the [source license](LICENSE).
 
 ## Implemented functionality
 
@@ -62,7 +76,7 @@ The pilot installs one central computer per company (Windows 10 22H2 or Windows 
 Use a fresh Windows 11 x64 development/test machine and follow the [single-EXE setup guide](docs/SETUP.md):
 
 1. Build `SentinelAI-Setup.exe` using separate development signing/trust files, or obtain the artifact from a successful `setup-windows` CI job for the desired commit. Transfer it through a trusted channel.
-2. Run Setup, approve elevation, choose English or Polish, enter the owner-issued pilot key and create the initial local administrator in its native window.
+2. Run Setup, approve elevation, choose English or Polish and create the initial local administrator. If the installer was built with pilot public keys, enter the pilot key provided by the distributor when prompted.
 3. Wait for installation progress to complete. Setup starts Core and enrolls/starts Agent without manual ZIP extraction.
 4. Open Desktop from Setup or **Start → SentinelAI**, sign in with the account you created, and verify the exact endpoint and fresh observation times in Devices.
 5. Use **Devices → Add computers** to create one-use enrollment codes, then run `SentinelAI-Agent-Setup.exe` on the other computers in the same local network. Follow the [IT guide](docs/pilot/SentinelAI-IT-guide.en.md) for certificate trust, network requirements and verification.
@@ -88,15 +102,13 @@ A pilot release (both installers, the four pilot documents and checksums) is bui
 
 ## Validation and limitations
 
-TASK-024 passed the full build/regression scripts with **zero .NET warnings/errors**, **322 Setup assertions**, **2,814 Desktop assertions** and **63 dashboard tests**. Windows CI built and executed the actual Setup EXE on a fresh runner, verified services/ACLs/Agent state and telemetry, authenticated the installed native Desktop and refused a repeated installation. Existing native WPF, service and Desktop regressions remain in CI. See [STATUS](.agent/STATUS.md) for exact commits and results, or [GitHub Actions](https://github.com/trolomaniak/SentinelAI/actions/workflows/ci.yml) for later runs.
-
-TASK-025 passed all twelve push/PR checks: full builds/regressions, **436 Setup assertions**, **903 update assertions**, portable PowerShell worker/lifecycle checks and complete native Windows lifecycle acceptance. Both lifecycle runs verified upgrade, a signed unhealthy candidate's working rollback, damaged-file repair, retained-data uninstall/restoration and confirmed removal while preserving identity, configuration, DPAPI enrollment, license state and security history.
+[GitHub Actions](https://github.com/trolomaniak/SentinelAI/actions/workflows/ci.yml) runs the portable suite and Windows checks for Agent, Core, Desktop, Setup and the installation lifecycle. These include signed updates, rollback after a failed health check, repair and uninstall. Check the run for the commit you plan to use. The [development log](.agent/STATUS.md) records earlier results and manual checks.
 
 Current limits:
 
 - Detection covers the documented configuration, endpoint telemetry, runtime event and vulnerability rules. Vulnerability coverage depends on installed signed data, its age and exact supported product/version matches; unassessed products are shown explicitly. Malware scanning, comprehensive patch compliance and automatic remediation are not implemented. An empty alert list or zero risk score does not prove security.
 - On the Windows Server CI runner the installed LocalService Agent collects every endpoint telemetry source except Security Center antivirus health, which servers do not provide. Client editions are not yet measured; a source an endpoint refuses is reported as access denied and is never treated as safe.
-- Monitored security settings are delivered within seconds of a reachable change, but other inventory can be stale, and posture is current state rather than an event history. Core does not retain complete inventory/heartbeat history or historical risk scores; reports distinguish current risk from retained incident activity.
+- Monitored security settings are delivered within seconds of a reachable change, but other inventory can be stale, and posture is current state rather than an event history. Core retains [risk measurements](docs/RISK-HISTORY.md) and incident activity. It does not keep every inventory or heartbeat.
 - Selected Windows security events are evaluated by twelve deterministic runtime rules whose alerts appear with the other alerts and in Risk; raw events are not shown in Desktop, reports or AI. Setup gives the installed Agent's own service SID read access to the Security channel and enables the auditing that scheduled task creation needs; detections work on Windows in any display language.
 - Setup's fresh Agent enrollment/DPAPI/heartbeat/inventory/restart and complete maintenance lifecycle acceptance passed.
 - Interactive UAC approval and physical multi-monitor DPI checks remain manual. Tray delivery and auto-start also depend on Windows shell/startup policy.
