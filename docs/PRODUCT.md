@@ -1,12 +1,14 @@
 # SentinelAI product scope
 
-SentinelAI is an open-source Windows security monitoring project under the [Apache License 2.0](../LICENSE). Administrators can [build it locally](SETUP.md#build-the-development-artifact) with their own signing keys. Contributors can [exercise the rules](../CONTRIBUTING.md) with synthetic observations on Linux or Windows.
+SentinelAI lets one person monitor multiple Windows computers on the same local network from a central computer. The first questions are which computers are reporting, how recent their data is and which devices need attention. From the device list, an operator can check software, updates and security findings, then verify a fix against fresh observations.
+
+SentinelAI is open source under the [Apache License 2.0](../LICENSE). Administrators can [build it locally](SETUP.md#build-the-development-artifact) with their own signing keys. Contributors can [exercise the rules](../CONTRIBUTING.md) with synthetic observations on Linux or Windows.
 
 The [pilot](MVP.md) is one distribution of this software. Its optional offline keys, the signing keys that authenticate packages and the permissions for hosted services serve separate purposes. The default source build needs no pilot key. The [development status](../.agent/STATUS.md) records validation.
 
 ## Who it helps
 
-SentinelAI helps the administrator of a small Windows environment identify supported security configuration problems, investigate selected security events, prioritize findings and produce a local report. A small IT provider can evaluate it with one customer installation; there is no shared multi-tenant MSP console.
+Someone looking after the computers in an office can check them together without visiting each desk. An IT provider can use a separate installation at each customer site. Each installation has its own local console and data.
 
 One central computer runs Core, Desktop, Updater and its own Agent. Other computers in the same local subnet run only the Agent. The supported pilot platforms are Windows 10 22H2 x64 and Windows 11 x64. Core continues running when Desktop closes or the internet is unavailable.
 

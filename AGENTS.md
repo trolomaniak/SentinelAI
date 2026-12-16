@@ -1,6 +1,6 @@
 # SentinelAI
 
-SentinelAI is a Windows-first, local-first cybersecurity platform.
+SentinelAI is an open-source application for monitoring multiple Windows computers on one local network from a central computer.
 
 ## Sources of truth
 

@@ -1,6 +1,10 @@
 # SentinelAI
 
-SentinelAI is an open-source security monitoring tool for small Windows networks. It helps administrators see which devices have reported a problem, inspect the evidence and verify fixes against fresh observations. Detection, risk scoring and HTML reports work locally, including offline. The interface and reports support English and Polish.
+**Monitor multiple Windows computers on one local network from a single desktop.**
+
+**Po polsku** · SentinelAI to program open source do monitorowania wielu komputerów z Windows w jednej sieci lokalnej. Na jednym ekranie sprawdzisz, które komputery mają łączność, kiedy ostatnio przesłały dane i gdzie brakuje aktualizacji. [Jak działa SentinelAI](docs/pilot/SentinelAI-dla-firm.pl.md)
+
+Install SentinelAI on one central computer and an Agent on each additional computer in the same subnet. The central computer also monitors itself. Check when each device last reported, review installed software and missing updates, and investigate security alerts. Monitoring and reports work without internet access. The interface and reports support English and Polish.
 
 [Apache License 2.0](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Windows setup](docs/SETUP.md) · [Przewodnik IT po polsku](docs/pilot/SentinelAI-przewodnik-IT.pl.md)
 
