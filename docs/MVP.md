@@ -1,6 +1,6 @@
 # Pilot MVP
 
-The pilot MVP lets small companies try SentinelAI for free and give feedback. It is distributed directly by the owner, for example after a first contact by e-mail. The owner defined this scope on 2026-10-19. It was delivered by tasks MVP-1 to MVP-7 in `.agent/tasks/`; vulnerability management (TASK-030), the Risk Register (TASK-032) and the Polish version followed before the first pilots.
+The pilot lets small companies monitor multiple Windows computers on one local network from a central PC and give feedback during a free trial. It is distributed directly by the owner, for example after a first contact by e-mail. The owner defined this scope on 2026-10-19. It was delivered by tasks MVP-1 to MVP-7 in `.agent/tasks/`; vulnerability management (TASK-030), the Risk Register (TASK-032) and the Polish version followed before the first pilots.
 
 ## Deployment model
 

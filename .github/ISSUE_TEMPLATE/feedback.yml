@@ -1,0 +1,30 @@
+name: Bug report or evaluation feedback
+description: Report a problem or confusing result with a synthetic example.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. For a suspected vulnerability, follow [SECURITY.md](https://github.com/trolomaniak/SentinelAI/blob/main/SECURITY.md) instead.
+        Use invented examples only. Leave out customer names, device identifiers, real logs, screenshots, support archives and credentials.
+        English and Polish are welcome.
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version and operating system
+      placeholder: "Short commit ID from git rev-parse --short HEAD, OS version, .NET SDK version if applicable"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you trying to do?
+      description: Include the command or screen, steps and synthetic input. Mention a rule ID if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+      description: Describe the outcome in your own words. What was useful, confusing or missing?
+    validations:
+      required: true

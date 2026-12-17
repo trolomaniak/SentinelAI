@@ -1,5 +1,14 @@
 # Development status
 
+## Open-source distribution
+
+- SentinelAI monitors multiple Windows computers on a single local network from one central computer. The English and Polish introductions now explain device status, data freshness and missing updates before security alerts.
+- On `c5ebd29`, [push CI](https://github.com/trolomaniak/SentinelAI/actions/runs/49917438092/job/153846825672) lost a TLS 1.2 connection before receiving any HTTP bytes in the forbidden-route loop. [PR CI](https://github.com/trolomaniak/SentinelAI/actions/runs/49917491546) passed on the same revision. Core can return an immediate 404 without reading the body. The acceptance client now sends each small request in one TLS write and includes the method and path in transport errors. The test also checks the no-store response header. Core and certificate checks are unchanged.
+- A local synthetic TLS 1.2 listener responding after one read saw an incomplete request with the previous client. The updated client passed 30 probes including empty and UTF-8 POST bodies. The old Windows log did not identify the exact route. Portable Setup workflow and lifecycle suites passed 171 and 241 assertions respectively.
+
+- Added the Apache License 2.0 for SentinelAI, contributor and security reporting guidance, and GitHub issue and pull request templates. The default source build, optional pilot settings and optional cloud services are documented separately. No installation or runtime checks changed.
+- Added a synthetic firewall example to the portable test script. On Linux with .NET SDK 10.0.404, the solution build passed with zero warnings and errors. The example and rule tests passed from clean source files, including 13 configuration, 12 event and 4 telemetry rules. The example exercises disabled, enabled and unknown observations without reading the host.
+
 ## Cryptography hardening
 
 - The owner confirmed that there are no active installations. New update, setup, vulnerability catalog, lease and pilot signatures use ML-DSA-65 and v2 formats. Build a fresh Setup with newly generated, purpose-specific public keys. Verification rejects v1 ES256 manifests and tokens.

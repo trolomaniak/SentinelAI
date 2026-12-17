@@ -34,7 +34,7 @@ Nie pasują: firmy bez komputera, który może pozostać włączony, z komputera
 ```text
 Dzień dobry,
 
-zgodnie z [wcześniejsza zgoda lub ustalenie kontaktu, data] piszę w sprawie SentinelAI. Nazywam się [Imię Nazwisko] i tworzę w Polsce program, który pokazuje małym firmom zaobserwowany stan zabezpieczeń ich komputerów z Windows. Szukam kilku firm takich jak [nazwa firmy], które bezpłatnie wypróbują go u siebie i powiedzą mi szczerze, co o nim myślą.
+zgodnie z [wcześniejsza zgoda lub ustalenie kontaktu, data] piszę w sprawie SentinelAI. Nazywam się [Imię Nazwisko] i tworzę w Polsce program open source do monitorowania wielu komputerów z Windows w jednej sieci lokalnej. Szukam kilku firm takich jak [nazwa firmy], które bezpłatnie wypróbują go u siebie i powiedzą mi szczerze, co o nim myślą.
 
 Czy chcą Państwo otrzymać krótką informację o pilotażu (jedna strona)? Wystarczy odpowiedzieć „tak”. Jeśli temat Państwa nie interesuje, wystarczy krótkie „nie” — nie napiszę ponownie.
 
@@ -49,13 +49,13 @@ Adres e-mail mam z [rzeczywiste źródło i uzgodnienie kontaktu]. Administrator
 **Wariant dla biura rachunkowego** (zamiast pierwszego akapitu):
 
 ```text
-zgodnie z [wcześniejsza zgoda lub ustalenie kontaktu, data] piszę w sprawie SentinelAI. Tworzę program, który w jednym miejscu pokazuje zgłoszony stan szyfrowania dysków i antywirusa, ustawienia aktualizacji oraz czas ostatniej odnotowanej instalacji aktualizacji. Biura rachunkowe przechowują dane wielu klientów, dlatego szukam kilku z nich, które bezpłatnie wypróbują program u siebie i powiedzą mi szczerze, co o nim myślą.
+zgodnie z [wcześniejsza zgoda lub ustalenie kontaktu, data] piszę w sprawie SentinelAI. Tworzę program do monitorowania wielu komputerów z Windows w jednej sieci lokalnej. W jednym miejscu można sprawdzić stan szyfrowania dysków i antywirusa, ustawienia aktualizacji oraz czas ostatniej odnotowanej instalacji aktualizacji. Biura rachunkowe przechowują dane wielu klientów, dlatego szukam kilku z nich, które bezpłatnie wypróbują program u siebie i powiedzą mi szczerze, co o nim myślą.
 ```
 
 **Wariant dla firmy informatycznej (partnera):**
 
 ```text
-zgodnie z [wcześniejsza zgoda lub ustalenie kontaktu, data] piszę w sprawie SentinelAI, programu, który pokazuje zaobserwowany stan zabezpieczeń komputerów z Windows w małej firmie: jeden komputer centralny, mały Agent na każdym komputerze, dane zostają u klienta. Szukam firm informatycznych, które przeprowadzą bezpłatny pilotaż u jednego lub kilku swoich klientów i powiedzą mi, czego brakuje do codziennej pracy.
+zgodnie z [wcześniejsza zgoda lub ustalenie kontaktu, data] piszę w sprawie SentinelAI, programu do monitorowania wielu komputerów z Windows w jednej sieci lokalnej. Na komputerze centralnym widać dane z pozostałych urządzeń, na których działa Agent. Szukam firm informatycznych, które przeprowadzą bezpłatny pilotaż u jednego lub kilku swoich klientów i powiedzą mi, czego brakuje do codziennej pracy.
 ```
 
 ## Mail 2: jedno uzgodnione przypomnienie (opcjonalne)
@@ -85,7 +85,7 @@ Dzień dobry,
 dziękuję za zgodę. Krótko o pilotażu:
 
 Czym jest SentinelAI
-Program dla firm bez własnego zespołu bezpieczeństwa. Na jednym komputerze w firmie pokazuje zaobserwowany stan zabezpieczeń komputerów z Windows i to, co wymaga uwagi:
+SentinelAI to program do monitorowania wielu komputerów z Windows w jednej sieci lokalnej. Na komputerze centralnym można sprawdzić stan każdego urządzenia i zobaczyć, co wymaga uwagi.
 - czy dyski są zaszyfrowane (BitLocker), antywirus i Microsoft Defender działają, a zapora jest włączona;
 - czy aktualizacje Windows są instalowane i czy komputer czeka na ponowne uruchomienie;
 - ryzykowne ustawienia, np. wyłączona Kontrola konta użytkownika, stary protokół SMB1 albo automatyczne logowanie;

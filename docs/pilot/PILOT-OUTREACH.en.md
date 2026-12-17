@@ -9,7 +9,7 @@ Internal drafts for the owner. Use them with a named contact who has agreed to h
 ```text
 Hello [name],
 
-Thank you for agreeing to this follow-up at [previous contact and date]. I'm working on SentinelAI, a tool that helps small IT teams review selected security observations from their Windows computers and verify the outcome of fixes. A central computer keeps the telemetry within the company's network during standard pilot use.
+Thank you for agreeing to this follow-up at [previous contact and date]. I'm working on SentinelAI, an open-source tool for monitoring multiple Windows computers on one local network. From a central computer you can see when each device last reported, check for missing updates and review security alerts.
 
 Would a 20-minute demo with synthetic data help you decide whether this fits your team? I can do [two times]. If the topic is outside your plans, please let me know and I'll close the conversation.
 

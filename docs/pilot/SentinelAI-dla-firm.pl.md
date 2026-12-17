@@ -4,9 +4,9 @@
 
 ## Czym jest SentinelAI
 
-SentinelAI pilnuje bezpieczeństwa komputerów z Windows w małej firmie i w jednym miejscu pokazuje, co wymaga uwagi. Odpowiada na pytania takie jak: czy dysk jest zaszyfrowany? Czy antywirus działa poprawnie? Czy aktualizacje automatyczne są włączone i kiedy ostatnio zainstalowano aktualizacje? Czy komputer czeka na ponowne uruchomienie? Czy Microsoft Defender znalazł złośliwe oprogramowanie? Który komputer jest teraz największym ryzykiem?
+SentinelAI to program open source do monitorowania wielu komputerów z Windows w jednej sieci lokalnej. Na jednym komputerze sprawdzisz, które urządzenia mają łączność, kiedy ostatnio przesłały dane, jakie programy są na nich zainstalowane i gdzie brakuje aktualizacji.
 
-Jest przeznaczony dla firm bez własnego zespołu bezpieczeństwa. Nie zastępuje antywirusa: sprawdza, czy ochrona, którą już macie, jest włączona i działa, oraz wskazuje ryzykowne ustawienia i podejrzane zdarzenia.
+Jeśli komputer wymaga uwagi, możesz sprawdzić, czy dysk jest zaszyfrowany, czy antywirus działa i czy system czeka na ponowne uruchomienie. Przy każdym alercie zobaczysz, co go wywołało. SentinelAI współpracuje z zainstalowanym antywirusem. Sam nie skanuje plików.
 
 ## Co monitoruje
 

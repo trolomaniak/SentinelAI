@@ -153,19 +153,20 @@ namespace SentinelAI.Setup.Acceptance {
                 using (var tls = new SslStream(tcp.GetStream(), false, pinned)) {
                     try { tls.AuthenticateAsClient(target, null, (SslProtocols)protocols, false); }
                     catch (IOException error) { throw new IOException("TLS handshake failed: " + Describe(error), error); }
-                    var content = body == null ? new byte[0] : Encoding.UTF8.GetBytes(body);
                     var head = new StringBuilder();
                     head.Append(method).Append(' ').Append(path).Append(" HTTP/1.1\r\nHost: sentinelai-core\r\nConnection: close\r\n");
                     if (!String.IsNullOrEmpty(bearer)) head.Append("Authorization: Bearer ").Append(bearer).Append("\r\n");
                     if (body != null) head.Append("Content-Type: application/json\r\n");
-                    head.Append("Content-Length: ").Append(content.Length).Append("\r\n\r\n");
-                    var bytes = Encoding.ASCII.GetBytes(head.ToString());
+                    // Core can reject the route as soon as it sees the headers. Send this small
+                    // request in one TLS write so a second write cannot race the 404 and close.
+                    head.Append("Content-Length: ").Append(Encoding.UTF8.GetByteCount(body ?? "")).Append("\r\n\r\n");
+                    var bytes = Encoding.UTF8.GetBytes(head.Append(body).ToString());
                     var buffer = new byte[8192]; int total = 0, read;
                     try {
-                        tls.Write(bytes, 0, bytes.Length); tls.Write(content, 0, content.Length); tls.Flush();
+                        tls.Write(bytes, 0, bytes.Length); tls.Flush();
                         while (total < buffer.Length && (read = tls.Read(buffer, total, buffer.Length - total)) > 0) total += read;
                     } catch (IOException error) {
-                        throw new IOException("HTTP exchange failed after TLS " + tls.SslProtocol + " " + tls.CipherAlgorithm + " " +
+                        throw new IOException(method + " " + path + " failed after TLS " + tls.SslProtocol + " " + tls.CipherAlgorithm + " " +
                             (int)tls.KeyExchangeAlgorithm + " with " + total + " response bytes: " + Describe(error), error);
                     }
                     return new[] { tls.SslProtocol.ToString(), tls.CipherAlgorithm.ToString(), ((int)tls.KeyExchangeAlgorithm).ToString(), Encoding.ASCII.GetString(buffer, 0, total) };
@@ -1060,6 +1061,7 @@ function Test-SetupLocalNetwork {
         $separator = $response.IndexOf("`r`n`r`n", [StringComparison]::Ordinal)
         Assert-SetupAcceptance ($response.StartsWith('HTTP/1.1 404', [StringComparison]::Ordinal) -and $separator -gt 0 -and
             $response.Length -eq $separator + 4) ('The local-network listener served a non-Agent route: ' + $route[1])
+        Assert-SetupAcceptance ($response -match '(?im)^Cache-Control: *no-store\r?$') ('Missing no-store on the local-network refusal for ' + $route[1])
         Assert-NoSecretText $response
     }
     $loginBody = $null
