@@ -2,6 +2,8 @@
 
 ## Open-source distribution
 
+- Rewrote the root README in English for administrators evaluating two Windows PCs and contributors running the synthetic firewall example. On a clean clone of `a81caea`, the example, rule tests and solution build passed with .NET SDK 10.0.404 on Linux. The build had zero warnings and errors. The rendered README passed checks for all 41 local links and anchors, and the sample output matched the example exactly.
+
 - SentinelAI monitors multiple Windows computers on a single local network from one central computer. The English and Polish introductions now explain device status, data freshness and missing updates before security alerts.
 - On `c5ebd29`, [push CI](https://github.com/trolomaniak/SentinelAI/actions/runs/49917438092/job/153846825672) lost a TLS 1.2 connection before receiving any HTTP bytes in the forbidden-route loop. [PR CI](https://github.com/trolomaniak/SentinelAI/actions/runs/49917491546) passed on the same revision. Core can return an immediate 404 without reading the body. The acceptance client now sends each small request in one TLS write and includes the method and path in transport errors. The test also checks the no-store response header. Core and certificate checks are unchanged.
 - A local synthetic TLS 1.2 listener responding after one read saw an incomplete request with the previous client. The updated client passed 30 probes including empty and UTF-8 POST bodies. The old Windows log did not identify the exact route. Portable Setup workflow and lifecycle suites passed 171 and 241 assertions respectively.
