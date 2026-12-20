@@ -255,6 +255,16 @@ static class Test
         {
             await security.StartAsync();
             var protectedAlert = await security.CreateAlertAsync();
+            foreach (var (method, path) in new[]
+            {
+                (HttpMethod.Get, "/api/admin/license"), (HttpMethod.Post, "/api/admin/license/renew"),
+                (HttpMethod.Post, "/api/admin/license/verify"), (HttpMethod.Get, "/api/admin/license/pilot"),
+                (HttpMethod.Post, "/api/admin/license/pilot")
+            })
+            {
+                using var retired = await security.RequestAsync(path, method: method);
+                Ensure(retired.StatusCode == HttpStatusCode.NotFound, $"Retired route {method} {path} still responds.");
+            }
             var protectedRoute = $"/api/admin/alerts/{protectedAlert.AlertId:D}/explanation";
             using (var anonymous = await SendAsync(security.Client, protectedRoute))
                 Ensure(anonymous.StatusCode == HttpStatusCode.Unauthorized, "Anonymous callers can request cloud AI.");
@@ -262,7 +272,8 @@ static class Test
                 credential: $"{security.EndpointId:D}.{security.AgentCredential}"))
                 Ensure(agent.StatusCode == HttpStatusCode.Unauthorized, "An Agent credential can request administrator AI.");
             Ensure(provider.Calls == 0, "Unauthorized requests called the gateway.");
-            for (var i = 0; i < 5; i++)
+            // The limiter runs before authentication. The two rejected requests used two of five permits.
+            for (var i = 0; i < 3; i++)
             {
                 using var missing = await security.RequestAsync($"/api/admin/alerts/{Guid.NewGuid():D}/explanation");
                 Ensure(missing.StatusCode == HttpStatusCode.NotFound, "Missing alert should not reach the gateway.");
