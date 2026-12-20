@@ -4,7 +4,7 @@ SentinelAI lets one person monitor multiple Windows computers on the same local 
 
 SentinelAI is open source under the [Apache License 2.0](../LICENSE). Administrators can [build it locally](SETUP.md#build-the-development-artifact) with their own signing keys. Contributors can [exercise the rules](../CONTRIBUTING.md) with synthetic observations on Linux or Windows.
 
-The [pilot](MVP.md) is one distribution of this software. Its optional offline keys, the signing keys that authenticate packages and the permissions for hosted services serve separate purposes. The default source build needs no pilot key. The [development status](../.agent/STATUS.md) records validation.
+The [pilot](MVP.md) is one distribution of this software. Installation and monitoring require no activation. Update signatures authenticate packages. The [development status](../.agent/STATUS.md) records validation.
 
 ## Who it helps
 
@@ -24,7 +24,6 @@ One central computer runs Core, Desktop, Updater and its own Agent. Other comput
 | Priorities | Explained local endpoint/organization risk scores, plus a separate business Risk Register with owners, treatment and reviews. |
 | Reporting | Local HTML reports in the installation language, generated offline from retained data. Current posture is distinguished from period incident activity. |
 | Updates | Automatic Agent updates from Core, explicit central Setup upgrades, and optional owner-server central updates when enabled by an administrator. |
-| Pilot licensing | Signed offline key for a named company and a bounded period; monitoring continues after the pilot expires. |
 | Language | Polish and English for Desktop, both installers, Core's user-facing texts and reports. |
 
 ## Boundaries of the offer
@@ -33,12 +32,12 @@ One central computer runs Core, Desktop, Updater and its own Agent. Other comput
 - Vulnerability matching needs signed owner data and covers a curated product list. An absent match or an absent feed does not establish that software is current or safe.
 - Security event access and auditing depend on Windows permissions and domain policy. Coverage and observation times matter when interpreting results.
 - [Risk history](RISK-HISTORY.md) uses retained measurements. A multi-tenant MSP service, Linux/macOS Agents and enterprise availability guarantees are outside the delivered pilot.
-- Assistive cloud AI requires separate configuration, entitlement, session consent and an explicit request. It neither decides detections nor changes endpoints. The pilot's local value does not depend on AI.
+- Assistive cloud AI requires separate configuration, session consent and an explicit request. It neither decides detections nor changes endpoints. The pilot's local value does not depend on AI.
 - Local monitoring is available independently of a service subscription. The source license grants no access to hosted infrastructure or signing credentials.
 
 ## Pilot delivery and validation
 
-The owner builds the two installers with the explicitly provisioned public trust and contact details, delivers the signed pilot key separately and makes checksums available through the trusted distribution channel. Installer Authenticode signing and public release hosting are not supplied by the repository.
+The owner builds the two installers with the explicitly provisioned public trust and makes checksums available through the trusted distribution channel. Installer Authenticode signing and public release hosting are not supplied by the repository.
 
 Before a customer deployment, record the results for that exact release using the [two-computer checklist](pilot/PILOT-TEST-CHECKLIST.md). Native CI and portable tests provide complementary evidence; neither is a recorded Windows 10/11 customer-network trial. Pilot validation should capture installation effort, useful and confusing findings, report usefulness, support needs and the customer's willingness to continue.
 

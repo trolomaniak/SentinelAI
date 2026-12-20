@@ -333,6 +333,7 @@ jobs:
             ./scripts/publish-pilot-release-windows.ps1 -Version 1.0.0 -KeyId dev-ci-setup `
               -UpdateSigningPrivateKey (Join-Path $keys 'dev-ci-setup.private.pem') `
               -UpdatePublicKeyPath (Join-Path $keys 'dev-ci-setup.public.pem') `
+              -PilotContactCompany 'Example Pilot Company' -PilotContactEmail 'pilot@example.invalid' `
               -UpdateServerUrl 'https://updates.example.invalid/sentinelai/pilot' `
               -OutputDirectory $release
             # Every listed file matches its checksum, and nothing else is in the release.

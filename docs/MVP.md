@@ -17,7 +17,6 @@ The pilot lets small companies monitor multiple Windows computers on one local n
 | Agent connection | TLS 1.3, or TLS 1.2 only when Windows 10 lacks TLS 1.3, with AEAD cipher suites only; Agents trust Core only by the exact certificate fingerprint delivered with the enrollment code | MVP-1 |
 | Adding computers | One-use enrollment codes created in Desktop; a separate Agent installer, interactive or silent with a code file | MVP-2 |
 | Removing | Uninstall entries in Windows Apps for the Agent and the central installation; "Remove computer" in Desktop | MVP-2 |
-| License | Free signed pilot key, verified offline, valid for a chosen 1–365 days (typically 30–90), with no endpoint limit and no license server | MVP-3 |
 | Pilot end | Monitoring continues; Desktop asks the company to get in touch and offers uninstallation | MVP-3 |
 | Documentation | For the business and for IT, in Polish and English, plus a release script with checksums and a two-computer test checklist | MVP-4 |
 | Single delivery | The two installers are the only packages; no browser dashboard or manual installation | MVP-5 |
@@ -48,25 +47,17 @@ The pilot lets small companies monitor multiple Windows computers on one local n
 - One Agent per computer: Agent Setup refuses the central computer and any computer with an Agent already.
 - Details: [Setup](SETUP.md#adding-computers-enrollment-codes-and-agent-setup).
 
-## Pilot license (MVP-3)
-
-- The owner creates a key pair once with `tools/pilot-license keygen` (outside every repository) and builds the full Setup with the public key and the company's contact details. For each company: `tools/pilot-license issue --customer "<company>" --days 30` prints the key to send, for example by e-mail.
-- A fresh central Setup asks for the key first and checks it on the computer before installing anything; Core verifies it again and stores it. The Agent Setup needs no key.
-- Desktop → **Settings** → **Pilot license** shows the customer, expiry and days left and takes a new key to extend or replace the pilot.
-- From seven days before the end, Desktop shows "Pilot ends in N days — contact us" with the contact details. After the end, all monitoring continues and Desktop shows a notice with the contact details and **Uninstall SentinelAI** (Setup's uninstall flow, data kept unless DELETE is typed). Both can be hidden until sign-out.
-- Details: [Licensing](LICENSING.md#pilot-license-key-mvp-3).
-
 ## Documentation and release (MVP-4)
 
 - Customer documents in `docs/pilot/`, equivalent in Polish and English, checked against the implementation:
   - for the business: [SentinelAI dla firm](pilot/SentinelAI-dla-firm.pl.md), [SentinelAI for business](pilot/SentinelAI-for-business.en.md);
   - for IT: [przewodnik IT](pilot/SentinelAI-przewodnik-IT.pl.md), [IT guide](pilot/SentinelAI-IT-guide.en.md).
 - `scripts/publish-pilot-release-windows.ps1` builds both installers and writes one new release folder, ready to upload. The business documents in it carry the contact details given to the script instead of their placeholder line:
-  - inputs: the owner's update signing key (outside every repository, used only to sign and never copied), the update public key, the pilot public keys and the contact details. The pilot license private key is never an input;
+  - inputs: the owner's update signing key (outside every repository, used only to sign and never copied), the update public key and contact details for the business documents.
   - output: `SentinelAI-Setup.exe`, `SentinelAI-Agent-Setup.exe`, the four documents and `SHA256SUMS.txt` (sha256sum format), and nothing else.
   - Windows CI runs it with development keys, and the native Setup and Agent Setup acceptance test its installers.
 - [Pierwsze maile do firm](pilot/PILOT-OUTREACH.pl.md) (internal, Polish): consent-first outreach templates for the first pilot companies; never part of a release.
-- [Pilot test checklist](pilot/PILOT-TEST-CHECKLIST.md) (internal): central installation, adding a second computer, an alert, a pilot key near and after its end, removing a computer, and both uninstalls, on one Windows 10 and one Windows 11 computer in one network.
+- [Pilot test checklist](pilot/PILOT-TEST-CHECKLIST.md) (internal): central installation, adding a second computer, an alert, operation without activation, removing a computer, and both uninstalls, on one Windows 10 and one Windows 11 computer in one network.
 
 ## Detection on every Windows (MVP-6)
 
@@ -79,7 +70,6 @@ The pilot lets small companies monitor multiple Windows computers on one local n
 - The installers are not code-signed for the pilot because of the cost. Windows SmartScreen warns on first run. Smart App Control or a company antivirus/EDR may block unsigned programs. Do not attach the installer to e-mails: link to a download page over HTTPS that publishes SHA-256 checksums, or install together with the company.
 - Vulnerability data covers a curated list of common business programs and Windows client releases, and comes only from the owner (downloaded with updates or imported in Desktop). Without it no vulnerabilities are shown. SentinelAI patches nothing (TASK-030).
 - Desktop runs only on the central computer. The local-network listener serves Agent routes only.
-- The existing seven-day lease licensing and `cloud/license-api` remain for later commercial licensing (TASK-041).
 - The pilot is not independently security-audited (TASK-043) and makes no compliance claims (TASK-044).
 - Pilot releases are signed with the owner's own update key in the existing `development` trust environment (key IDs `dev-…`); Setup, the worker and the Updater accept nothing else (owner decision of 2026-10-26). A production signing environment is later work.
 - Agents must be in the central computer's subnet: the firewall rule allows only the local subnet on the Domain and Private profiles.

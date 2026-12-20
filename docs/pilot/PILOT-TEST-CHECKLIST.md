@@ -4,30 +4,26 @@ Run this checklist for every pilot release before it is sent to a company. Use a
 
 ## 0. Build and prepare a local release
 
-- [ ] In the clean checkout used for the Windows build, record the full commit from `git rev-parse HEAD` and confirm it equals the freshly fetched `origin/main`. Record the release version, build time in UTC, channel, update key ID, public update key fingerprint and pilot public key ID. Use the same package for both test computers.
-- [ ] Build the release on the owner's Windows build computer with `scripts/publish-pilot-release-windows.ps1`, using the owner's update signing key and pilot public key, and `-UpdateServerUrl` with the owner's update server. Keep both private keys outside every repository and off the test computers.
+- [ ] In the clean checkout used for the Windows build, record the full commit from `git rev-parse HEAD` and confirm it equals the freshly fetched `origin/main`. Record the release version, build time in UTC, channel, update key ID, public update key fingerprint. Use the same package for both test computers.
+- [ ] Build the release on the owner's Windows build computer with `scripts/publish-pilot-release-windows.ps1`, using the owner's update signing key, the matching public update key, contact information for the documents and `-UpdateServerUrl` with the owner's update server. Keep the private signing key outside every repository and off the test computers.
 - [ ] The release folder holds exactly these files:
   - `SentinelAI-Setup.exe` and `SentinelAI-Agent-Setup.exe`;
   - `SentinelAI-Setup.manifest.json`, the signed manifest for the update server;
   - the four documents, whose business versions show the contact details given to the script instead of placeholders;
   - `SHA256SUMS.txt`.
-- [ ] Issue test pilot keys with `tools/pilot-license issue`, using a test customer name:
-  - 30 days, starting today;
-  - one that ends in 5 days: `--start` 25 days ago with `--days 30`;
-  - one that has already ended, for the Setup refusal test only: `--start` 31 days ago with `--days 30`. Core and Desktop refuse an expired key too.
 - [ ] Keep an Agent Setup with a lower version, signed with the same key, outside the release folder: the previous release's `SentinelAI-Agent-Setup.exe`, or one built with `scripts/publish-setup-windows.ps1 -Product Agent -Version <lower version>` and the same keys.
 - [ ] Check every release file with `Get-FileHash -Algorithm SHA256` against `SHA256SUMS.txt`. Transfer the exact files to A and B through the agreed private channel and repeat the checksum check there. Record the SHA-256 digest of each installer on both computers.
-- [ ] Record the publisher signature status of both installers from `Get-AuthenticodeSignature`. Record package and manifest signature verification separately using the owner's update trust. Windows CI uses temporary development keys and test license/contact data. Keep those CI artifacts as build evidence.
+- [ ] Record the publisher signature status of both installers from `Get-AuthenticodeSignature`. Record package and manifest signature verification separately using the owner's update trust. Windows CI uses temporary development keys and test contact data. Keep those CI artifacts as build evidence.
 - [ ] If the owner has published the package, download it over the owner's HTTPS distribution channel on A and B and repeat the checks. The local acceptance can start from the verified private copy.
 
 ## 1. Central installation on A
 
 - [ ] Set the network on A to **Private**.
 - [ ] Run `SentinelAI-Setup.exe`. SmartScreen warns; **More info → Run anyway**, then approve UAC.
-- [ ] A tampered key and the ended key are refused (`SETUP-PILOT-KEY`, `SETUP-PILOT-EXPIRED`), and nothing is installed (no `%ProgramFiles%\SentinelAI`, no services).
-- [ ] Enter the 30-day key, create the administrator, keep local-network access selected and install. Setup reports success.
+- [ ] Verify that Setup goes directly to administrator setup without asking for an activation key.
+- [ ] Create the administrator, keep local-network access selected and install. Setup reports success.
 - [ ] Open Desktop from **Start → SentinelAI** and sign in. **Devices** shows A with a fresh heartbeat and inventory.
-- [ ] **Settings → Pilot license** shows the test customer, the expiry date and 30 days left.
+- [ ] Settings opens without a renewal button or an expiry notice.
 - [ ] **Settings → Local network** shows A's addresses, port 5443, the fingerprint and that Agents can connect.
 - [ ] `Get-NetFirewallRule -Name SentinelAI-Core-LocalNetwork` shows an inbound rule for the Domain and Private profiles, and `Get-NetFirewallRule -Name SentinelAI-Core-LocalNetwork | Get-NetFirewallAddressFilter` shows the remote address LocalSubnet.
 - [ ] Windows **Settings → Apps** lists **SentinelAI**.
@@ -78,16 +74,9 @@ Run this on B; do it once on Windows 10 and once on Windows 11 across releases (
   - no alert for B names the SentinelAI task.
 - [ ] Once per release cycle, do not start the task: install the lower version again (as in the first step) and check that B updates by itself within two hours.
 
-## 5. Pilot key near and after the end
+## 5. Restart without activation
 
-These steps move A's clock forward. Core never lets its time go backwards, so A's pilot dates stay shifted by that amount: do this only on test computers.
-
-- [ ] In **Settings → Pilot license**, enter the key ending in 5 days. The shell notice says "Pilot ends in 5 days — contact us" with the contact details.
-- [ ] **Hide until sign-out** hides it, and it comes back after signing out and in.
-- [ ] Set A's clock 6 days ahead and sign in again. Check that:
-  - the ended notice is shown with the contact details and **Uninstall SentinelAI**;
-  - Devices, Alerts and Risk still update (B keeps reporting).
-- [ ] Set A's clock back to the real time, restart A and sign in: the pilot is still ended. Leave it ended for step 7.
+- [ ] Restart A, sign in again and confirm that B reports fresh data. Check that the session preference for cloud AI is off.
 
 ## 6. Removing B
 
@@ -101,10 +90,10 @@ These steps move A's clock forward. Core never lets its time go backwards, so A'
 ## 7. Uninstalling the central installation
 
 - [ ] Uninstall with data kept:
-  1. With the pilot ended (step 5), select **Uninstall SentinelAI** in Desktop. Desktop closes, and UAC appears.
+  1. Close Desktop and choose SentinelAI → **Uninstall** in Windows Settings → Apps. Approve UAC.
   2. Setup opens with **Uninstall** selected and **Keep security history and protected configuration** checked. Select **Continue**.
   3. Check that the services, the firewall rule and `%ProgramFiles%\SentinelAI` are gone, and that `%ProgramData%\SentinelAI\Core\sentinelai.db` remains.
-- [ ] Sign in to Windows on A with a different administrator account than the one that installed SentinelAI, and run the same `SentinelAI-Setup.exe` again: it offers **Repair**. Repair, sign in, and check that the history and the ended pilot are still there. Enter the 30-day key: the pilot is active again (with fewer days left, because of step 5).
+- [ ] Sign in to A as another Windows administrator. Run the same Setup, choose **Repair**, sign in and check the retained history.
 - [ ] Check that no folder names a Windows account: `icacls "%ProgramFiles%\SentinelAI" /T` and `icacls "%ProgramData%\SentinelAI" /T` list only `BUILTIN\Administrators`, `NT AUTHORITY\SYSTEM`, the service accounts and, for Desktop, `BUILTIN\Users`.
 - [ ] Uninstall with data removed:
   1. Uninstall again from **Settings → Apps → SentinelAI**.
@@ -115,11 +104,11 @@ These steps move A's clock forward. Core never lets its time go backwards, so A'
 
 Do it once on Windows 10 and once on Windows 11 across releases. The owner operates the update server and approves uploads before this part of acceptance.
 
-- [ ] On A, install an older full Setup built with the same keys and the same `-UpdateServerUrl` (the previous release, or one built with a lower version), with the 30-day key.
+- [ ] On A, install an older full Setup built with the same keys and the same `-UpdateServerUrl` (the previous release, or one built with a lower version).
 - [ ] Upload this release's `SentinelAI-Setup.manifest.json` to `<URL>/SentinelAI-Setup.manifest.json` and `SentinelAI-Setup.exe` to `<URL>/<version>/SentinelAI-Setup.exe`.
 - [ ] Desktop → **Settings → Updates** shows the server and "Off". `Get-ScheduledTask -TaskPath '\SentinelAI\' -TaskName 'SentinelAI Update' | Select-Object State, @{n='User';e={$_.Principal.UserId}}` shows Ready, SYSTEM.
 - [ ] Turn on **Check the provider's update server**; **Install downloaded updates automatically at night** is checked. Select **Check now**, then **Refresh updates**: within a few minutes the status says this version is downloaded and installs tonight.
-- [ ] Keep Desktop open and run `Start-ScheduledTask -TaskPath '\SentinelAI\' -TaskName 'SentinelAI Update'` in an elevated PowerShell (instead of waiting for the night). Desktop closes. Within about five minutes **Settings → Apps → SentinelAI** shows this version. Open Desktop: history, devices and the pilot key are kept, Updates says up to date and checking is still on.
+- [ ] Keep Desktop open and run `Start-ScheduledTask -TaskPath '\SentinelAI\' -TaskName 'SentinelAI Update'` in an elevated PowerShell (instead of waiting for the night). Desktop closes. Within about five minutes **Settings → Apps → SentinelAI** shows this version. Open Desktop: history and devices are kept, Updates says up to date and checking is still on.
 - [ ] Once per release cycle, with automatic installation off and a newer build on the server: **Install now** asks for administrator approval, Desktop closes and Setup opens with **Upgrade** selected.
 - [ ] Uninstall with data removed. The task `\SentinelAI\SentinelAI Update` is gone.
 

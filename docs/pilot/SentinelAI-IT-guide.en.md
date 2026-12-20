@@ -6,7 +6,7 @@
 
 | Component | Where it runs | What it does |
 | --- | --- | --- |
-| **Core** | Central computer, Windows service `SentinelAICore` ("SentinelAI Local Core"), account `NT SERVICE\SentinelAICore`, delayed automatic start | Receives Agent data, evaluates the rules and vulnerabilities, keeps alerts, risk, the risk register and the pilot license, serves Desktop. |
+| **Core** | Central computer, Windows service `SentinelAICore` ("SentinelAI Local Core"), account `NT SERVICE\SentinelAICore`, delayed automatic start | Receives Agent data, evaluates the rules and vulnerabilities, stores alerts, scores and the risk register, and serves Desktop. |
 | **Desktop** | Central computer only, runs as the signed-in Windows user | The operator workspace. Sign in with your individual SentinelAI account. Its Administrator, Technician or Reader role determines the workspaces and actions available to you. |
 | **Agent** | Every computer, including the central one; Windows service `SentinelAIAgent` ("SentinelAI Endpoint Agent"), account `NT AUTHORITY\LocalService`, automatic start | Reads the computer's inventory, security settings, security status and selected Windows events and sends them to Core. It writes only its own state files and never changes Windows settings or your files. |
 | **Updater** | Installed with Core and with each Agent | Public-only package verification client. During installation, upgrade and repair, Setup verifies the signed packages with its own embedded copy. On the other computers the scheduled task `\SentinelAI\SentinelAI Agent Update` runs it as SYSTEM to install a newer Agent (section 8). It does not download anything. |
@@ -15,15 +15,15 @@
 
 | Location | Contents |
 | --- | --- |
-| `%ProgramFiles%\SentinelAI\{Core,Agent,Desktop,Updater}` | Program code of the central installation, writable only by Administrators and SYSTEM (see section 10). `Core\pilot-license` holds the pilot public keys and the contact details. |
-| `%ProgramData%\SentinelAI\Core` | Core's SQLite database `sentinelai.db`, configuration and ownership receipts. The database holds operator accounts with hashed passwords and protected MFA material, devices, alerts and the pilot key. |
+| `%ProgramFiles%\SentinelAI\{Core,Agent,Desktop,Updater}` | Program code of the central installation, writable only by Administrators and SYSTEM (see section 10). |
+| `%ProgramData%\SentinelAI\Core` | Core's SQLite database `sentinelai.db`, configuration and ownership receipts. The database holds operator accounts with hashed passwords and protected MFA material, devices, alerts. |
 | `%ProgramData%\SentinelAI\Agent` | The central computer's Agent: enrollment state and its credential, protected with the LocalService account's DPAPI. |
 | `%ProgramData%\SentinelAI\Setup` | Setup's pinned public trust key and ownership receipt. No passwords or tokens. |
 | `%ProgramFiles%\SentinelAI Setup\SentinelAI-Setup.exe` | Installed copy of Setup, run by **Uninstall** of **SentinelAI** in Windows **Settings → Apps → Installed apps** (Windows 10: **Apps & features**). |
 | `%ProgramFiles%\SentinelAI Agent\…`, `%ProgramData%\SentinelAI Agent\…` | On the other computers: the Agent, the Updater, the installed copy of Agent Setup, the Agent's configuration and DPAPI-protected credential. |
 | `LocalMachine\My`, certificate with the friendly name "SentinelAI Core local network" (subject: the computer name) | Core's own TLS certificate for the local network. Its private key is non-exportable and usable only by Core's service account, SYSTEM and Administrators. |
 
-Core stores observations on the central computer. Pilot license verification is offline, and Agents update from Core. Optional outbound connections include update downloads, configured notifications and an administrator's manual ticket handoff. Their destinations and data differ, so review each integration in Desktop before enabling it.
+Core stores observations on the central computer. Agents update from Core. Optional outbound connections include update downloads, configured notifications and an administrator's manual ticket handoff. Their destinations and data differ, so review each integration in Desktop before enabling it.
 
 **Windows settings Setup changes for the Agent**
 
@@ -66,10 +66,10 @@ Uninstalling the Agent or the central installation removes the Security log acce
 2. **Run `SentinelAI-Setup.exe`.** The installer is not code-signed, so Windows SmartScreen shows **Windows protected your PC**. Select **More info**, check the file name, then select **Run anyway**. Approve the administrator (UAC) prompt.
 3. **Choose the language** under **Język / Language** at the top of the window; Windows' language is the default. Desktop, reports and the texts Core writes use it. An administrator can change it later in Desktop → **Settings → Language** (it applies when Desktop next starts).
 4. **Wait** while Setup verifies its embedded packages and checks the computer. On a computer that already has this SentinelAI installation, Setup offers Repair, Upgrade or Uninstall instead. Partial or unrecognized installation state is refused (support code `SETUP-OWNERSHIP`).
-5. **Enter the pilot key** you received. Setup checks it on the computer, offline, before installing anything. A malformed, foreign or expired key is refused with support code `SETUP-PILOT-KEY` or `SETUP-PILOT-EXPIRED`.
+5. **Check the Setup screen.** Installation requires no activation key.
 6. **Create the SentinelAI administrator:** a username and a password of 15–1024 characters. This account signs in to Desktop; it is not a Windows account.
 7. **Keep "Allow Agents on other computers in this local network to connect" selected.** Clearing it makes a local-only installation that monitors only the central computer.
-8. **Select Install SentinelAI.** Setup creates Core's certificate, installs Core, creates the administrator, starts Core and adds the firewall rule, stores the pilot key, installs and enrolls the central computer's own Agent, then installs Desktop, the Updater and the Start menu shortcut. If a step fails, Setup reports the failure and does not report success. The exceptions are the pilot key and the language: if Core cannot store them, installation completes and Setup asks you to set them in Desktop.
+8. **Select Install SentinelAI.** Setup creates Core's certificate, installs Core, creates the administrator, starts Core and adds the firewall rule, installs and enrolls the central computer's own Agent, then installs Desktop, the Updater and the Start menu shortcut. If a step fails, Setup reports the failure and does not report success.If Core cannot save the language preference, select it in Desktop Settings.
 9. **Open Desktop** from Setup or **Start → SentinelAI** and sign in. **Devices** shows the central computer.
 
 Create individual accounts in **Accounts and sessions**. The first administrator can enable MFA using the sign-in screen. New operators enroll a TOTP authenticator and save their single-use recovery codes at first sign-in. Keep the owner's recovery codes available outside the central computer if the owner uses MFA. After migrating Core, the owner uses their password and an unused recovery code to recover access and set up MFA again.
@@ -160,15 +160,11 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
   3. **Keep security history and protected configuration** is checked by default. Uninstall then removes the services, the firewall rule, the program files and the shortcut, and keeps the database, the configuration and Core's certificate. A later Setup of the same release line restores the installation with the same identity, and the existing Agents trust it again.
   4. To delete the data as well, clear the checkbox and type **DELETE**. This also deletes Core's certificate and key; existing Agents can then never connect again.
 
-  Any Windows administrator account can run maintenance, not only the one that installed SentinelAI. Desktop's **Uninstall SentinelAI** button, shown when the pilot has ended, opens the same Setup flow and closes Desktop.
+  Any Windows administrator account can run maintenance, not only the one that installed SentinelAI.
 
-## 7. Pilot key and its expiry
+## 7. After the pilot
 
-- The key is a signed text the vendor sends you. It holds the company name and the start and end dates, and is verified offline against the public keys built into this release. It has no computer limit and no installation binding.
-- Setup asks for it during the central installation. Desktop → **Settings → Pilot license** shows the customer, the expiry date and the days left, and accepts a new key to extend or replace the current one.
-- Core checks the key when it is entered and every time its status is read, using its own record of time, so turning the clock back does not extend the pilot.
-- Seven days before the end, Desktop shows "Pilot ends in N days — contact us". After the end, **all monitoring continues**, and Desktop shows a notice with the vendor's contact details and an **Uninstall SentinelAI** button. Both notices can be hidden until sign-out.
-- The pilot key never switches security functions off and grants no cloud features.
+Monitoring continues without a time limit. To remove the installation, follow section 6.
 
 ## 8. Updates and repair
 
@@ -179,7 +175,7 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
   - With it off, or at any time, select **Install now**: Windows asks for administrator approval, Desktop closes and Setup opens with **Upgrade** selected.
   - Silent upgrade for deployment tools: `SentinelAI-Setup.exe /upgrade /quiet` (exit code 0 upgraded, 13 nothing to upgrade, 14 Desktop is running, 15 failed and the previous version restored, 16 run Setup interactively to recover).
 - Otherwise the vendor provides a newer `SentinelAI-Setup.exe` from the same release line, signed with the same key.
-- To **upgrade**, close Desktop, run the newer Setup on the central computer and choose **Upgrade**. Setup verifies the signed package, replaces Core, the central computer's Agent, Desktop and the Updater together, and restores the previous version automatically if the new one does not start healthy. Data, the administrator account, enrollments, the pilot key and Core's certificate are kept.
+- To **upgrade**, close Desktop, run the newer Setup on the central computer and choose **Upgrade**. Setup verifies the signed package, replaces Core, the central computer's Agent, Desktop and the Updater together, and restores the previous version automatically if the new one does not start healthy. Data, the administrator account, enrollments and Core's certificate are kept.
 - To **repair**, run the same version of Setup and choose **Repair**. This also recreates the firewall rule if it was removed or changed.
 - An older Setup can only uninstall; it cannot downgrade.
 - An installation made by an earlier Setup also gave the Windows account that installed it full control of Core's folders. The first upgrade, repair or uninstall, run by any administrator, removes that access.
@@ -245,7 +241,6 @@ Codes are valid for at most 7 days, so issue them shortly before deployment, and
 - **Minimal data.**
   - Only fixed, listed values and event fields are collected.
   - Passwords, file contents, script text and user names are never collected.
-- **Offline pilot license.** The license is verified offline with public keys; monitoring never depends on it.
 - **Limitations.**
   - This is pilot software without an independent security audit or certifications.
   - The installers are not code-signed.

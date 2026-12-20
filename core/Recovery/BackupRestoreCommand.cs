@@ -202,7 +202,7 @@ internal static class BackupRestoreCommand
                 catch (Exception error) when (error is IOException or InvalidDataException or SqliteException)
                 { currentHealthy = false; }
             }
-            await PrepareDatabaseAsync(stagedDatabase, database, currentHealthy, request.Mode, manifest.CreatedUtc,
+            await PrepareDatabaseAsync(stagedDatabase, database, currentHealthy, request.Mode,
                 key, environment.KeyProtection, cancellationToken);
             _ = await CoreBackupDatabase.InspectAsync(stagedDatabase, cancellationToken);
             var originals = await DescribeOriginalsAsync(database, root, cancellationToken);
@@ -324,7 +324,7 @@ internal static class BackupRestoreCommand
     }
 
     private static async Task PrepareDatabaseAsync(string staged, string current, bool currentHealthy, string mode,
-        DateTimeOffset archiveCreatedUtc, byte[] key,
+        byte[] key,
         IBackupKeyProtection protection, CancellationToken cancellationToken)
     {
         if (!protection.IsSupported) throw new PlatformNotSupportedException();

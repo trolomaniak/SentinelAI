@@ -30,12 +30,12 @@ Core settings under `SentinelAI:Ai`:
 | `GatewayCredentialPath` | Absolute private file containing exactly 43 base64url characters (random 256-bit credential), without a newline |
 | `TimeoutSeconds` | Complete gateway request timeout, 1–60 seconds; default 15 |
 
-Absent Core AI settings disable cloud requests. Provision the credential's digest on the gateway; keep raw credentials out of source, arguments, logs and shared artifacts. Unix files must be private to the account; Windows requires operator-provisioned account-restricted ACLs. Do not configure a provider key on Core. New cloud AI requires a currently permitted signed `cloud_ai` feature; Safe Mode preserves local alerts while withholding this cloud feature.
+Absent Core AI settings disable cloud requests. Provision the credential's digest on the gateway; keep raw credentials out of source, arguments, logs and shared artifacts. Unix files must be private to the account; Windows requires operator-provisioned account-restricted ACLs. Do not configure a provider key on Core.
 
 ## API and failures
 
 - Gateway `POST /api/ai/alerts/explain` requires its separate bearer, secure transport outside loopback, strict bounded context and rate/concurrency limits.
-- Core `POST /api/admin/alerts/{alertId}/explanation` requires an administrator token, secure transport, a supported stored alert and `cloud_ai` entitlement. It accepts no body/context/destination overrides and is rate limited.
+- Core `POST /api/admin/alerts/{alertId}/explanation` requires an administrator token, secure transport and a supported stored alert. It accepts no body/context/destination overrides and is rate limited.
 - Responses are uncached. Success contains `label: "AI assistive analysis"` and structured `analysis`, with no credentials or provider error bodies.
 - Configuration, timeout, network and malformed-response failures produce generic unavailable results. Desktop permits another explicit request while local details and status controls continue working; it never retries automatically. Sign-out, navigation and stale responses cannot restore obsolete AI content.
 

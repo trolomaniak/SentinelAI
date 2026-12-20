@@ -6,7 +6,7 @@ namespace SentinelAI.Desktop.Foundation;
 
 public enum AiExplanationState
 {
-    NoAlert, Unsupported, AvailabilityUnknown, Disabled, NotRequested, Requesting, Ready, Unavailable
+    NoAlert, Unsupported, Disabled, NotRequested, Requesting, Ready, Unavailable
 }
 
 /// <summary>Read-only assistive analysis owned by the current alert and authenticated workspace.</summary>

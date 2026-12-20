@@ -45,10 +45,8 @@ Alerty powstają dla ryzykownych ustawień, wykryć i poważnych podatności. Po
 
 ## Warunki pilotażu
 
-- **Bezpłatnie** w okresie pilotażu.
-- **Na czas określony:** klucz pilotażowy jest ważny przez uzgodniony okres, zwykle od 30 do 90 dni. Desktop pokazuje, ile dni zostało, i przypomina o końcu na siedem dni wcześniej.
+- **Bez opłat i aktywacji.** Program jest dostępny na licencji Apache 2.0.
 - **Bez limitu** liczby komputerów.
-- **Po zakończeniu pilotażu:** całe monitorowanie działa dalej. Desktop wyświetla komunikat z prośbą o kontakt i naszymi danymi kontaktowymi oraz przycisk **Odinstaluj SentinelAI**. Odinstalowanie zachowuje dane, chyba że wyraźnie wybierzecie ich usunięcie. Nowy klucz w każdej chwili przedłuża pilotaż.
 
 ## Wymagania
 
@@ -59,7 +57,7 @@ Alerty powstają dla ryzykownych ustawień, wykryć i poważnych podatności. Po
 
 ## Jak zacząć w trzech krokach
 
-1. **Zainstaluj na komputerze centralnym.** Pobierz pliki, sprawdź je zgodnie z przewodnikiem IT, uruchom `SentinelAI-Setup.exe`, wybierz język, wpisz klucz pilotażowy i utwórz konto administratora SentinelAI.
+1. **Zainstaluj na komputerze centralnym.** Pobierz pliki, sprawdź je zgodnie z przewodnikiem IT, uruchom `SentinelAI-Setup.exe`, wybierz język i utwórz konto administratora SentinelAI.
 2. **Dodaj pozostałe komputery.** W Desktopie otwórz **Urządzenia → Dodaj komputery** i utwórz po jednym kodzie na komputer. Na każdym komputerze uruchom `SentinelAI-Agent-Setup.exe` i wklej jego kod.
 3. **Przejrzyj wyniki.** W Desktopie zobacz **Urządzenia**, **Alerty** i **Ryzyko**, a w sekcji **Raporty** wygeneruj raport.
 
@@ -85,6 +83,6 @@ Alerty powstają dla ryzykownych ustawień, wykryć i poważnych podatności. Po
 
 **Co jeśli komputer centralny jest wyłączony?** Agenci próbują się z nim łączyć i znowu przekazują dane, gdy wróci. Desktop pokazuje, kiedy każdy komputer ostatnio się zgłosił.
 
-**Co się stanie po zakończeniu pilotażu?** Monitorowanie działa dalej. Desktop prosi o kontakt i oferuje odinstalowanie.
+**Co się stanie po zakończeniu pilotażu?** Monitorowanie działa dalej. Program można usunąć w ustawieniach aplikacji systemu Windows.
 
 **Jak usunąć SentinelAI?** Usuń każdy komputer w Desktopie i odinstaluj **SentinelAI Agent** w **Ustawienia → Aplikacje** systemu Windows. Na komputerze centralnym odinstaluj SentinelAI w ten sam sposób; dane zostają, chyba że wpiszesz **DELETE**, aby je usunąć.

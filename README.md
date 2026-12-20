@@ -43,7 +43,7 @@ Closing Desktop leaves the services running. Desktop connects to Core on the cen
 
 Use two Windows 11 x64 test PCs on the same local subnet, with administrator access on both. The pilot also supports Windows 10 22H2 x64. Choose a central PC that stays on while the other computers report.
 
-1. **Build both installers.** Follow the [Windows build guide](docs/SETUP.md#build-the-development-artifact) to create `SentinelAI-Setup.exe` and `SentinelAI-Agent-Setup.exe`. The default build uses your own development signing keys and requires no pilot key. Keep private signing keys outside the repository and distribute only the installers.
+1. **Build both installers.** Follow the [Windows build guide](docs/SETUP.md#build-the-development-artifact) to create `SentinelAI-Setup.exe` and `SentinelAI-Agent-Setup.exe`. The default build uses your own development signing keys. Keep private signing keys outside the repository and distribute only the installers.
 2. **Set up the central PC.** Run `SentinelAI-Setup.exe`, keep local network access enabled, and create the first administrator account. Sign in to Desktop and confirm that the central PC appears in **Devices**.
 3. **Create an enrollment code.** In **Devices → Add computers**, choose a computer name the second PC can resolve or a stable IPv4 address. Create one code and transfer it privately. It contains the address and certificate fingerprint that the Agent uses to identify Core.
 4. **Connect the second PC.** Run `SentinelAI-Agent-Setup.exe` on that PC and enter the code. Each code works once.
@@ -100,4 +100,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for a first test case and the pull reques
 
 ## License
 
-SentinelAI is open source under the [Apache License 2.0](LICENSE). The [optional pilot key and cloud service permissions](docs/LICENSING.md) are separate from the source license.
+SentinelAI is open source under the [Apache License 2.0](LICENSE). No activation key or subscription is required. [Cloud AI](docs/AI.md) uses separately configured service credentials.

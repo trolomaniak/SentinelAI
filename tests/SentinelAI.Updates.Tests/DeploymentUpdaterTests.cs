@@ -41,7 +41,7 @@ internal static class DeploymentUpdaterTests
             Ensure(result.Status == UpdateInstallStatus.Installed && result.Version == "2.0.0", "A healthy signed whole deployment commits its version.");
             Ensure(service.Stops == 1 && service.Starts.SequenceEqual(["candidate"]), "Services only start after all four candidate components replace the old root.");
             Ensure(HasGeneration(fixture.Target, "candidate"), "Core, Agent, Desktop, Updater and their companion files advance together.");
-            Ensure(Equal(data, Snapshot(fixture.Data)), "Upgrade preserves SQLite, installation identity, enrollment, DPAPI/configuration and license bytes outside code.");
+            Ensure(Equal(data, Snapshot(fixture.Data)), "Upgrade preserves SQLite, installation identity, enrollment, DPAPI/configuration and other retained data outside code.");
             Ensure(File.ReadAllBytes(Path.Combine(fixture.Target, TransactionalUpdater.ReceiptFileName)).SequenceEqual(package.Document), "A healthy deployment stores its signed receipt.");
             Ensure(!File.Exists(fixture.Journal) && !fixture.WorkDirectories.Any(), "A committed deployment cleans the whole-code backup and journal.");
 
@@ -117,7 +117,7 @@ internal static class DeploymentUpdaterTests
             var result = await updater.RepairAsync(package.Document, package.Path, fixture.Policy(), fixture.Target, service);
             Ensure(result.Status == UpdateInstallStatus.Installed && result.Version == "1.0.0", "Explicit same-version repair accepts a missing owned component directory.");
             Ensure(HasGeneration(fixture.Target, "repaired") && service.Starts.SequenceEqual(["repaired"]), "Repair restores the missing executable and coherent code for every component.");
-            Ensure(Equal(data, Snapshot(fixture.Data)), "Repair preserves identity, SQLite, DPAPI/configuration and license state.");
+            Ensure(Equal(data, Snapshot(fixture.Data)), "Repair preserves identity, SQLite, DPAPI/configuration and other retained data.");
         }
 
         // A signed installed receipt authorizes only the same authenticated release claims, not arbitrary code at that version.
@@ -430,7 +430,7 @@ internal static class DeploymentUpdaterTests
             if (OperatingSystem.IsWindows()) Directory.CreateDirectory(Root);
             else Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             WriteCode(Target, "previous");
-            foreach (var path in new[] { "Core/sentinelai.db", "installation-id", "Agent/endpoint-id", "Agent/enrollment-state", "Agent/event-checkpoints", "protected-config.json", "license-state.json" })
+            foreach (var path in new[] { "Core/sentinelai.db", "installation-id", "Agent/endpoint-id", "Agent/enrollment-state", "Agent/event-checkpoints", "protected-config.json", "retained-state.json" })
             {
                 var file = Path.Combine(Data, path.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);

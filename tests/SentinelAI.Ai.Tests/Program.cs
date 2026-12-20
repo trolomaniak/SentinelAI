@@ -305,7 +305,7 @@ static class Test
         using (var explained = await core.RequestAsync(route))
         {
             Ensure(explained.StatusCode == HttpStatusCode.OK && explained.Headers.CacheControl?.NoStore == true,
-                "An entitled administrator did not receive uncached AI analysis.");
+                "An authenticated administrator did not receive uncached AI analysis.");
             using var body = JsonDocument.Parse(await explained.Content.ReadAsStringAsync());
             Ensure(AiContract.TryReadResponse(body.RootElement, out var result)
                 && result?.Label == AiContract.AssistiveLabel, "Core returned unlabeled/unstructured analysis.");

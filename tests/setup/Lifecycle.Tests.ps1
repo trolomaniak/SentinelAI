@@ -208,7 +208,7 @@ function New-LifecycleTestFixture([switch]$LocalNetwork) {
     $database = New-Object byte[] 128
     [Text.Encoding]::ASCII.GetBytes(('SQLite format 3' + [char]0)).CopyTo($database, 0)
     [IO.File]::WriteAllBytes((Join-Path $locations.CoreData 'sentinelai.db'), $database)
-    [IO.File]::WriteAllText((Join-Path $locations.CoreData 'license-state'), 'synthetic-retained-lease')
+    [IO.File]::WriteAllText((Join-Path $locations.CoreData 'retained-state'), 'synthetic-retained-data')
     $backups = Join-Path $locations.CoreData 'backups'
     [void][IO.Directory]::CreateDirectory($backups)
     [IO.File]::WriteAllText((Join-Path $backups ('a' * 32 + '.sab')), 'synthetic-retained-encrypted-backup')
@@ -227,7 +227,7 @@ function New-LifecycleTestFixture([switch]$LocalNetwork) {
 }
 function Get-LifecycleTestDataHashes($Locations) {
     $hashes = @{}
-    foreach ($path in @((Join-Path $Locations.CoreData 'sentinelai.db'),(Join-Path $Locations.CoreData 'license-state'),
+    foreach ($path in @((Join-Path $Locations.CoreData 'sentinelai.db'),(Join-Path $Locations.CoreData 'retained-state'),
         (Join-Path (Join-Path $Locations.CoreData 'backups') ('a' * 32 + '.sab')),(Join-Path (Join-Path $Locations.CoreData 'backups') 'backup-identity.json'),
         (Join-Path $Locations.CoreData 'pilot-config.json'),(Join-Path $Locations.AgentData 'pilot-config.json'),
         (Join-Path $Locations.AgentData 'endpoint-id'),(Join-Path $Locations.AgentData 'installation-id'),(Join-Path $Locations.AgentData 'enrollment-state'))) {
@@ -236,7 +236,7 @@ function Get-LifecycleTestDataHashes($Locations) {
     return $hashes
 }
 function Assert-LifecycleTestDataUnchanged($Hashes) {
-    foreach ($path in $Hashes.Keys) { Assert-LifecycleTest ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ceq $Hashes[$path]) 'persistent identity/config/history/license bytes preserved' }
+    foreach ($path in $Hashes.Keys) { Assert-LifecycleTest ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ceq $Hashes[$path]) 'persistent identity/config/history bytes preserved' }
 }
 function Set-LifecycleTestMarker($Locations, [string]$Version) {
     Write-LifecycleTestDocument (Join-Path $Locations.CodeRoot 'deployment-version.json') ([ordered]@{ format = 'sentinelai-deployment-v1'; version = $Version })
@@ -519,7 +519,7 @@ try {
     # A transient file a running service removed is skipped; any other failure stops before the shared data root.
     $fixture = New-LifecycleTestFixture; $locations = $fixture.Locations
     $script:dataRootRules = $builtIn + @(New-LifecycleTestRule $legacy)
-    $script:accessFailures[(Get-Item -LiteralPath (Join-Path $locations.CoreData 'license-state')).FullName] = New-Object IO.FileNotFoundException('Could not find file.')
+    $script:accessFailures[(Get-Item -LiteralPath (Join-Path $locations.CoreData 'retained-state')).FullName] = New-Object IO.FileNotFoundException('Could not find file.')
     Invoke-SetupLifecycleWorker ([pscustomobject]@{ action = 'lifecycle-stop'; workDirectory = $fixture.Root; preserveData = 'true' }) | Out-Null
     Assert-LifecycleTest ($script:events.Contains('remove-access:' + $legacy + '|' + $locations.DataRoot) -and $script:events.Contains('stop-core')) 'a vanished transient file does not stop the removal'
     foreach ($failure in @('missing-root', 'denied')) {

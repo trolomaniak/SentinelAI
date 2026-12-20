@@ -1,6 +1,6 @@
 # Native Desktop operation
 
-SentinelAI Desktop is the supported Windows production interface. Normal administrator setup, sign-in, endpoint review, incident review and status changes, deterministic Risk, report generation/saving, licensing and optional assistive AI use native controls. No browser or embedded web view is needed. A newly opened Desktop selects Devices after sign-in, with endpoint inventory and observation times. Overview provides a localized workflow guide and shortcuts to Devices, Alerts, Risk and Reports; current results remain in those dedicated workspaces.
+SentinelAI Desktop is the supported Windows production interface. Normal administrator setup, sign-in, endpoint review, incident review and status changes, deterministic Risk, report generation/saving, and optional assistive AI use native controls. No browser or embedded web view is needed. A newly opened Desktop selects Devices after sign-in, with endpoint inventory and observation times. Overview provides a localized workflow guide and shortcuts to Devices, Alerts, Risk and Reports; current results remain in those dedicated workspaces.
 
 ## Open and reopen
 
@@ -12,7 +12,7 @@ Closing the window fully exits Desktop, cancels pending UI operations and erases
 
 ## Optional local operation settings
 
-Desktop's tray integration and Windows sign-in auto-start are optional and off by default. In native **Settings**, expand **Desktop startup and notifications**. Use **Show SentinelAI in the notification area**, **Notify when a local protection service stops**, and **Open SentinelAI when I sign in to Windows**; all three default off. Notifications require tray integration, and disabling tray also disables notifications. These are local UI preferences, independent of licensing and the session-only cloud AI consent setting.
+Desktop's tray integration and Windows sign-in auto-start are optional and off by default. In native **Settings**, expand **Desktop startup and notifications**. Use **Show SentinelAI in the notification area**, **Notify when a local protection service stops**, and **Open SentinelAI when I sign in to Windows**; all three default off. Notifications require tray integration, and disabling tray also disables notifications. These are local UI preferences, independent of the session-only cloud AI consent setting.
 
 With tray integration enabled, the tray menu provides **Open SentinelAI** and **Exit Desktop**. Opening restores the native window. Exiting closes Desktop; neither action starts, stops, restarts or reconfigures Core or Agent. The ordinary window close still fully exits the application.
 
@@ -20,14 +20,14 @@ Desktop auto-start uses the `SentinelAI.Desktop` value under `HKCU\Software\Micr
 
 Settings also exposes read-only local Core/Agent service status. Both the navigation panel and Settings show Core/Agent service observations: Unknown, Not installed, Starting, Running, Stopping or Stopped. A service's SCM state and Core's API health are separate observations; missing, inaccessible or failed reads are shown explicitly. These observations do not establish endpoint health or effective security. Desktop offers no service-control buttons.
 
-When explicitly enabled, tray notifications report an observed local Core/Agent transition from Running to Stopped after the initial snapshot. At most one notification is requested per 30 seconds, across both services, and an initial stopped/missing/unknown service does not trigger a notification. They contain no endpoint names, incident evidence, administrator identity, credentials, license bodies or cloud output. They open the existing native window only; they do not execute commands or open external destinations. No notification collector, external integration or additional monitoring service is introduced. Core and Agent remain responsible for protection while Desktop is closed.
+When explicitly enabled, tray notifications report an observed local Core/Agent transition from Running to Stopped after the initial snapshot. At most one notification is requested per 30 seconds, across both services, and an initial stopped/missing/unknown service does not trigger a notification. They contain no endpoint names, incident evidence, administrator identity, credentials, or cloud output. They open the existing native window only; they do not execute commands or open external destinations. No notification collector, external integration or additional monitoring service is introduced. Core and Agent remain responsible for protection while Desktop is closed.
 
 ## Native workspaces
 
 - [Devices](DESKTOP-DEVICES.md) shows enrolled endpoint health and available inventory with explicit missing observations.
 - [Alerts](DESKTOP-ALERTS.md) shows retained incidents and Core-authoritative, versioned operator status changes.
-- [Risk and Reports](DESKTOP-RISK-REPORTS.md) show deterministic priorities and generate/save the local HTML attachment, including in Safe Mode.
-- [AI and licensing](DESKTOP-AI-LICENSING.md) show Core's current permission snapshot and provide explicit manual actions. Cloud AI requires both session consent and Core permission; failures leave local workspaces available.
+- [Risk and Reports](DESKTOP-RISK-REPORTS.md) show deterministic priorities and generate/save the local HTML attachment.
+- [AI settings](DESKTOP-AI-LICENSING.md) let administrators opt in to cloud requests for the current session.
 
 Saving a report completes inside Desktop using the native destination picker. Opening, printing or converting that exported HTML with an operator-selected offline viewer is optional document handling outside normal SentinelAI operation. Desktop never automatically opens it; browser printing/PDF is an optional compatibility capability rather than a required product step.
 
@@ -40,7 +40,7 @@ Run `./scripts/build.sh` and `./scripts/test.sh` for the full build and portable
   -PublicKeyPath 'C:\SentinelAI-Trust\dev-pilot.public.pem' -KeyId dev-pilot `
   -Environment development -Channel pilot `
   -ExecutablePath .\artifacts\desktop\win-x64\SentinelAI.Desktop.exe `
-  -VerifyDevices -VerifyAlerts -VerifyRiskReports -VerifyAiLicenseSettings -VerifyBrowserless
+  -VerifyDevices -VerifyAlerts -VerifyRiskReports -VerifyAiSettings -VerifyBrowserless
 ```
 
 Use a fresh elevated interactive Windows x64 machine with absent default Core installation/service, as required by the existing authentication fixture. After the native workspace checks, the browserless fixture launches a duplicate executable, requires a successful bounded duplicate exit and exactly one original UI process, and checks restoration of its minimized window. It then closes and reopens Desktop without another login, verifies signed-out reconnection to the initialized Core, and checks unchanged Core PID/health plus unchanged Agent service state/PID if one exists. No browser is launched and no registry entry is modified by this fixture. Record actual Windows CI results in [development status](../.agent/STATUS.md); Linux cross-compilation does not establish these checks.

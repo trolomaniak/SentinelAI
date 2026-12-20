@@ -4,7 +4,7 @@ Sign in to SentinelAI Desktop as an administrator on the central computer and op
 
 ## Reading the history
 
-Core records a start entry before executing an operation in the audit catalog, then finalizes the outcome when it can confirm the result. The catalog covers sign-in, MFA and sign-out, account and session administration, enrollment and retirement, fleet administration, alert and case work, risks, profiles and exceptions, backup requests, notifications, settings, licensing, updates, feed imports and exports. Sign-in attempts without a verified account are recorded as anonymous. Requests to other operations enter the audit after session verification, including attempts denied by role.
+Core records a start entry before executing an operation in the audit catalog, then finalizes the outcome when it can confirm the result. The catalog covers sign-in, MFA and sign-out, account and session administration, enrollment and retirement, fleet administration, alert and case work, risks, profiles and exceptions, backup requests, notifications, settings, updates, feed imports and exports. Sign-in attempts without a verified account are recorded as anonymous. Requests to other operations enter the audit after session verification, including attempts denied by role.
 
 | Outcome | Meaning |
 | --- | --- |
