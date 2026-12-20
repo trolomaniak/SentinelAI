@@ -1,6 +1,6 @@
 # Pilot MVP
 
-The pilot lets small companies monitor multiple Windows computers on one local network from a central PC and give feedback during a free trial. It is distributed directly by the owner, for example after a first contact by e-mail. The owner defined this scope on 2026-10-19. It was delivered by tasks MVP-1 to MVP-7 in `.agent/tasks/`; vulnerability management (TASK-030), the Risk Register (TASK-032) and the Polish version followed before the first pilots.
+The pilot lets small companies monitor multiple Windows computers on one local network from a central PC and give feedback during an evaluation. It is distributed directly by the owner, for example after a first contact by e-mail. The owner defined this scope on 2026-10-19. It was delivered by tasks MVP-1 to MVP-7 in `.agent/tasks/`; vulnerability management (TASK-030), the Risk Register (TASK-032) and the Polish version followed before the first pilots.
 
 ## Deployment model
 
@@ -17,7 +17,6 @@ The pilot lets small companies monitor multiple Windows computers on one local n
 | Agent connection | TLS 1.3, or TLS 1.2 only when Windows 10 lacks TLS 1.3, with AEAD cipher suites only; Agents trust Core only by the exact certificate fingerprint delivered with the enrollment code | MVP-1 |
 | Adding computers | One-use enrollment codes created in Desktop; a separate Agent installer, interactive or silent with a code file | MVP-2 |
 | Removing | Uninstall entries in Windows Apps for the Agent and the central installation; "Remove computer" in Desktop | MVP-2 |
-| Pilot end | Monitoring continues; Desktop asks the company to get in touch and offers uninstallation | MVP-3 |
 | Documentation | For the business and for IT, in Polish and English, plus a release script with checksums and a two-computer test checklist | MVP-4 |
 | Single delivery | The two installers are the only packages; no browser dashboard or manual installation | MVP-5 |
 | Detection | Works on Windows in any display language; Setup lets the Agent read the Security log and enables the auditing of new scheduled tasks | MVP-6 |

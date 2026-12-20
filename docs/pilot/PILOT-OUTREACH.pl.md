@@ -143,7 +143,7 @@ Pozdrawiam
 ```text
 Dzień dobry,
 
-pilotaż SentinelAI kończy się [data]. Monitorowanie będzie działać dalej, a Desktop wyświetli prośbę o kontakt.
+pilotaż SentinelAI kończy się [data]. Monitorowanie będzie działać dalej bez aktywacji i dodatkowych opłat za oprogramowanie.
 
 Bardzo pomoże mi odpowiedź na pięć pytań (wystarczą krótkie zdania albo rozmowa [termin]):
 1. Co było najbardziej przydatne?
@@ -152,7 +152,7 @@ Bardzo pomoże mi odpowiedź na pięć pytań (wystarczą krótkie zdania albo r
 4. Czy instalacja i codzienne korzystanie były proste?
 5. Czy chcieliby Państwo korzystać z SentinelAI dalej i na jakich warunkach?
 
-Mogą Państwo nadal korzystać z programu bez aktywacji. W razie potrzeby program można odinstalować w Ustawieniach Windows → Aplikacje (opis w przewodniku IT); dane zostają na komputerze centralnym, dopóki sami ich nie usuną.
+Mogą Państwo nadal korzystać z programu bez aktywacji. W razie potrzeby program można odinstalować w Ustawieniach Windows → Aplikacje (opis w przewodniku IT). Dane zostają na komputerze centralnym, dopóki sami ich nie usuną.
 
 Dziękuję za pomoc
 [Imię Nazwisko]

@@ -100,4 +100,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for a first test case and the pull reques
 
 ## License
 
-SentinelAI is open source under the [Apache License 2.0](LICENSE). No activation key or subscription is required. [Cloud AI](docs/AI.md) uses separately configured service credentials.
+SentinelAI is open source under the [Apache License 2.0](LICENSE). No activation key or subscription is required. See the [upgrade notes](docs/LICENSING.md) for existing installations. [Cloud AI](docs/AI.md) uses separately configured service credentials.
