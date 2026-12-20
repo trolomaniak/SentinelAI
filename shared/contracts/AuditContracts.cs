@@ -9,6 +9,7 @@ public static class AuditContract
     public const int MaximumEntries = 20_000;
     public const int MaximumAuthenticationAttemptsWithoutSession = 1_000;
     public const int MaximumDiagnosticBytes = 256 * 1024;
+    public const string PolicyCatalogHeader = "X-SentinelAI-Audit-Policy";
     public const string CatalogHeader = "X-SentinelAI-Audit-Catalog";
     public const string ExtendedCatalog = "2";
     public const string OperationsCatalogHeader = "X-SentinelAI-Audit-Operations";
@@ -21,7 +22,7 @@ public static class AuditContract
         "enrollment.issue", "enrollment.revoke", "enrollment.legacy.issue", "device.retire",
         "alert.status", "alert.explanation",
         "case.create", "case.edit", "case.task.create", "case.task.edit", "case.comment", "case.links", "case.verify", "case.defender",
-        "risk.create", "risk.edit", "risk.review",
+        "risk.policy", "risk.create", "risk.edit", "risk.review",
         "profile.create", "profile.edit", "profile.assign", "profile.exception",
         "backup.key", "backup.policy", "backup.create", "backup.verify", "backup.download", "backup.restore",
         "notification.read", "notification.policy", "settings.language",

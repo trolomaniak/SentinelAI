@@ -30,6 +30,7 @@ public sealed partial class HttpAuthenticationClient : IAuditClient
             request =>
             {
                 request.Headers.Add(AuditContract.CatalogHeader, AuditContract.ExtendedCatalog);
+                request.Headers.Add(AuditContract.PolicyCatalogHeader, "1");
                 request.Headers.Add(AuditContract.OperationsCatalogHeader, AuditContract.OperationsCatalog);
             });
     }

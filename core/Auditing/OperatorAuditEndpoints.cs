@@ -108,6 +108,8 @@ internal static class OperatorAuditEndpoints
     {
         var includeExtended = context.Request.Headers.TryGetValue(AuditContract.CatalogHeader, out var catalog) &&
             catalog.Count == 1 && catalog[0] == AuditContract.ExtendedCatalog;
+        var includePolicy = context.Request.Headers.TryGetValue(AuditContract.PolicyCatalogHeader, out var policy) &&
+            policy.Count == 1 && policy[0] == "1";
         var includeOperations = includeExtended && context.Request.Headers.TryGetValue(AuditContract.OperationsCatalogHeader, out var operations) &&
             operations.Count == 1 && operations[0] == AuditContract.OperationsCatalog;
         var query = context.Request.Query;
@@ -132,11 +134,11 @@ internal static class OperatorAuditEndpoints
         if (query.TryGetValue("action", out var rawAction))
         {
             action = rawAction[0];
-            if (!AuditContract.IsAction(action) || !includeExtended && AuditContract.IsExtendedAction(action!) ||
+            if (!AuditContract.IsAction(action) || !includePolicy && action == "risk.policy" || !includeExtended && AuditContract.IsExtendedAction(action!) ||
                 !includeOperations && AuditContract.IsOperationsAction(action!)) return Results.BadRequest();
         }
 
-        return Results.Ok(await audit.ReadAsync(limit, before, action, token, includeExtended, includeOperations));
+        return Results.Ok(await audit.ReadAsync(limit, before, action, token, includeExtended, includeOperations, includePolicy));
     }
 
     private static bool IsAuditStorageFailure(Exception exception) =>

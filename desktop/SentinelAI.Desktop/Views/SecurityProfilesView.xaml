@@ -83,6 +83,40 @@
                         <Button Content="{loc:T 'Refresh'}" Click="OnRefresh" Style="{StaticResource IdleAction}"
                                 AutomationProperties.AutomationId="SecurityProfilesRefresh" />
                     </WrapPanel>
+                    <Expander Header="{loc:T 'Organization risk policy'}" Margin="0,6,0,14"
+                              AutomationProperties.AutomationId="RiskPolicyEditor">
+                        <StackPanel Margin="4,8,4,0">
+                            <TextBlock Style="{StaticResource Hint}" Text="{loc:T 'Changes apply to current scores for every computer. Recorded history stays unchanged.'}" />
+                            <Button Content="{loc:T 'Load risk policy'}" Click="OnLoadPolicy" IsEnabled="{Binding CanLoadPolicy}"
+                                    Style="{StaticResource Action}" HorizontalAlignment="Left" AutomationProperties.AutomationId="RiskPolicyLoad" />
+                            <TextBlock Text="{loc:T 'Risk factor'}" Style="{StaticResource Field}" />
+                            <ComboBox ItemsSource="{Binding PolicyFields}" SelectedItem="{Binding SelectedPolicyField, Mode=TwoWay}"
+                                      DisplayMemberPath="Key" IsEnabled="{Binding CanLoadPolicy}"
+                                      AutomationProperties.AutomationId="RiskPolicyField" AutomationProperties.Name="{loc:T 'Risk factor'}" />
+                            <TextBlock Text="{Binding PolicySummary}" Style="{StaticResource Hint}" />
+                            <TextBlock Text="{loc:T 'Severity above 0 to 100 · asset and exposure above 0 to 10 · confidence 0 to 1 · correlation 0 to 100'}"
+                                       Style="{StaticResource Hint}" />
+                            <TextBlock Text="{loc:T 'New weight'}" Style="{StaticResource Field}" />
+                            <TextBox Text="{Binding PolicyValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditPolicy}" MaxLength="32"
+                                     AutomationProperties.AutomationId="RiskPolicyWeight" AutomationProperties.Name="{loc:T 'New weight'}" />
+                            <TextBlock Text="{loc:T 'Reason for this change'}" Style="{StaticResource Field}" />
+                            <TextBox Text="{Binding PolicyReason, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditPolicy}"
+                                     TextWrapping="Wrap" MaxLength="{x:Static contracts:SecurityProfileContract.MaximumReasonLength}"
+                                     AutomationProperties.AutomationId="RiskPolicyReason" AutomationProperties.Name="{loc:T 'Reason for this change'}" />
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button Content="{loc:T 'Save weight'}" Click="OnSavePolicy" IsEnabled="{Binding CanEditPolicy}"
+                                        Style="{StaticResource Action}" AutomationProperties.AutomationId="RiskPolicySave" />
+                                <Button Content="{loc:T 'Restore baseline'}" Click="OnResetPolicy" IsEnabled="{Binding CanResetPolicy}"
+                                        Style="{StaticResource Action}" AutomationProperties.AutomationId="RiskPolicyReset" />
+                            </WrapPanel>
+                            <TextBlock Text="{loc:T 'Recent changes'}" Style="{StaticResource Field}" />
+                            <ItemsControl ItemsSource="{Binding PolicyHistory}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Expander>
                     <ItemsControl ItemsSource="{Binding Profiles}" AutomationProperties.AutomationId="SecurityProfileRows"
                                   AutomationProperties.Name="{loc:T 'Security profiles'}">
                         <ItemsControl.ItemTemplate>
@@ -318,6 +352,7 @@
                     <TextBlock Text="{Binding ExceptionScopeText}" Style="{StaticResource Hint}"
                                AutomationProperties.AutomationId="SecurityProfileExceptionScope" />
                     <TextBlock Text="{loc:T 'Exception reason'}" Style="{StaticResource Field}" />
+                    <TextBlock Text="{loc:T 'Describe the deviation and any compensating controls. This does not lower the score.'}" Style="{StaticResource Hint}" />
                     <TextBox x:Name="ExceptionReasonBox" Text="{Binding ExceptionReason, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
                              MinHeight="56" MaxLength="{x:Static contracts:SecurityProfileContract.MaximumReasonLength}"
                              AutomationProperties.Name="{loc:T 'Exception reason'}" AutomationProperties.AutomationId="SecurityProfileExceptionReason" />

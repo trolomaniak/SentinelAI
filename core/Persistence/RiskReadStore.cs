@@ -28,10 +28,10 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
             throw new ArgumentOutOfRangeException(nameof(limit), "Offset must be nonnegative and limit between 1 and 200.");
         }
 
-        var snapshot = await ReadSnapshotAsync(null, cancellationToken);
+        var (snapshot, scorer) = await ReadSnapshotAsync(null, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        var details = snapshot.Select(endpoint => Score(endpoint, now)).ToArray();
-        var organizationRisk = options.Scorer.ScoreOrganization(details.Select(endpoint => endpoint.Risk));
+        var details = snapshot.Select(endpoint => Score(scorer, endpoint, now)).ToArray();
+        var organizationRisk = scorer.ScoreOrganization(details.Select(endpoint => endpoint.Risk));
         var alerts = details.SelectMany(endpoint => endpoint.Alerts).ToArray();
         var organization = new OrganizationRiskView(organizationRisk.Score, organizationRisk.EndpointCount,
             organizationRisk.HighestRiskEndpointIds, organizationRisk.HighestRiskEndpointCount,
@@ -50,7 +50,7 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
             .ThenByDescending(endpoint => endpoint.Risk.RawScore)
             .ThenBy(endpoint => endpoint.EndpointId)
             .Skip(offset).Take(limit).Select(Summarize).ToArray();
-        return new RiskPage(organization, endpoints, details.LongLength, offset, limit, options.Scorer.Policy,
+        return new RiskPage(organization, endpoints, details.LongLength, offset, limit, scorer.Policy,
             options.InventoryFreshForHours);
     }
 
@@ -61,50 +61,50 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
             return null;
         }
 
-        var snapshot = await ReadSnapshotAsync(endpointId, cancellationToken);
-        return snapshot.Count == 0 ? null : Score(snapshot[0], timeProvider.GetUtcNow());
+        var (snapshot, scorer) = await ReadSnapshotAsync(endpointId, cancellationToken);
+        return snapshot.Count == 0 ? null : Score(scorer, snapshot[0], timeProvider.GetUtcNow());
     }
 
     internal async Task<(DateTimeOffset EvaluatedUtc, OrganizationRiskScore Organization, ScoringPolicySnapshot Policy,
         EndpointRiskScore[] Endpoints)> EvaluateFleetAsync(CancellationToken cancellationToken)
     {
-        var snapshot = await ReadSnapshotAsync(null, cancellationToken, scoringOnly: true);
+        var (snapshot, scorer) = await ReadSnapshotAsync(null, cancellationToken, scoringOnly: true);
         var now = timeProvider.GetUtcNow().ToUniversalTime();
         var endpoints = new EndpointRiskScore[snapshot.Count];
         for (var index = 0; index < snapshot.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var endpoint = snapshot[index];
-            endpoints[index] = ScoreEndpoint(endpoint.EndpointId, endpoint.InventoryCollectedUtc, endpoint.Alerts,
+            endpoints[index] = ScoreEndpoint(scorer, endpoint.EndpointId, endpoint.InventoryCollectedUtc, endpoint.Alerts,
                 now, endpoint.Telemetry?.CollectedUtc, endpoint.FleetCriticality);
         }
-        return (now, options.Scorer.ScoreOrganization(endpoints), options.Scorer.Policy, endpoints);
+        return (now, scorer.ScoreOrganization(endpoints), scorer.Policy, endpoints);
     }
 
-    private EndpointRiskDetail Score(SnapshotEndpoint endpoint, DateTimeOffset now) =>
-        ScoreSnapshot(endpoint.EndpointId, endpoint.EndpointName, endpoint.InventoryCollectedUtc,
+    private EndpointRiskDetail Score(RiskScorer scorer, SnapshotEndpoint endpoint, DateTimeOffset now) =>
+        ScoreSnapshot(scorer, endpoint.EndpointId, endpoint.EndpointName, endpoint.InventoryCollectedUtc,
             endpoint.Inventory, endpoint.Alerts, now, endpoint.EventChannels, endpoint.Telemetry, endpoint.FleetCriticality);
 
     /// <summary>
     /// <paramref name="eventChannels"/> is null when the caller did not read event channel status;
     /// <paramref name="telemetry"/> is null when the endpoint has no stored telemetry report.
     /// </summary>
-    internal EndpointRiskDetail ScoreSnapshot(Guid endpointId, string endpointName,
+    internal EndpointRiskDetail ScoreSnapshot(RiskScorer scorer, Guid endpointId, string endpointName,
         DateTimeOffset? inventoryCollectedUtc, InventoryReport? inventory,
         IReadOnlyList<RiskAlertView> alerts, DateTimeOffset now, IReadOnlyList<EventChannelState>? eventChannels = null,
         TelemetryState? telemetry = null, string? fleetCriticality = null) => new(
         endpointId,
         endpointName,
         inventoryCollectedUtc,
-        ScoreEndpoint(endpointId, inventoryCollectedUtc, alerts, now, telemetry?.CollectedUtc, fleetCriticality),
+        ScoreEndpoint(scorer, endpointId, inventoryCollectedUtc, alerts, now, telemetry?.CollectedUtc, fleetCriticality),
         AssessCoverage(inventory, eventChannels, telemetry, now),
         alerts,
-        options.Scorer.Policy,
+        scorer.Policy,
         options.InventoryFreshForHours);
 
-    private EndpointRiskScore ScoreEndpoint(Guid endpointId, DateTimeOffset? inventoryCollectedUtc,
+    private EndpointRiskScore ScoreEndpoint(RiskScorer scorer, Guid endpointId, DateTimeOffset? inventoryCollectedUtc,
         IReadOnlyList<RiskAlertView> alerts, DateTimeOffset now, DateTimeOffset? telemetryCollectedUtc, string? fleetCriticality) =>
-        options.Scorer.ScoreEndpoint(endpointId,
+        scorer.ScoreEndpoint(endpointId,
             alerts.Select(alert => new ScoringAlert(alert.AlertId, alert.RuleId, alert.Severity,
                 alert.Status, alert.LastObservedUtc, EventRuleEngine.DefaultRuleIds.Contains(alert.RuleId),
                 TelemetryRuleEngine.DefaultRuleIds.Contains(alert.RuleId) || VulnerabilityRules.RuleIds.Contains(alert.RuleId), telemetryCollectedUtc)),
@@ -208,7 +208,7 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
         return known.Count(value => value);
     }
 
-    private async Task<IReadOnlyList<SnapshotEndpoint>> ReadSnapshotAsync(
+    private async Task<(IReadOnlyList<SnapshotEndpoint>, RiskScorer)> ReadSnapshotAsync(
         Guid? endpointId, CancellationToken cancellationToken, bool scoringOnly = false)
     {
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -311,8 +311,9 @@ public sealed class RiskReadStore(AdminStore admins, RiskScoringOptions options,
             }
         }
 
+        var scorer = await SecurityProfileStore.ReadScorerAsync(connection, transaction, options.Scorer, cancellationToken);
         transaction.Commit();
-        return endpoints.Values.ToArray();
+        return (endpoints.Values.ToArray(), scorer);
     }
 
     private static readonly IReadOnlyDictionary<string, string?> EmptyTelemetrySections = new Dictionary<string, string?>();

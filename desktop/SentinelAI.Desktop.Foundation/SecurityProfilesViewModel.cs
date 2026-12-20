@@ -457,6 +457,7 @@ public sealed partial class SecurityProfilesViewModel(ISecurityProfilesClient cl
 
     private void Reset()
     {
+        ClearPolicy();
         AbortOperation();
         ResetSelection();
         Profiles = [];

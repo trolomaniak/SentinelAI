@@ -70,6 +70,6 @@ One endpoint cannot be scored twice in an organization input, and an endpoint ca
 
 ## Minimum visible risk
 
-Core validates the combined policy at startup. At least one built-in configuration, event or telemetry rule must produce a displayed score of 1 or more as a single fresh open finding on a standard asset with unknown exposure. Exactly 0.5 raw points rounds to 1. This check uses the installed rule catalog so a positive default confidence cannot mask zero overrides for every local rule. Neither a correlation bonus nor an optional vulnerability feed counts toward this minimum.
+Core validates the combined policy at startup and when an administrator edits [organization risk policy](../docs/SECURITY-PROFILES.md#organization-risk-policy) in Desktop. At least one built-in configuration, event or telemetry rule must produce a displayed score of 1 or more as a single fresh open finding on a standard asset with unknown exposure. Exactly 0.5 raw points rounds to 1. This check uses the installed rule catalog so a positive default confidence cannot mask zero overrides for every local rule. Neither a correlation bonus nor an optional vulnerability feed counts toward this minimum.
 
 Individual zero-confidence overrides and small contributions remain possible. A passing policy does not guarantee a nonzero score for each device or detection. If Core rejects a policy, review the rule overrides, severity weights and default context multipliers together.

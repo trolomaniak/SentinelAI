@@ -71,6 +71,19 @@ internal static partial class Program
             Ensure(scroll.ViewportWidth > 0 && scroll.ViewportHeight > 0 && scroll.ScrollableWidth == 0,
                 $"Security profiles did not fit its 640×480 viewport in {language}.");
 
+            var policyPanel = ProfileControl<Expander>(view, "RiskPolicyEditor");
+            policyPanel.IsExpanded = true;
+            await FlushAsync();
+            await InvokeProfileButtonAsync(window, view, "RiskPolicyLoad");
+            Ensure(model.CanEditPolicy && ProfileControl<ComboBox>(view, "RiskPolicyField").SelectedItem is RiskPolicyField,
+                "The organization policy did not load into the WPF editor.");
+            SetCaseText(view, "RiskPolicyWeight", "30");
+            SetCaseText(view, "RiskPolicyReason", "Synthetic approved change");
+            await InvokeProfileButtonAsync(window, view, "RiskPolicySave");
+            Ensure(model.CanResetPolicy && model.PolicyHistory.Count == 1, "The WPF policy edit did not display its receipt.");
+            policyPanel.IsExpanded = false;
+            await FlushAsync();
+
             const string profileName = "Synthetic branch-office baseline";
             const string description = "Workstation configuration";
             await InvokeProfileButtonAsync(window, view, "SecurityProfileNew");
@@ -198,8 +211,21 @@ internal static partial class Program
         await FlushAsync();
     }
 
-    private sealed class NativeSecurityProfilesClient : ISecurityProfilesClient
+    private sealed class NativeSecurityProfilesClient : ISecurityProfilesClient, IRiskPolicyClient
     {
+        public Task<SecurityProfilesResult<RiskPolicyView>> ReadRiskPolicyAsync(CancellationToken token) =>
+            Task.FromResult(new SecurityProfilesResult<RiskPolicyView>(SecurityProfilesOutcome.Success,
+                new(0, new string('a', 64), [new("severity.high", 25, 25, false)], [])));
+
+        public Task<SecurityProfilesResult<RiskPolicyView>> EditRiskPolicyAsync(RiskPolicyEdit edit, CancellationToken token)
+        {
+            Ensure(edit.Key == "severity.high" && edit.Value == 30 && edit.Rationale == "Synthetic approved change",
+                "Policy controls sent the wrong edit.");
+            return Task.FromResult(new SecurityProfilesResult<RiskPolicyView>(SecurityProfilesOutcome.Success,
+                new(1, new string('b', 64), [new(edit.Key, 30, 25, true)],
+                    [new(1, DateTimeOffset.UtcNow, "admin", edit.Key, 25, 30, false, edit.Rationale)])));
+        }
+
         internal const string RuleId = "SA-FW-001";
         internal const string RuleTitle = "Domain firewall profile enabled";
         internal const string DeviceName = "synthetic-branch-01";

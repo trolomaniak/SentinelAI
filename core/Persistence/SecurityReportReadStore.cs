@@ -31,6 +31,8 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
         await connection.OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: true);
         await CheckCapacityAsync(connection, transaction, cancellationToken);
+        var scorer = await SecurityProfileStore.ReadScorerAsync(connection, transaction, options.Scorer, cancellationToken);
+        var exceptions = await SecurityProfileStore.ReportExceptionsAsync(connection, transaction, now, cancellationToken);
         var snapshots = await ReadEndpointsAsync(connection, transaction, cancellationToken);
         var retained = await ReadAlertsAsync(connection, transaction, snapshots, period, cancellationToken);
         var measurements = includeRiskHistory
@@ -41,7 +43,7 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
 
         var endpoints = snapshots.Values.OrderBy(endpoint => endpoint.EndpointId).Select(endpoint =>
             new ReportEndpoint(endpoint.EndpointId, endpoint.EndpointName, HealthState(endpoint.LastSeenUtc, now),
-                endpoint.LastSeenUtc, risks.ScoreSnapshot(endpoint.EndpointId, endpoint.EndpointName,
+                endpoint.LastSeenUtc, risks.ScoreSnapshot(scorer, endpoint.EndpointId, endpoint.EndpointName,
                     endpoint.Inventory?.CollectedUtc, endpoint.Inventory, endpoint.Alerts, now,
                     telemetry: endpoint.Telemetry, fleetCriticality: endpoint.FleetCriticality))).ToArray();
         var contributions = endpoints.SelectMany(endpoint => endpoint.CurrentRisk.Risk.Contributions)
@@ -59,12 +61,13 @@ public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOption
             new[] { "critical", "high", "medium", "low", "info" }.Select(severity => new ReportSeverityCount(severity,
                 periodIncidents.Count(incident => incident.Severity == severity),
                 periodIncidents.Count(incident => incident.Severity == severity && incident.FirstObservedInPeriod))).ToArray());
-        return new SecurityReport(period, now, options.Scorer.ScoreOrganization(endpoints.Select(endpoint => endpoint.CurrentRisk.Risk)),
+        return new SecurityReport(period, now, scorer.ScoreOrganization(endpoints.Select(endpoint => endpoint.CurrentRisk.Risk)),
             new ReportHealthSummary(endpoints.Count(endpoint => endpoint.Health == "healthy"),
                 endpoints.Count(endpoint => endpoint.Health == "warning"), endpoints.Count(endpoint => endpoint.Health == "offline"),
                 endpoints.Count(endpoint => endpoint.Health == "unknown")), activity, endpoints, periodIncidents,
-            findings, BuildRecommendations(findings, endpoints), options.Scorer.Policy, options.InventoryFreshForHours)
+            findings, BuildRecommendations(findings, endpoints), scorer.Policy, options.InventoryFreshForHours)
         {
+            ActiveExceptions = exceptions,
             OrganizationRiskHistory = measurements?.Select(point => new ReportRiskMeasurement(point.CapturedUtc,
                 point.Score, point.RawScore, point.PolicyVersion, point.PolicyFingerprint)).ToArray()
         };

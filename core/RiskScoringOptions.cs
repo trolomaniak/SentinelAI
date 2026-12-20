@@ -78,7 +78,7 @@ public sealed class RiskScoringOptions
         return new RiskScoringOptions(scorer, contexts, inventoryFreshForHours);
     }
 
-    private static void RequireVisibleLocalSignal(ScoringPolicySnapshot policy)
+    internal static void RequireVisibleLocalSignal(ScoringPolicySnapshot policy)
     {
         // The baseline must work without a vulnerability feed, a second finding or endpoint overrides.
         // Check a fresh open finding in the default context, before any correlation bonus.

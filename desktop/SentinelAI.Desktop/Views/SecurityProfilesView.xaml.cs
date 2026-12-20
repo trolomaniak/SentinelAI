@@ -17,6 +17,21 @@ public partial class SecurityProfilesView : UserControl
 
     private SecurityProfilesViewModel? Model => IsLoaded && IsVisible ? DataContext as SecurityProfilesViewModel : null;
 
+    private async void OnLoadPolicy(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.LoadPolicyAsync();
+    }
+
+    private async void OnSavePolicy(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.SavePolicyAsync(reset: false);
+    }
+
+    private async void OnResetPolicy(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.SavePolicyAsync(reset: true);
+    }
+
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
         if (Model is { } model) await model.RefreshAsync();
