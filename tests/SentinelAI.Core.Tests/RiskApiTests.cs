@@ -9,6 +9,7 @@ using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Rules;
 
 internal static class RiskApiTests
 {
@@ -339,6 +340,42 @@ internal static class RiskApiTests
 
     private static async Task VerifyConfigurationValidationAsync(string directory, Guid endpointId)
     {
+        const string prefix = "--SentinelAI:RiskScoring:Policy:ConfidenceByRule:";
+        var ids = RuleEngine.CreateDefault().Rules.Select(rule => rule.Id)
+            .Concat(EventRuleEngine.CreateDefault().Rules.Select(rule => rule.Id))
+            .Concat(TelemetryRuleEngine.CreateDefault().Rules.Select(rule => rule.Id))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var noSignal = ids.Select(id => prefix + id + "=0").ToArray();
+        var data = $"--SentinelAI:DataDirectory={directory}";
+        foreach (var settings in new[]
+                 {
+                     noSignal,
+                     new[] { "--SentinelAI:RiskScoring:Policy:ExposureMultipliers:unknown=0.001" },
+                     ids.Select(id => prefix + id + (id == "SA-FW-001" ? "=0.019" : "=0")).ToArray()
+                 })
+        {
+            try
+            {
+                await using var ignored = CoreHost.Build([data, .. settings]);
+            }
+            catch (InvalidOperationException failure) when (failure.Message.Contains("every individual local finding", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            throw new InvalidOperationException("Core accepted a policy that hides every individual local risk signal.");
+        }
+
+        // SA-FW-001 is high severity (25 points). Its 0.5 points round to one.
+        var boundary = ids.Select(id => prefix + id + (id == "SA-FW-001" ? "=0.02" : "=0")).ToArray();
+        await using (var visible = CoreHost.Build([data, .. boundary]))
+        {
+            var scorer = visible.Services.GetRequiredService<RiskScoringOptions>().Scorer;
+            var now = DateTimeOffset.UnixEpoch;
+            var result = scorer.ScoreEndpoint(endpointId,
+                [new(Guid.NewGuid(), "SA-FW-001", "high", "open", now)], new(), now);
+            Check(result.RawScore == 0.5m && result.Score == 1, "The last visible signal should survive midpoint rounding.");
+        }
+
         foreach (var setting in new[]
                  {
                      "--SentinelAI:RiskScoring:Policy:DefaultConfidence=1.1",
