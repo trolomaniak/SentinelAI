@@ -164,6 +164,26 @@ public static partial class SecurityReportRenderer
             foreach (var severity in new[] { "critical", "high", "medium", "low", "info" })
                 Row(Severity(severity), Number(report.Policy.SeverityPoints[severity]));
             EndTable();
+            StartTable(T("Risk factor"), T("Weight"));
+            foreach (var item in report.Policy.AssetMultipliers.OrderBy(x => x.Key, StringComparer.Ordinal))
+                Row("asset." + item.Key, Number(item.Value));
+            foreach (var item in report.Policy.ExposureMultipliers.OrderBy(x => x.Key, StringComparer.Ordinal))
+                Row("exposure." + item.Key, Number(item.Value));
+            foreach (var item in report.Policy.ConfidenceByRule.OrderBy(x => x.Key, StringComparer.Ordinal))
+                Row("confidence." + item.Key, Number(item.Value));
+            EndTable();
+            Heading(T("Active security profile exceptions"));
+            Paragraph(F("Active exceptions: {0}. Exceptions document deviations without reducing scores or hiding alerts.",
+                Number(report.ActiveExceptions.Count)));
+            if (report.ActiveExceptions.Count > 0)
+            {
+                StartTable(T("Endpoint / ID"), T("Rule ID"), T("Expires on (UTC)"));
+                foreach (var exception in report.ActiveExceptions.Take(SecurityReport.DetailedItemLimit))
+                    Row(exception.EndpointId.ToString("D"), exception.RuleId, exception.ExpiresOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                EndTable();
+                if (report.ActiveExceptions.Count > SecurityReport.DetailedItemLimit)
+                    Paragraph(T("Only the first 200 exceptions are listed. Review all exceptions in Security profiles."));
+            }
             Paragraph(T("Risk uses current policy, severity, configured confidence weight, asset criticality, exposure, observation age and current status, plus bounded correlation of configuration findings confirmed by the latest inventory, of endpoint telemetry findings confirmed by the latest telemetry report and of fresh runtime event detections. Confidence is not statistical probability. Age discounts do not prove remediation. Endpoint raw points and incident contributions are shown before the final score cap; correlation is additional to individual alert contributions. The organization score is the highest endpoint score, not a fleet average. Decimal values and timestamps use invariant formatting and UTC."));
             if (report.OrganizationRiskHistory is { } measurements) RiskHistory(measurements);
             Paragraph(T("The report contains selected endpoint identities, typed configuration evidence and bounded CVE, version and feed identifiers. Authentication credentials, tokens, signing material, status actors and arbitrary raw evidence are excluded."));

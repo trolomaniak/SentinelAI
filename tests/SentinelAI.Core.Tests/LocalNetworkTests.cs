@@ -323,6 +323,8 @@ internal static partial class LocalNetworkTests
                      (HttpMethod.Post, "/api/admin/response-cases/00000000-0000-4000-8000-000000000001/verification", true),
                      (HttpMethod.Get, "/api/admin/security-profiles", true),
                      (HttpMethod.Get, "/api/admin/security-profiles/candidates", true),
+                     (HttpMethod.Get, "/api/admin/security-profiles/policy", true),
+                     (HttpMethod.Put, "/api/admin/security-profiles/policy", true),
                      (HttpMethod.Get, "/api/admin/security-profiles/00000000-0000-4000-8000-000000000001", true),
                      (HttpMethod.Post, "/api/admin/security-profiles", true),
                      (HttpMethod.Put, "/api/admin/security-profiles/00000000-0000-4000-8000-000000000001", true),

@@ -162,6 +162,8 @@ internal static class OperatorAccessApiTests
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/controlled-actions", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, $"/api/admin/controlled-actions/{Guid.NewGuid():D}", HttpStatusCode.Forbidden, bearer, new { });
             await ExpectAsync(client, HttpMethod.Get, "/api/admin/ticket-integration", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Get, "/api/admin/security-profiles/policy", HttpStatusCode.Forbidden, bearer);
+            await ExpectAsync(client, HttpMethod.Put, "/api/admin/security-profiles/policy", HttpStatusCode.Forbidden, bearer, new { });
             await ExpectAsync(client, HttpMethod.Put, "/api/admin/ticket-integration", HttpStatusCode.Forbidden, bearer, new { });
             await ExpectAsync(client, HttpMethod.Post, $"/api/admin/ticket-integration/deliveries/{Guid.NewGuid():D}",
                 HttpStatusCode.Forbidden, bearer, new { });

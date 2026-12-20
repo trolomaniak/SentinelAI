@@ -28,6 +28,29 @@ internal static class SecurityProfileEndpoints
     internal static void MapSecurityProfileEndpoints(this WebApplication app)
     {
         var group = app.MapGroup(Route).RequireAuthorization();
+        group.MapGet("/policy", (HttpContext context, SecurityProfileStore profiles, CancellationToken token) =>
+            context.Request.Query.Count == 0 ? ReadAsync(app.Logger, () => profiles.ReadPolicyAsync(token))
+                : Task.FromResult(Results.BadRequest()));
+        group.MapPut("/policy", async (HttpContext context, SecurityProfileStore profiles, CancellationToken token) =>
+        {
+            if (context.Request.Query.Count != 0) return Results.BadRequest();
+            var actor = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(actor)) return Results.Unauthorized();
+            var (edit, error) = await AgentJsonRequestReader.ReadAsync<RiskPolicyEdit>(context.Request,
+                SecurityProfileContract.MaximumRequestBytes, InputJson, token);
+            if (error.HasValue) return Results.StatusCode(error.Value);
+            if (edit is null || edit.ExpectedRevision < 0 || edit.ExpectedFingerprint.Length != 64 ||
+                !SecurityEventContract.IsBoundedText(edit.Key, 100) ||
+                !SecurityEventContract.IsBoundedText(edit.Rationale, SecurityProfileContract.MaximumReasonLength))
+                return Results.BadRequest();
+            var result = await profiles.EditPolicyAsync(edit, actor, token);
+            return result.Outcome switch
+            {
+                SecurityProfileWriteOutcome.Saved => (IResult)Results.Ok(result.Policy),
+                SecurityProfileWriteOutcome.Conflict => Results.Conflict(),
+                _ => Results.UnprocessableEntity()
+            };
+        }).WithMetadata(new RequestSizeLimitAttribute(SecurityProfileContract.MaximumRequestBytes)).WithAudit("risk.policy");
         group.MapGet("", (HttpContext context, SecurityProfileStore profiles, CancellationToken cancellationToken) =>
             context.Request.Query.Count == 0
                 ? ReadAsync(app.Logger, () => profiles.ListAsync(cancellationToken))

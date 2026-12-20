@@ -30,6 +30,16 @@ internal sealed partial class SecurityProfileStore(AdminStore admins, RiskScorin
         await using var connection = await OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: false);
         await using var command = Command(connection, transaction, """
+            CREATE TABLE IF NOT EXISTS RiskPolicyOverrides (Field TEXT PRIMARY KEY, Value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS RiskPolicyChanges (
+                Revision INTEGER PRIMARY KEY AUTOINCREMENT, ChangedUtcTicks INTEGER NOT NULL, Actor TEXT NOT NULL,
+                Field TEXT NOT NULL, Previous TEXT NOT NULL, Current TEXT NOT NULL, Reset INTEGER NOT NULL, Rationale TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ProfileExceptionChanges (
+                Sequence INTEGER PRIMARY KEY AUTOINCREMENT, ChangedUtcTicks INTEGER NOT NULL, Actor TEXT NOT NULL,
+                ProfileId TEXT NOT NULL, EndpointId TEXT NOT NULL, RuleId TEXT NOT NULL, Operation TEXT NOT NULL,
+                Previous TEXT, Current TEXT
+            );
             CREATE TABLE IF NOT EXISTS SecurityProfiles (
                 ProfileId TEXT NOT NULL PRIMARY KEY,
                 Version INTEGER NOT NULL CHECK (Version >= 1),
@@ -71,6 +81,16 @@ internal sealed partial class SecurityProfileStore(AdminStore admins, RiskScorin
             CREATE INDEX IF NOT EXISTS SecurityProfileExceptionsByRequirement ON SecurityProfileExceptions(ProfileId, RuleId);
             """);
         await command.ExecuteNonQueryAsync(cancellationToken);
+        // A new installation baseline must also be compatible with persisted administrator edits.
+        try
+        {
+            await ReadScorerAsync(connection, transaction, risk.Scorer, cancellationToken);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException)
+        {
+            throw new InvalidOperationException(
+                "The installed risk policy and stored overrides conflict. Restore the previous baseline and review overrides in Desktop.", error);
+        }
         await transaction.CommitAsync(cancellationToken);
     }
 

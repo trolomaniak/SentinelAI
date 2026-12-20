@@ -5,12 +5,14 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using SentinelAI.Contracts.Auditing;
 using SentinelAI.Contracts.EndpointTelemetry;
 using SentinelAI.Contracts.Inventory;
 using SentinelAI.Contracts.Monitoring;
 using SentinelAI.Contracts.SecurityProfiles;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
+using SentinelAI.Core.Reports;
 
 internal static partial class DefenderDetectionApiTests
 {
@@ -187,12 +189,62 @@ internal static partial class DefenderDetectionApiTests
             Check(ProfileRequirement(await ReadSecurityProfileAsync(client, token, profileId), firstDevice.EndpointId, ProfileFirewallRule)
                     .Exception?.State == "inactive", "A server clock rollback made a future-issued exception effective.");
             clock.Advance(TimeSpan.FromTicks(1));
+            await VerifyPolicyAsync(app, client, token, username, firstDevice.EndpointId, today);
             return new ProfileApiFixture(profile, other, firstDevice.EndpointId, secondDevice.EndpointId, active.Exception!, collected);
         }
         finally
         {
             await app.StopAsync();
         }
+    }
+
+    private static async Task VerifyPolicyAsync(WebApplication app, HttpClient client, string token, string username,
+        Guid endpoint, DateOnly today)
+    {
+        const string path = ProfilesPath + "/policy";
+        var policy = await ReadProfileApiAsync<RiskPolicyView>(client, token, HttpMethod.Get, path);
+        var edit = new RiskPolicyEdit(0, policy.Fingerprint, "severity.high", 35m, "Synthetic approval for tighter review.");
+        await ExpectCaseAsync(client, token, HttpMethod.Put, path, HttpStatusCode.BadRequest, edit with { Rationale = " " });
+        foreach (var bad in new[] { edit with { Value = 51 }, edit with { Key = "exposure.unknown", Value = 0.001m },
+            edit with { Key = "confidence.SA-FW-001", Value = 2m }, edit with { Key = "unknown" } })
+            await ExpectCaseAsync(client, token, HttpMethod.Put, path, HttpStatusCode.UnprocessableEntity, bad);
+
+        var before = await ReadProfileRiskAsync(client, token, endpoint);
+        var saved = await ReadProfileApiAsync<RiskPolicyView>(client, token, HttpMethod.Put, path, edit);
+        Check(saved.Revision == 1 && saved.Fingerprint != policy.Fingerprint && saved.RecentChanges.Single() is
+            { Previous: 25m, Current: 35m, Reset: false } change && change.Actor == username && change.Rationale == edit.Rationale,
+            "The policy change lacked an attributed before/after record.");
+        await ExpectCaseAsync(client, token, HttpMethod.Put, path, HttpStatusCode.Conflict, edit);
+        var legacyAudit = await ReadProfileApiAsync<AuditPage>(client, token, HttpMethod.Get, "/api/admin/audit");
+        Check(legacyAudit.Items.All(entry => entry.Action != "risk.policy"), "A legacy audit client received a new action.");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/admin/audit?action=risk.policy");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Add(AuditContract.PolicyCatalogHeader, "1");
+        using var response = await client.SendAsync(request);
+        var audit = await response.Content.ReadFromJsonAsync<AuditPage>();
+        Check(audit?.Items.Any(entry => entry.Action == "risk.policy" && entry.Actor?.Username == username &&
+            entry.Outcome == "succeeded") == true, "The policy edit was missing from operator audit.");
+        var after = await ReadProfileRiskAsync(client, token, endpoint);
+        var capture = await app.Services.GetRequiredService<RiskReadStore>().EvaluateFleetAsync(default);
+        var report = await app.Services.GetRequiredService<SecurityReportReadStore>().GenerateAsync(new(today, today));
+        var html = SecurityReportRenderer.Render(report);
+        Check(after.RawScore == before.RawScore + 10m && capture.Policy.SeverityPoints["high"] == 35m &&
+            capture.Endpoints.Single(x => x.EndpointId == endpoint).RawScore == after.RawScore &&
+            report.Endpoints.Single(x => x.EndpointId == endpoint).CurrentRisk.Risk.RawScore == after.RawScore,
+            "Live risk, history evaluation and report did not use the same policy.");
+        Check(report.ActiveExceptions.Single() is { RuleId: ProfileFirewallRule } active && active.EndpointId == endpoint &&
+            html.Contains("Active security profile exceptions") && !html.Contains("Planned maintenance with approval.") &&
+            !html.Contains(edit.Rationale), "The report lost exception scope or leaked a private rationale.");
+        await using var connection = await OpenCaseFixtureDatabaseAsync(app);
+        await using var query = connection.CreateCommand();
+        query.CommandText = """
+            SELECT COUNT(*) FROM ProfileExceptionChanges WHERE Actor=$actor AND
+                ((Operation='grant' AND Previous IS NULL AND Current IS NOT NULL) OR
+                 (Operation='revoke' AND Previous IS NOT NULL AND Current IS NOT NULL) OR
+                 (Operation='remove-rule' AND Previous IS NOT NULL AND Current IS NULL));
+            """;
+        query.Parameters.AddWithValue("$actor", username);
+        Check((long)(await query.ExecuteScalarAsync())! == 4, "Exception history lost a change or recorded a duplicate.");
     }
 
     private static async Task VerifyRestoredSecurityProfilesAsync(string directory, ManualTime clock, string username, string password,
@@ -203,6 +255,13 @@ internal static partial class DefenderDetectionApiTests
         try
         {
             var token = await LoginAsync(client, username, password);
+            var policy = await ReadProfileApiAsync<RiskPolicyView>(client, token, HttpMethod.Get, ProfilesPath + "/policy");
+            Check(policy.Revision == 1 && policy.Fields.Single(f => f.Key == "severity.high").Value == 35m,
+                "Restart lost a policy override.");
+            var reset = await ReadProfileApiAsync<RiskPolicyView>(client, token, HttpMethod.Put, ProfilesPath + "/policy",
+                new RiskPolicyEdit(policy.Revision, policy.Fingerprint, "severity.high", null, "Restore the site baseline."));
+            Check(reset.Revision == 2 && reset.Fields.Single(f => f.Key == "severity.high") is { Value: 25m, Overridden: false } &&
+                reset.RecentChanges[0] is { Reset: true, Previous: 35m, Current: 25m }, "Reset lost its audit record.");
             var profile = fixture.Profile;
             var path = ProfilePath(profile.ProfileId);
             var restored = await ReadSecurityProfileAsync(client, token, profile.ProfileId);
@@ -219,6 +278,9 @@ internal static partial class DefenderDetectionApiTests
             var expired = await ReadSecurityProfileAsync(client, token, profile.ProfileId);
             Check(expired.Profile == profile && ProfileRequirement(expired, fixture.FirstDeviceId, ProfileFirewallRule) is
                     { Status: "unmet", Exception.State: "expired" }, "Reaching UTC expiry changed a stored version or masked the unmet requirement.");
+            var expiryDay = fixture.FirewallException.ExpiresOn;
+            var report = await app.Services.GetRequiredService<SecurityReportReadStore>().GenerateAsync(new(expiryDay, expiryDay));
+            Check(report.ActiveExceptions.Count == 0, "The report still listed an exception at its UTC expiry boundary.");
 
             var freshnessBoundary = fixture.CollectedUtc.AddHours(MonitoringCoverageContract.TelemetryFreshHours);
             clock.Advance(freshnessBoundary - clock.GetUtcNow());
@@ -278,6 +340,7 @@ internal static partial class DefenderDetectionApiTests
         foreach (var (method, route) in new[]
                  {
                      (HttpMethod.Get, ProfilesPath), (HttpMethod.Get, ProfilesPath + "/candidates"), (HttpMethod.Get, path),
+                     (HttpMethod.Get, ProfilesPath + "/policy"), (HttpMethod.Put, ProfilesPath + "/policy"),
                      (HttpMethod.Post, ProfilesPath), (HttpMethod.Put, path), (HttpMethod.Put, path + "/assignment"),
                      (HttpMethod.Put, path + "/exception")
                  })

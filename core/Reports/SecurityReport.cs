@@ -43,6 +43,7 @@ public sealed record ReportIncident(Guid AlertId, Guid EndpointId, string Endpoi
     bool ReopenedAfterPeriodResolution, decimal CurrentRiskContribution);
 public sealed record ReportPriorityAction(string Priority, string RuleId, string Action,
     int AffectedEndpointCount, string Reason, decimal CurrentRiskContribution);
+public sealed record ReportProfileException(Guid EndpointId, string RuleId, DateOnly ExpiresOn);
 public sealed record ReportRiskMeasurement(DateTimeOffset CapturedUtc, int Score, decimal RawScore,
     string PolicyVersion, string PolicyFingerprint);
 
@@ -53,6 +54,7 @@ public sealed record SecurityReport(ReportPeriod Period, DateTimeOffset Generate
     IReadOnlyList<ReportIncident> MajorPostureFindings, IReadOnlyList<ReportPriorityAction> PriorityActions,
     ScoringPolicySnapshot Policy, int InventoryFreshForHours)
 {
+    public IReadOnlyList<ReportProfileException> ActiveExceptions { get; init; } = [];
     /// <summary>Retained organization measurements, or null when history is excluded from the export.</summary>
     public IReadOnlyList<ReportRiskMeasurement>? OrganizationRiskHistory { get; init; } = [];
     public const int DetailedItemLimit = 200;

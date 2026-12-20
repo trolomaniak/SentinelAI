@@ -54,6 +54,40 @@ internal static class SecurityProfilesTests
                handler.LastUri?.AbsolutePath == Route && handler.Bearer == Token,
             "The profile index lost its authenticated local scope or fixed control catalogue.");
 
+        using (var vm = new SecurityProfilesViewModel(http))
+        {
+            await vm.RefreshAsync();
+            var policy = new RiskPolicyView(0, new string('a', 64), [new("confidence.SA-FW-002", 1, 1, false)], []);
+            handler.Set(policy);
+            await vm.LoadPolicyAsync();
+            Ensure(vm.CanEditPolicy && !vm.CanResetPolicy && handler.LastUri?.AbsolutePath == Route + "/policy",
+                "Policy editor did not bind the authenticated policy.");
+            var reads = handler.Count;
+            vm.PolicyValue = "0,75";
+            await vm.SavePolicyAsync(false);
+            Ensure(handler.Count == reads, "An unexplained change reached Core.");
+            vm.PolicyReason = "Synthetic policy test";
+            var saved = new RiskPolicyView(1, new string('b', 64), [new("confidence.SA-FW-002", 0.75m, 1, true)],
+                [new(1, Now, "admin", "confidence.SA-FW-002", 1m, 0.75m, false, vm.PolicyReason)]);
+            handler.Set(saved);
+            await vm.SavePolicyAsync(false);
+            Ensure(vm.CanResetPolicy && vm.PolicyHistory.Count == 1 && handler.LastMethod == HttpMethod.Put &&
+                JsonSerializer.Deserialize<RiskPolicyEdit>(handler.Body!, Wire) is { ExpectedRevision: 0, Value: 0.75m },
+                "The policy edit lost its decimal value, revision or change history.");
+            handler.Status = HttpStatusCode.Conflict;
+            vm.PolicyReason = "Reset synthetic rule";
+            await vm.SavePolicyAsync(true);
+            Ensure(!vm.CanEditPolicy && vm.PolicyFields.Count == 0, "A stale policy remained writable.");
+            handler.Status = HttpStatusCode.OK;
+            handler.Set(saved with { Fingerprint = "invalid" });
+            await vm.LoadPolicyAsync();
+            Ensure(!vm.CanEditPolicy, "Malformed policy response remained editable.");
+            handler.Set(saved);
+            await vm.LoadPolicyAsync();
+            vm.Clear();
+            Ensure(vm.PolicyHistory.Count == 0 && !vm.CanLoadPolicy && vm.PolicyReason.Length == 0, "Session retained policy data.");
+        }
+
         handler.Set(new SecurityProfileCandidates([new(CandidateId, "Żółć & %")], false));
         var candidates = await http.GetSecurityProfileCandidatesAsync("Żółć & %", default);
         Ensure(candidates.Value?.Items.Single().EndpointId == CandidateId && handler.LastUri?.PathAndQuery == Route + "/candidates?q=%C5%BB%C3%B3%C5%82%C4%87%20%26%20%25",

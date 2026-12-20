@@ -52,6 +52,7 @@ internal static class AuditPresentation
         "case.links" => T("Change case links"),
         "case.verify" => T("Request remediation verification"),
         "case.defender" => T("Link Defender response case"),
+        "risk.policy" => T("Change risk scoring policy"),
         "risk.create" => T("Create business risk"),
         "risk.edit" => T("Edit business risk"),
         "risk.review" => T("Review business risk"),

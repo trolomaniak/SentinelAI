@@ -39,7 +39,7 @@ internal sealed partial class SecurityProfileStore
 
     internal Task<SecurityProfileWriteResult> UpdateAsync(Guid id, long expected, SecurityProfileInput input, string actor,
         CancellationToken cancellationToken = default)
-        => MutateAsync(id, expected, actor, async (connection, transaction, profile, _) =>
+        => MutateAsync(id, expected, actor, async (connection, transaction, profile, now) =>
         {
             if (input.Archived && profile.DeviceCount != 0 || CanonicalRules(input.RuleIds) is not { } rules)
                 return new(SecurityProfileWriteOutcome.Rejected);
@@ -54,6 +54,7 @@ internal sealed partial class SecurityProfileStore
                 await update.ExecuteNonQueryAsync(cancellationToken);
             foreach (var removed in oldRules.Except(rules, StringComparer.Ordinal))
             {
+                await RecordExceptionsAsync(connection, transaction, id, null, removed, "remove-rule", null, now, actor, cancellationToken);
                 await using var delete = Command(connection, transaction, """
                     DELETE FROM SecurityProfileRequirements WHERE ProfileId = $id AND RuleId = $rule;
                     """, ("$id", Key(id)), ("$rule", removed));
@@ -79,6 +80,7 @@ internal sealed partial class SecurityProfileStore
                 return new();
             if (!input.Assigned)
             {
+                await RecordExceptionsAsync(connection, transaction, id, endpoint, null, "unassign", null, now, actor, cancellationToken);
                 await using var remove = Command(connection, transaction, """
                     DELETE FROM SecurityProfileAssignments WHERE EndpointId = $endpoint AND ProfileId = $id;
                     """, ("$endpoint", endpoint), ("$id", Key(id)));
@@ -117,6 +119,7 @@ internal sealed partial class SecurityProfileStore
 
             if (input.Exception is not { } proposed)
             {
+                await RecordExceptionsAsync(connection, transaction, id, endpoint, input.RuleId, "revoke", null, now, actor, cancellationToken);
                 await using var revoke = Command(connection, transaction, """
                     UPDATE SecurityProfileExceptions SET RevokedUtcTicks = MAX($now, GrantedUtcTicks), RevokedBy = $actor
                     WHERE ProfileId = $id AND EndpointId = $endpoint AND RuleId = $rule AND RevokedUtcTicks IS NULL;
@@ -146,6 +149,7 @@ internal sealed partial class SecurityProfileStore
                     SecurityProfileContract.MaximumExceptions, cancellationToken))
                 return new(SecurityProfileWriteOutcome.Rejected);
 
+            await RecordExceptionsAsync(connection, transaction, id, endpoint, input.RuleId, "grant", proposed, now, actor, cancellationToken);
             await using var grant = Command(connection, transaction, """
                 INSERT INTO SecurityProfileExceptions (ProfileId, EndpointId, RuleId, Reason, ExpiresOn, GrantedUtcTicks, GrantedBy)
                 VALUES ($id, $endpoint, $rule, $reason, $expiry, $now, $actor)

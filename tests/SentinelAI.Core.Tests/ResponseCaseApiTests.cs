@@ -347,14 +347,16 @@ internal static partial class DefenderDetectionApiTests
     private static async Task ExpectCaseAsync(HttpClient client, string token, HttpMethod method, string path,
         HttpStatusCode expected, object body)
     {
-        using var response = await SendCaseAsync(client, token, method, path, body);
+        // An oversized body may be rejected before the server drains it. Keep the next request off that connection.
+        using var response = await SendCaseAsync(client, token, method, path, body, expected == HttpStatusCode.RequestEntityTooLarge);
         Check(response.StatusCode == expected, $"{method} {path} returned {(int)response.StatusCode}, expected {(int)expected}.");
     }
 
     private static async Task<HttpResponseMessage> SendCaseAsync(HttpClient client, string token, HttpMethod method, string path,
-        object? body = null)
+        object? body = null, bool closeConnection = false)
     {
         using var request = new HttpRequestMessage(method, path);
+        if (closeConnection) request.Headers.ConnectionClose = true;
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is string json) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
         else if (body is not null) request.Content = JsonContent.Create(body);
