@@ -1,4 +1,5 @@
 using SentinelAI.Contracts.Fleet;
+using SentinelAI.Rules;
 using SentinelAI.Scoring;
 
 namespace SentinelAI.Core;
@@ -42,6 +43,7 @@ public sealed class RiskScoringOptions
             throw new InvalidOperationException("Risk scoring inventory freshness must be between 1 and 8760 hours.");
         }
         var scorer = new RiskScorer(section.GetSection("Policy").Get<ScoringPolicy>() ?? new ScoringPolicy());
+        RequireVisibleLocalSignal(scorer.Policy);
         var contexts = new Dictionary<Guid, EndpointScoringContext>();
         foreach (var endpoint in section.GetSection("EndpointContexts").GetChildren())
         {
@@ -74,6 +76,29 @@ public sealed class RiskScoringOptions
         }
 
         return new RiskScoringOptions(scorer, contexts, inventoryFreshForHours);
+    }
+
+    private static void RequireVisibleLocalSignal(ScoringPolicySnapshot policy)
+    {
+        // The baseline must work without a vulnerability feed, a second finding or endpoint overrides.
+        // Check a fresh open finding in the default context, before any correlation bonus.
+        var context = new EndpointScoringContext();
+        var asset = policy.AssetMultipliers[context.AssetCriticality];
+        var exposure = policy.ExposureMultipliers[context.Exposure];
+        var rules = RuleEngine.CreateDefault().Rules.Select(rule => (rule.Id, rule.Severity))
+            .Concat(EventRuleEngine.CreateDefault().Rules.Select(rule => (rule.Id, rule.Severity)))
+            .Concat(TelemetryRuleEngine.CreateDefault().Rules.Select(rule => (rule.Id, rule.Severity)));
+
+        foreach (var (id, severity) in rules)
+        {
+            var confidence = policy.ConfidenceByRule.GetValueOrDefault(id, policy.DefaultConfidence);
+            var points = policy.SeverityPoints[severity.ToLowerInvariant()] * confidence * asset * exposure;
+            if (decimal.Round(points, 0, MidpointRounding.AwayFromZero) > 0m) return;
+        }
+
+        throw new InvalidOperationException(
+            "Risk policy would round every individual local finding to zero for a default endpoint. " +
+            "Check severity points, confidence overrides and default asset and exposure multipliers.");
     }
 
     private static void RequireKnownKeys(IConfigurationSection section, IEnumerable<string> permittedKeys)
