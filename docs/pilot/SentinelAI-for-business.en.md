@@ -45,10 +45,8 @@ Alerts are raised for risky settings, detections and serious vulnerabilities. Th
 
 ## Pilot terms
 
-- **Free** for the pilot period.
-- **Time-limited:** your pilot key is valid for the period we agree, typically 30 to 90 days. Desktop shows how many days are left and reminds you seven days before the end.
+- **Free to use.** SentinelAI is available under Apache 2.0 and requires no activation.
 - **No limit** on the number of computers.
-- **At the end of the pilot:** all monitoring keeps working. Desktop shows a notice asking you to get in touch, with our contact details, and offers **Uninstall SentinelAI**. Uninstalling keeps your data unless you explicitly choose to delete it. A new key extends the pilot at any time.
 
 ## Requirements
 
@@ -59,7 +57,7 @@ Alerts are raised for risky settings, detections and serious vulnerabilities. Th
 
 ## How to start in three steps
 
-1. **Install on the central computer.** Download the files, check them as described in the IT guide, run `SentinelAI-Setup.exe`, choose the language, enter your pilot key and create the SentinelAI administrator account.
+1. **Install on the central computer.** Download the files, check them as described in the IT guide, run `SentinelAI-Setup.exe`, choose the language and create the SentinelAI administrator account.
 2. **Add the other computers.** In Desktop, open **Devices → Add computers** to create one code per computer. On each computer, run `SentinelAI-Agent-Setup.exe` and paste its code.
 3. **Review the results.** In Desktop, look at **Devices**, **Alerts** and **Risk**, and generate a report in **Reports**.
 
@@ -85,6 +83,6 @@ Alerts are raised for risky settings, detections and serious vulnerabilities. Th
 
 **What if the central computer is switched off?** The Agents keep trying to reach it and report again when it is back. Desktop shows when each computer last reported.
 
-**What happens when the pilot ends?** Monitoring continues. Desktop asks you to contact us and offers an uninstall option.
+**What happens when the pilot ends?** Monitoring continues. You can uninstall SentinelAI from Windows Settings.
 
 **How do we remove SentinelAI?** Remove each computer in Desktop and uninstall **SentinelAI Agent** from Windows **Settings → Apps**. Uninstall SentinelAI on the central computer the same way; your data is kept unless you type **DELETE** to remove it.

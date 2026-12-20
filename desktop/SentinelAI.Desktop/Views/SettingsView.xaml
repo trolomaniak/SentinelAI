@@ -1,17 +1,12 @@
 <UserControl xmlns:foundation="clr-namespace:SentinelAI.Desktop.Foundation;assembly=SentinelAI.Desktop.Foundation" xmlns:loc="clr-namespace:SentinelAI.Desktop.Localization" x:Class="SentinelAI.Desktop.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:licensing="clr-namespace:SentinelAI.Contracts.Licensing;assembly=SentinelAI.Contracts"
              AutomationProperties.AutomationId="SettingsView" SizeChanged="OnViewSizeChanged">
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
         <ScrollViewer x:Name="SettingsActionsScroller" MaxHeight="100" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,12">
             <WrapPanel>
-                <Button Content="{loc:T 'Refresh license'}" Click="OnRefreshLicense" IsEnabled="{Binding CanRefresh}"
-                        Margin="0,0,8,8" AutomationProperties.AutomationId="RefreshLicenseButton" />
-                <Button Content="{loc:T 'Renew license'}" Click="OnRenewLicense" IsEnabled="{Binding CanRenew}"
-                        Margin="0,0,8,8" AutomationProperties.AutomationId="RenewLicenseButton" />
                 <Button Content="{loc:T 'Refresh local network'}" Click="OnRefreshLocalNetwork"
                         IsEnabled="{Binding LocalNetwork.CanRefresh, RelativeSource={RelativeSource AncestorType=Window}}"
                         Margin="0,0,8,8" AutomationProperties.AutomationId="RefreshLocalNetworkButton" />
@@ -25,12 +20,8 @@
             <StackPanel>
                 <TextBlock Text="{loc:T 'Settings'}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="PageHeading" AutomationProperties.Name="{loc:T 'Settings'}" />
-                <TextBlock Text="{loc:T 'Review licensing, Core\'s local-network access for Agents, updates and the local application\'s connection and session settings.'}"
+                <TextBlock Text="{loc:T 'Review Core\'s local-network access for Agents, updates and the local application\'s connection and session settings.'}"
                            Margin="0,10,0,20" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
-                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,12"
-                           AutomationProperties.AutomationId="LicenseStatus" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,0,0,12"
-                           AutomationProperties.AutomationId="LicenseErrorText" AutomationProperties.LiveSetting="Assertive" />
                 <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,16"
                         DataContext="{Binding Backups, RelativeSource={RelativeSource AncestorType=Window}}" AutomationProperties.AutomationId="BackupSettings">
@@ -70,101 +61,6 @@
                             <Button Content="{loc:T 'Open Core recovery'}" Click="OnOpenBackupRecovery" IsEnabled="{Binding CanRecover}" Margin="0,0,8,8" AutomationProperties.AutomationId="OpenBackupRecovery" />
                         </WrapPanel>
                         <TextBlock Text="{loc:T 'Copies kept on this disk do not protect against losing the computer. Export an encrypted copy to separate storage. Recovery requires Windows administrator permission and explicitly replaces Core data.'}" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
-                <!-- MVP-3 pilot license: Core verifies the key offline; a new key extends or replaces the current one. -->
-                <Border x:Name="PilotLicenseSettings" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,16"
-                        DataContext="{Binding Pilot, RelativeSource={RelativeSource AncestorType=Window}}"
-                        AutomationProperties.AutomationId="PilotLicenseSettings">
-                    <Border.Style>
-                        <Style TargetType="Border"><Style.Triggers>
-                            <DataTrigger Binding="{Binding}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                        </Style.Triggers></Style>
-                    </Border.Style>
-                    <StackPanel>
-                        <TextBlock Text="{loc:T 'Pilot license'}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
-                        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,12"
-                                   AutomationProperties.AutomationId="PilotLicenseStatus" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   AutomationProperties.AutomationId="PilotLicenseError" AutomationProperties.LiveSetting="Assertive" />
-                        <TextBlock Text="{loc:T 'Customer'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <TextBlock Text="{Binding CustomerText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                   AutomationProperties.AutomationId="PilotLicenseCustomer" />
-                        <TextBlock Text="{loc:T 'Expires'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <TextBlock Text="{Binding ExpiresText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                   AutomationProperties.AutomationId="PilotLicenseExpires" />
-                        <TextBlock Text="{loc:T 'Days left'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <TextBlock Text="{Binding DaysLeftText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                   AutomationProperties.AutomationId="PilotLicenseDaysLeft" />
-                        <Label Content="{loc:T 'New pilot license _key'}" Target="{Binding ElementName=PilotLicenseKeyBox}" Padding="0" />
-                        <TextBox x:Name="PilotLicenseKeyBox" Text="{Binding KeyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 MaxLength="{x:Static licensing:PilotLicenseLimits.MaximumKeyCharacters}" TextWrapping="Wrap" AcceptsReturn="False" Margin="0,4,0,8" MinHeight="48"
-                                 MaxHeight="112" VerticalScrollBarVisibility="Auto"
-                                 AutomationProperties.AutomationId="PilotLicenseKeyBox" AutomationProperties.Name="{loc:T 'New pilot license key'}" />
-                        <WrapPanel>
-                            <Button Content="{loc:T 'Apply key'}" Click="OnApplyPilotKey" IsEnabled="{Binding CanSubmit}" Margin="0,0,8,8"
-                                    AutomationProperties.AutomationId="ApplyPilotKeyButton" />
-                        </WrapPanel>
-                        <TextBlock Text="{Binding SubmitStatusText}" TextWrapping="Wrap"
-                                   AutomationProperties.AutomationId="PilotLicenseSubmitStatus" AutomationProperties.LiveSetting="Polite" />
-                    </StackPanel>
-                </Border>
-                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,16">
-                    <StackPanel>
-                        <TextBlock Text="{loc:T 'License'}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
-                        <TextBlock Text="{loc:T 'Current Core state'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <TextBlock Text="{Binding ModeText}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"
-                                   Margin="0,4,0,12" AutomationProperties.AutomationId="LicenseMode" />
-                        <TextBlock Text="{Binding RenewalStatusText}" TextWrapping="Wrap" Margin="0,0,0,12"
-                                   AutomationProperties.AutomationId="LicenseRenewalStatus" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock Text="{Binding LocalSecurityText}" TextWrapping="Wrap" Margin="0,0,0,12"
-                                   AutomationProperties.AutomationId="LicenseLocalSecurityStatus" />
-                        <StackPanel>
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel"><Style.Triggers>
-                                    <DataTrigger Binding="{Binding Status}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                </Style.Triggers></Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="{loc:T 'Permitted optional features'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                            <TextBlock Text="{Binding FeaturesText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                       AutomationProperties.AutomationId="LicenseFeatures" />
-                            <Expander Header="{loc:T 'Validation and renewal details'}" Margin="0,4,0,0"
-                                      AutomationProperties.AutomationId="LicenseValidationDetails">
-                                <StackPanel Margin="8,12,8,0">
-                                    <TextBlock Text="{loc:T 'Last successful validation (UTC)'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    <TextBlock Text="{Binding LastValidationText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                               AutomationProperties.AutomationId="LicenseLastValidation" />
-                                    <TextBlock Text="{loc:T 'Full mode until (UTC)'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    <TextBlock Text="{Binding FullModeUntilText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                               AutomationProperties.AutomationId="LicenseFullModeUntil" />
-                                    <TextBlock Text="{loc:T 'Core effective time (UTC)'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    <TextBlock Text="{Binding EffectiveTimeText}" TextWrapping="Wrap" Margin="0,4,0,12"
-                                               AutomationProperties.AutomationId="LicenseEffectiveTime" />
-                                    <TextBlock Text="{loc:T 'Clock rollback'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    <TextBlock Text="{Binding ClockRollbackText}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                               AutomationProperties.AutomationId="LicenseClockRollback" />
-                                </StackPanel>
-                            </Expander>
-                            <Expander Header="{loc:T 'Core local capabilities'}" Margin="0,16,0,0"
-                                      AutomationProperties.AutomationId="LicenseLocalCapabilities">
-                                <StackPanel Margin="8,12,8,0">
-                                    <TextBlock Text="{Binding Status.Capabilities.CriticalTelemetryCollection, StringFormat='Critical telemetry collection: {0}'}"
-                                               TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="LicenseCriticalTelemetry" />
-                                    <TextBlock Text="{Binding Status.Capabilities.LocalDetectionRules, StringFormat='Local detection rules: {0}'}"
-                                               TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="LicenseLocalDetection" />
-                                    <TextBlock Text="{Binding Status.Capabilities.CriticalAlerts, StringFormat='Critical alerts: {0}'}"
-                                               TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="LicenseCriticalAlerts" />
-                                    <TextBlock Text="{Binding Status.Capabilities.RecentIncidents, StringFormat='Recent incidents: {0}'}"
-                                               TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="LicenseRecentIncidents" />
-                                    <TextBlock Text="{Binding Status.Capabilities.EmergencyExport, StringFormat='Emergency export: {0}'}"
-                                               TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="LicenseEmergencyExport" />
-                                    <TextBlock Text="{Binding Status.Capabilities.PremiumFeatures, StringFormat='Premium features: {0}'}"
-                                               TextWrapping="Wrap" AutomationProperties.AutomationId="LicensePremiumFeatures" />
-                                </StackPanel>
-                            </Expander>
-                        </StackPanel>
                     </StackPanel>
                 </Border>
                 <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
@@ -353,8 +249,8 @@
                         <TextBlock Text="{loc:T 'Session'}" Foreground="{DynamicResource SecondaryTextBrush}" />
                         <TextBlock Text="{loc:T 'Sign-in is kept in memory for this Desktop session. Desktop validates its Core session every five seconds.'}"
                                    TextWrapping="Wrap" Margin="0,4,0,12" AutomationProperties.AutomationId="SettingsSessionPolicy" />
-                        <TextBlock Text="{loc:T 'AI and licensing configuration'}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <TextBlock Text="{loc:T 'Core uses its administrator-protected configuration for AI and license services.'}"
+                        <TextBlock Text="{loc:T 'AI configuration'}" Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <TextBlock Text="{loc:T 'Core uses its administrator-protected configuration for AI services.'}"
                                    TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="SettingsServiceConfiguration" />
                     </StackPanel>
                 </Border>

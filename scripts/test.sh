@@ -11,8 +11,6 @@ dotnet run --project "$repo_root/tests/SentinelAI.Core.Tests/SentinelAI.Core.Tes
 dotnet run --project "$repo_root/tests/SentinelAI.Rules.Tests/SentinelAI.Rules.Tests.csproj" --configuration Release --no-build --no-restore
 dotnet run --file "$repo_root/examples/Firewall.cs"
 dotnet run --project "$repo_root/tests/SentinelAI.Scoring.Tests/SentinelAI.Scoring.Tests.csproj" --configuration Release --no-build --no-restore
-dotnet run --project "$repo_root/tests/SentinelAI.Licensing.Tests/SentinelAI.Licensing.Tests.csproj" --configuration Release --no-build --no-restore
-dotnet run --project "$repo_root/tests/SentinelAI.LicenseApi.Tests/SentinelAI.LicenseApi.Tests.csproj" --configuration Release --no-build --no-restore
 dotnet run --project "$repo_root/tests/SentinelAI.Ai.Tests/SentinelAI.Ai.Tests.csproj" --configuration Release --no-build --no-restore
 dotnet run --project "$repo_root/tests/SentinelAI.Updates.Tests/SentinelAI.Updates.Tests.csproj" --configuration Release --no-build --no-restore
 dotnet run --project "$repo_root/tests/SentinelAI.Desktop.Tests/SentinelAI.Desktop.Tests.csproj" --configuration Release --no-build --no-restore

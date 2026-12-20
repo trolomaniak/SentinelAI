@@ -95,7 +95,7 @@ SentinelAI to program do monitorowania wielu komputerów z Windows w jednej siec
 Nie zastępuje antywirusa: pokazuje zgłoszony stan obecnej ochrony i nie naprawia automatycznie wykrytych problemów. Instalacja nadaje Agentowi dostęp do potrzebnych dzienników Windows i włącza wymagane audytowanie; podpisane aktualizacje mogą wymieniać własne komponenty programu.
 
 Dane zostają w firmie
-Telemetria jest przechowywana na komputerze centralnym w Państwa sieci; standardowy pilotaż nie wysyła jej do nas. Sprawdzanie aktualizacji na serwerze dostawcy jest opcjonalne i domyślnie wyłączone. Osobno skonfigurowana funkcja AI wymaga uprawnienia i zgody na sesję, a wysyła jedynie ograniczony kontekst wybranego alertu; klucz pilotażowy jej nie włącza. Program i raporty są po polsku.
+Telemetria jest przechowywana na komputerze centralnym w Państwa sieci; standardowy pilotaż nie wysyła jej do nas. Sprawdzanie aktualizacji na serwerze dostawcy jest opcjonalne i domyślnie wyłączone. Osobno skonfigurowana funkcja AI wymaga uprawnienia i zgody na sesję, a wysyła jedynie ograniczony kontekst wybranego alertu. Program i raporty są po polsku.
 
 Warunki pilotażu
 - bezpłatnie, zwykle przez 30–90 dni, bez limitu komputerów i bez zobowiązań;
@@ -130,13 +130,11 @@ dziękuję za rozmowę. Przed instalacją [data, godzina] proszę przygotować:
 
 Pliki instalacyjne i sumy kontrolne SHA-256 są tutaj: [link do strony pobierania]. Przed uruchomieniem proszę sprawdzić sumę kontrolną — instrukcję zawiera przewodnik IT: [link]. Nie wysyłam instalatorów w załącznikach.
 
-Klucz pilotażowy prześlę osobnym mailem w dniu instalacji. Szczegóły techniczne dla osoby od IT: [link do przewodnika IT].
+Szczegóły techniczne dla osoby od IT: [link do przewodnika IT].
 
 Pozdrawiam
 [Imię Nazwisko]
 ```
-
-**Osobny mail z kluczem** (w dniu instalacji): krótki tekst z kluczem z `tools/pilot-license issue --customer "<firma>" --days <dni>` i datą końca pilotażu. Bez innych danych w tym samym mailu.
 
 ## Mail 5: przed końcem pilotażu (około 7 dni przed końcem)
 
@@ -145,7 +143,7 @@ Pozdrawiam
 ```text
 Dzień dobry,
 
-pilotaż SentinelAI kończy się [data]. Monitorowanie będzie działać dalej, a Desktop wyświetli prośbę o kontakt.
+pilotaż SentinelAI kończy się [data]. Monitorowanie będzie działać dalej bez aktywacji i dodatkowych opłat za oprogramowanie.
 
 Bardzo pomoże mi odpowiedź na pięć pytań (wystarczą krótkie zdania albo rozmowa [termin]):
 1. Co było najbardziej przydatne?
@@ -154,7 +152,7 @@ Bardzo pomoże mi odpowiedź na pięć pytań (wystarczą krótkie zdania albo r
 4. Czy instalacja i codzienne korzystanie były proste?
 5. Czy chcieliby Państwo korzystać z SentinelAI dalej i na jakich warunkach?
 
-Jeśli chcą Państwo kontynuować, prześlę nowy klucz, który przedłuży pilotaż. Jeśli nie, program można odinstalować w Ustawieniach Windows → Aplikacje (opis w przewodniku IT); dane zostają na komputerze centralnym, dopóki sami ich nie usuną.
+Mogą Państwo nadal korzystać z programu bez aktywacji. W razie potrzeby program można odinstalować w Ustawieniach Windows → Aplikacje (opis w przewodniku IT). Dane zostają na komputerze centralnym, dopóki sami ich nie usuną.
 
 Dziękuję za pomoc
 [Imię Nazwisko]
@@ -162,7 +160,7 @@ Dziękuję za pomoc
 
 ## Krótkie odpowiedzi na częste pytania
 
-- **„Czy widzicie nasze dane?”** Standardowy pilotaż przechowuje telemetrię u Państwa. Opcjonalne sprawdzanie aktualizacji łączy się z serwerem dostawcy; oddzielna funkcja AI wysyła ograniczony kontekst wybranego alertu dopiero po konfiguracji, uzyskaniu uprawnienia i zgodzie na sesję. Klucz pilotażowy nie włącza AI.
+- **„Czy widzicie nasze dane?”** Standardowy pilotaż przechowuje telemetrię u Państwa. Opcjonalne sprawdzanie aktualizacji łączy się z serwerem dostawcy; oddzielna funkcja AI wysyła ograniczony kontekst wybranego alertu dopiero po konfiguracji, uzyskaniu uprawnienia i zgodzie na sesję.
 - **„Czy to spowolni komputery?”** Zbieranie i przesyłanie danych ma ograniczenia rozmiaru i częstotliwości. Wpływ na pracę konkretnych komputerów sprawdzimy w pilotażu; nie obiecujemy braku obciążenia.
 - **„Czy to zastępuje antywirusa?”** Nie. Sprawdza, czy antywirus i inne zabezpieczenia są włączone i działają.
 - **„Czy to zapewnia zgodność z RODO lub NIS2?”** Nie deklarujemy zgodności z żadnymi normami ani przepisami. Program pomaga zobaczyć stan zabezpieczeń komputerów; ocenę zgodności robi się osobno.

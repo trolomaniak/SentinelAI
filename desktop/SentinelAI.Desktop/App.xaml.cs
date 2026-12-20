@@ -19,10 +19,8 @@ public partial class App : Application
     private AlertsViewModel? _alerts;
     private RiskViewModel? _risk;
     private ReportsViewModel? _reports;
-    private LicenseViewModel? _license;
     private LocalNetworkViewModel? _localNetwork;
     private ComputerEnrollmentViewModel? _computerEnrollment;
-    private PilotLicenseViewModel? _pilot;
     private CentralUpdateViewModel? _centralUpdate;
     private VulnerabilityFeedViewModel? _vulnerabilityFeed;
     private DeviceVulnerabilitiesViewModel? _deviceVulnerabilities;
@@ -94,12 +92,8 @@ public partial class App : Application
             _risk = new RiskViewModel((IRiskClient)authenticationClient, (IRiskHistoryClient)authenticationClient);
             var fileSaver = new WindowsReportSaveService(() => MainWindow);
             _reports = new ReportsViewModel((IReportsClient)authenticationClient, fileSaver);
-            _license = new LicenseViewModel((ILicenseClient)authenticationClient);
             _localNetwork = new LocalNetworkViewModel((ILocalNetworkClient)authenticationClient);
             _computerEnrollment = new ComputerEnrollmentViewModel((IComputerEnrollmentClient)authenticationClient);
-            _pilot = new PilotLicenseViewModel((IPilotLicenseClient)authenticationClient, new WindowsSetupUninstallLauncher());
-            // Setup refuses to uninstall while Desktop runs; monitoring continues in the services meanwhile.
-            _pilot.ExitRequested += (_, _) => Dispatcher.BeginInvoke(() => Shutdown());
             // MVP-7: Setup refuses to upgrade while Desktop runs; Install now closes Desktop once the verified Setup started.
             _centralUpdate = new CentralUpdateViewModel((ICentralUpdateClient)authenticationClient, new WindowsCentralUpdateInstaller());
             _centralUpdate.ExitRequested += (_, _) => Dispatcher.BeginInvoke(() => Shutdown());
@@ -132,8 +126,8 @@ public partial class App : Application
             _shell = new ShellViewModel(client, version);
             var integration = new DesktopIntegrationViewModel(new WindowsDesktopPreferences());
             _serviceStatus = new WindowsServiceStatusModel();
-            var window = new MainWindow(_shell, _authentication, _devices, _alerts, _risk, _reports, _license, _aiExplanation,
-                integration, _serviceStatus, _localNetwork, _computerEnrollment, _pilot, _centralUpdate, _vulnerabilityFeed, _deviceVulnerabilities,
+            var window = new MainWindow(_shell, _authentication, _devices, _alerts, _risk, _reports, _aiExplanation,
+                integration, _serviceStatus, _localNetwork, _computerEnrollment, _centralUpdate, _vulnerabilityFeed, _deviceVulnerabilities,
                 _riskRegister, _language, _defenderDetections, _backups, _notifications, _monitoringCoverage, _overview, _softwareCatalog,
                 _vulnerabilityCenter, _responseCases, _securityProfiles, _windowsMaintenance, _accountsSessions, _audit, _fleet, _operations);
             MainWindow = window;
@@ -180,10 +174,8 @@ public partial class App : Application
         _alerts?.Dispose();
         _risk?.Dispose();
         _reports?.Dispose();
-        _license?.Dispose();
         _localNetwork?.Dispose();
         _computerEnrollment?.Dispose();
-        _pilot?.Dispose();
         _centralUpdate?.Dispose();
         _vulnerabilityFeed?.Dispose();
         _deviceVulnerabilities?.Dispose();

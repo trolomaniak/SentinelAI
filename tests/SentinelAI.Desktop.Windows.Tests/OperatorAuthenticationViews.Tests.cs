@@ -33,7 +33,7 @@ internal static partial class Program
         using var devices = new DevicesViewModel(new NativeDeviceClient());
         var enrollmentClient = new NativeEnrollmentClient();
         using var enrollment = new ComputerEnrollmentViewModel(enrollmentClient);
-        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null, null, computerEnrollment: enrollment)
+        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null, computerEnrollment: enrollment)
         {
             Width = 640, Height = 480
         };

@@ -15,9 +15,8 @@ internal static partial class Program
             using var health = new FakeCoreClient();
             using var shell = new ShellViewModel(health, "polish-test");
             using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true }, new FakeAdministratorSetup { Created = true });
-            using var license = new LicenseViewModel(new NativeLicenseClient());
             using var register = new RiskRegisterViewModel(new NativeRiskRegisterClient());
-            var window = new MainWindow(shell, auth, null, null, null, null, license, null, null, null, riskRegister: register);
+            var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, riskRegister: register);
             try
             {
                 window.Show();

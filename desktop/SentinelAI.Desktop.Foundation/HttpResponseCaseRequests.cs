@@ -179,7 +179,7 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
             throw new InvalidResponseException();
         return new(RiskId(fields["caseId"]), OptionalDeviceInteger(fields, "version", 1, long.MaxValue) ?? throw new InvalidResponseException(),
             ResponseCaseText(fields["title"], ResponseCaseContract.MaximumTitleLength), ResponseCaseOwner(fields["owner"]), dueDate, status,
-            LicenseDate(fields["createdUtc"]), LicenseDate(fields["updatedUtc"]), overdue, openTasks, tasks);
+            ResponseUtcDate(fields["createdUtc"]), ResponseUtcDate(fields["updatedUtc"]), overdue, openTasks, tasks);
     }
 
     private static ResponseTask ParseResponseTask(JsonElement root, DateOnly today)
@@ -190,7 +190,7 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
         var overdue = CoverageBoolean(fields, "overdue");
         if (overdue != (status != "done" && dueDate < today)) throw new InvalidResponseException();
         return new(RiskId(fields["taskId"]), ResponseCaseText(fields["title"], ResponseCaseContract.MaximumTitleLength), ResponseCaseOwner(fields["owner"]),
-            dueDate, status, LicenseDate(fields["createdUtc"]), LicenseDate(fields["updatedUtc"]), overdue);
+            dueDate, status, ResponseUtcDate(fields["createdUtc"]), ResponseUtcDate(fields["updatedUtc"]), overdue);
     }
 
     private static ResponseCaseComment ParseResponseComment(JsonElement root)
@@ -198,13 +198,13 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
         var fields = CoverageFields(root, "commentId", "text", "author", "createdUtc");
         var text = RiskText(fields["text"], ResponseCaseContract.MaximumCommentLength, true);
         if (!ResponseCaseContract.IsComment(text)) throw new InvalidResponseException();
-        return new(RiskId(fields["commentId"]), text, RiskText(fields["author"], MaximumUsernameCharacters, false), LicenseDate(fields["createdUtc"]));
+        return new(RiskId(fields["commentId"]), text, RiskText(fields["author"], MaximumUsernameCharacters, false), ResponseUtcDate(fields["createdUtc"]));
     }
 
     private static ResponseCaseLink ParseResponseLink(JsonElement root)
     {
         var fields = CoverageFields(root, "kind", "targetId", "linkedUtc");
-        return new(CoverageChoice(fields, "kind", "endpoint", "alert", "risk"), RiskId(fields["targetId"]), LicenseDate(fields["linkedUtc"]));
+        return new(CoverageChoice(fields, "kind", "endpoint", "alert", "risk"), RiskId(fields["targetId"]), ResponseUtcDate(fields["linkedUtc"]));
     }
 
     private static JsonElement.ArrayEnumerator ResponseCaseItems(JsonElement element, int maximum) =>

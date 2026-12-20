@@ -214,10 +214,7 @@ internal static partial class BackupRestoreTests
             DELETE FROM SecurityProfiles WHERE ProfileId = '{ArchivedSecurityProfileId:D}';
             DELETE FROM EndpointWindowsMaintenance WHERE EndpointId = '{archivedMaintenance.EndpointId:D}';
             """);
-        var future = DateTimeOffset.UtcNow.AddDays(3).UtcTicks;
-        await SqlAsync(data, "INSERT OR IGNORE INTO LicenseState(Singleton,HighWaterUtcTicks,LastAttemptSucceeded,ClockRollbackDetected) VALUES(1,1,0,0);" +
-            $"UPDATE LicenseState SET HighWaterUtcTicks={future},ClockRollbackDetected=1;" +
-            $"UPDATE EndpointEnrollments SET RemovedUtcTicks={DateTimeOffset.UtcNow.UtcTicks} WHERE InstallationId='{source.Endpoints[1].InstallationId:D}';");
+        await SqlAsync(data, $"UPDATE EndpointEnrollments SET RemovedUtcTicks={DateTimeOffset.UtcNow.UtcTicks} WHERE InstallationId='{source.Endpoints[1].InstallationId:D}';");
         var newer = await CreateArchiveAsync(root, "newer-retained", data, key);
         await AddRetainedArchiveAsync(data, archive, key);
         await AddRetainedArchiveAsync(data, newer, key);
@@ -246,9 +243,6 @@ internal static partial class BackupRestoreTests
             WHERE c.CaseId = '{ArchivedDefenderCaseId:D}' AND l.EndpointId = '{source.Endpoints[0].EndpointId:D}'
                 AND l.DetectionId = '{ArchivedDefenderDetectionId:D}';
             """) == 1, "Restore did not preserve the archived Defender case and its original detection link.");
-        Check(await ScalarAsync(data, "SELECT HighWaterUtcTicks FROM LicenseState WHERE Singleton=1;") >= future &&
-              await ScalarAsync(data, "SELECT ClockRollbackDetected FROM LicenseState WHERE Singleton=1;") == 1,
-            "Restore erased the license clock floor or an already detected rollback.");
         Check(await ScalarAsync(data, $"SELECT RemovedUtcTicks IS NOT NULL FROM EndpointEnrollments WHERE InstallationId='{source.Endpoints[1].InstallationId:D}';") == 1,
             "Restore re-enabled an Agent credential revoked after the snapshot.");
         Check(await ScalarAsync(data, "SELECT COUNT(*) FROM EnrollmentTokens WHERE ConsumedUtcTicks IS NULL AND RevokedUtcTicks IS NULL;") == 0,
@@ -378,10 +372,7 @@ internal static partial class BackupRestoreTests
         foreach (var damage in new[] { "DROP TABLE BackupArchives;", "ALTER TABLE BackupArchives DROP COLUMN Sha256;" })
         {
             var data = Clone(root, "partial-corruption-" + scenario++, snapshot, source.Identity, key);
-            var floor = DateTimeOffset.UtcNow.AddDays(3).UtcTicks;
             await SqlAsync(data, "INSERT INTO Administrators VALUES('after-snapshot','synthetic-test-hash');" +
-                "INSERT OR IGNORE INTO LicenseState(Singleton,HighWaterUtcTicks,LastAttemptSucceeded,ClockRollbackDetected) VALUES(1,1,0,0);" +
-                $"UPDATE LicenseState SET HighWaterUtcTicks={floor},ClockRollbackDetected=1;" +
                 $"UPDATE EndpointEnrollments SET RemovedUtcTicks=1 WHERE InstallationId='{source.Endpoints[0].InstallationId:D}';" + damage);
             var state = RecoveryServiceState.Stopped;
             var environment = new BackupRestoreEnvironment(Path.GetDirectoryName(data)!, () => state, new TestProtection());
@@ -391,10 +382,8 @@ internal static partial class BackupRestoreTests
             var restored = await BackupRestoreCommand.ExecuteAsync(Apply(request, preview.Preview!), environment);
             Check(restored.Outcome == "restored" && await CountAsync(data, "Administrators") == 1,
                 "Partial catalog corruption prevented restoration of the intact database point.");
-            Check(await ScalarAsync(data, "SELECT HighWaterUtcTicks FROM LicenseState WHERE Singleton=1;") >= floor &&
-                  await ScalarAsync(data, "SELECT ClockRollbackDetected FROM LicenseState WHERE Singleton=1;") == 1 &&
-                  await ScalarAsync(data, $"SELECT COUNT(*) FROM EndpointEnrollments WHERE InstallationId='{source.Endpoints[0].InstallationId:D}' AND RemovedUtcTicks IS NOT NULL;") == 1,
-                "Recovery of partial corruption discarded readable revocations or license-clock protections.");
+            Check(await ScalarAsync(data, $"SELECT COUNT(*) FROM EndpointEnrollments WHERE InstallationId='{source.Endpoints[0].InstallationId:D}' AND RemovedUtcTicks IS NOT NULL;") == 1,
+                "Recovery of partial corruption discarded readable revocations.");
             _ = await CoreBackupDatabase.InspectAsync(data);
             state = RecoveryServiceState.Running;
             Check((await BackupRestoreCommand.ExecuteAsync(new("commit", ConfirmedArchiveId: archive.Id, Confirmation: "RESTORE"), environment)).Outcome == "committed",

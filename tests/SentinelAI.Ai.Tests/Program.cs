@@ -16,11 +16,8 @@ using SentinelAI.AiGateway;
 using SentinelAI.Contracts.Ai;
 using SentinelAI.Contracts.Enrollment;
 using SentinelAI.Contracts.Inventory;
-using SentinelAI.Contracts.Licensing;
-using SentinelAI.Cryptography;
 using SentinelAI.Core;
 using SentinelAI.Core.Persistence;
-using SentinelAI.Licensing;
 using SentinelAI.Rules;
 
 var originalProviderKey = Environment.GetEnvironmentVariable("SENTINELAI_AI_PROVIDER_API_KEY");
@@ -258,32 +255,37 @@ static class Test
         {
             await security.StartAsync();
             var protectedAlert = await security.CreateAlertAsync();
+            foreach (var (method, path) in new[]
+            {
+                (HttpMethod.Get, "/api/admin/license"), (HttpMethod.Post, "/api/admin/license/renew"),
+                (HttpMethod.Post, "/api/admin/license/verify"), (HttpMethod.Get, "/api/admin/license/pilot"),
+                (HttpMethod.Post, "/api/admin/license/pilot")
+            })
+            {
+                using var retired = await security.RequestAsync(path, method: method);
+                Ensure(retired.StatusCode == HttpStatusCode.NotFound, $"Retired route {method} {path} still responds.");
+            }
             var protectedRoute = $"/api/admin/alerts/{protectedAlert.AlertId:D}/explanation";
             using (var anonymous = await SendAsync(security.Client, protectedRoute))
                 Ensure(anonymous.StatusCode == HttpStatusCode.Unauthorized, "Anonymous callers can request cloud AI.");
             using (var agent = await SendAsync(security.Client, protectedRoute, scheme: "SentinelAgent",
                 credential: $"{security.EndpointId:D}.{security.AgentCredential}"))
                 Ensure(agent.StatusCode == HttpStatusCode.Unauthorized, "An Agent credential can request administrator AI.");
-            using (var safe = await security.RequestAsync(protectedRoute))
-                Ensure(safe.StatusCode == HttpStatusCode.Forbidden, "Safe Mode allowed paid cloud AI.");
-            security.Leases.Features = [];
-            Ensure((await security.Licensing.RenewAsync()).Mode == "FULL", "Synthetic signed lease was not accepted.");
-            using (var absent = await security.RequestAsync(protectedRoute))
-                Ensure(absent.StatusCode == HttpStatusCode.Forbidden, "A plan without signed cloud_ai allowed AI.");
-            security.Leases.Unavailable = true;
-            Ensure((await security.Licensing.RenewAsync()).Mode == "GRACE", "The synthetic outage did not enter Grace.");
-            using (var grace = await security.RequestAsync(protectedRoute))
-                Ensure(grace.StatusCode == HttpStatusCode.Forbidden, "Grace invented a missing cloud_ai entitlement.");
+            Ensure(provider.Calls == 0, "Unauthorized requests called the gateway.");
+            // The limiter runs before authentication. The two rejected requests used two of five permits.
+            for (var i = 0; i < 3; i++)
+            {
+                using var missing = await security.RequestAsync($"/api/admin/alerts/{Guid.NewGuid():D}/explanation");
+                Ensure(missing.StatusCode == HttpStatusCode.NotFound, "Missing alert should not reach the gateway.");
+            }
             using var limited = await security.RequestAsync(protectedRoute);
             Ensure(limited.StatusCode == HttpStatusCode.TooManyRequests, "Cloud AI requests are not rate limited.");
-            Ensure(provider.Calls == 0, "Unauthorized, Safe Mode, or unentitled requests called the gateway.");
+            Ensure(provider.Calls == 0, "Invalid or throttled requests called the gateway.");
         }
         await using (var overrides = new CoreFixture(gatewayClient.BaseAddress!))
         {
             await overrides.StartAsync();
             var protectedAlert = await overrides.CreateAlertAsync();
-            overrides.Leases.Features = ["cloud_ai"];
-            await overrides.Licensing.RenewAsync();
             using var overrideAttempt = await overrides.RequestAsync(
                 $"/api/admin/alerts/{protectedAlert.AlertId:D}/explanation",
                 "{\"severity\":\"critical\",\"providerKey\":\"synthetic-secret\",\"gatewayUrl\":\"http://untrusted.invalid\"}");
@@ -303,9 +305,6 @@ static class Test
         await core.StartAsync();
         var alert = await core.CreateAlertAsync();
         var route = $"/api/admin/alerts/{alert.AlertId:D}/explanation";
-        core.Leases.Features = ["cloud_ai"];
-        Ensure((await core.Licensing.RenewAsync()).EnabledFeatures.Contains("cloud_ai"),
-            "The test lease did not establish cloud_ai entitlement.");
         using (var missing = await core.RequestAsync($"/api/admin/alerts/{Guid.NewGuid():D}/explanation/"))
             Ensure(missing.StatusCode == HttpStatusCode.NotFound && missing.Headers.CacheControl?.NoStore == true,
                 "Core did not preserve unknown-alert semantics and no-store on the trailing-slash route.");
@@ -317,7 +316,7 @@ static class Test
         using (var explained = await core.RequestAsync(route))
         {
             Ensure(explained.StatusCode == HttpStatusCode.OK && explained.Headers.CacheControl?.NoStore == true,
-                "An entitled administrator did not receive uncached AI analysis.");
+                "An authenticated administrator did not receive uncached AI analysis.");
             using var body = JsonDocument.Parse(await explained.Content.ReadAsStringAsync());
             Ensure(AiContract.TryReadResponse(body.RootElement, out var result)
                 && result?.Label == AiContract.AssistiveLabel, "Core returned unlabeled/unstructured analysis.");
@@ -366,32 +365,15 @@ static class Test
         await using var unavailable = new CoreFixture(null);
         await unavailable.StartAsync();
         var alert = await unavailable.CreateAlertAsync();
-        unavailable.Leases.Features = ["cloud_ai"];
-        await unavailable.Licensing.RenewAsync();
         using (var result = await unavailable.RequestAsync($"/api/admin/alerts/{alert.AlertId:D}/explanation"))
             Ensure(result.StatusCode == HttpStatusCode.ServiceUnavailable, "Missing gateway configuration did not fail safely.");
 
         var provider = new RecordingProvider();
         await using var gateway = Gateway(provider);
         using var gatewayClient = await StartAsync(gateway);
-        await using (var expiredCore = new CoreFixture(gatewayClient.BaseAddress!))
-        {
-            await expiredCore.StartAsync();
-            var expiredAlert = await expiredCore.CreateAlertAsync();
-            expiredCore.Leases.Features = ["cloud_ai"];
-            await expiredCore.Licensing.RenewAsync();
-            expiredCore.Clock.UtcNow = DateTimeOffset.UtcNow.AddDays(8);
-            Ensure((await expiredCore.Licensing.GetAsync()).Mode == "SAFE_MODE", "The synthetic lease did not expire.");
-            await expiredCore.LoginAsync();
-            using var expired = await expiredCore.RequestAsync($"/api/admin/alerts/{expiredAlert.AlertId:D}/explanation");
-            Ensure(expired.StatusCode == HttpStatusCode.Forbidden, "An expired lease still allowed cloud AI.");
-            Ensure(provider.Calls == 0, "Safe Mode after expiry called the gateway.");
-        }
         await using var remoteCore = new CoreFixture(gatewayClient.BaseAddress!, remoteHttp: true);
         await remoteCore.StartAsync();
         var remoteAlert = await remoteCore.CreateAlertAsync(useHttp: false);
-        remoteCore.Leases.Features = ["cloud_ai"];
-        await remoteCore.Licensing.RenewAsync();
         using var insecure = await remoteCore.RequestAsync($"/api/admin/alerts/{remoteAlert.AlertId:D}/explanation");
         Ensure(insecure.StatusCode == HttpStatusCode.Forbidden && provider.Calls == 0,
             "Remote plaintext HTTP could transmit an administrator alert to AI.");
@@ -488,29 +470,6 @@ sealed class RecordingProvider : IAiExplanationProvider
     }
 }
 
-sealed class SyntheticLeaseClient(MlDsa65Signature.PrivateKey signingKey) : ILicenseLeaseClient
-{
-    public IReadOnlyList<string> Features { get; set; } = [];
-    public bool Unavailable { get; set; }
-    public bool Configured => true;
-    public Task<string?> FetchAsync(CoreIdentity identity, CancellationToken cancellationToken = default)
-    {
-        if (Unavailable) return Task.FromResult<string?>(null);
-        var issued = DateTimeOffset.UtcNow;
-        var claims = new LeaseClaims(identity.OrganizationId, identity.CoreInstallationId, "development", 10,
-            Features, issued, issued.AddDays(7));
-        var input = LeaseTokenFormat.CreateSigningInput(claims, "ai-test-key");
-        var signature = signingKey.Sign(Encoding.UTF8.GetBytes(input));
-        return Task.FromResult<string?>(LeaseTokenFormat.Assemble(input, signature));
-    }
-}
-
-sealed class TestTimeProvider : TimeProvider
-{
-    public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
-    public override DateTimeOffset GetUtcNow() => UtcNow;
-}
-
 sealed class RemoteConnectionFilter : Microsoft.AspNetCore.Hosting.IStartupFilter
 {
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
@@ -530,29 +489,20 @@ sealed class RemoteConnectionFilter : Microsoft.AspNetCore.Hosting.IStartupFilte
 sealed class CoreFixture : IAsyncDisposable
 {
     public string Directory { get; } = Path.Combine(Path.GetTempPath(), $"sentinelai-ai-tests-{Guid.NewGuid():N}");
-    private readonly MlDsa65Signature.PrivateKey signingKey;
     private readonly WebApplication app;
     private string accessToken = "";
     private DateTimeOffset collected = DateTimeOffset.UtcNow.AddMinutes(-1);
     public HttpClient Client { get; private set; } = null!;
-    public SyntheticLeaseClient Leases { get; }
-    public TestTimeProvider Clock { get; } = new();
     public Guid EndpointId { get; private set; }
     public string AgentCredential { get; private set; } = "";
     public AlertStore Alerts => app.Services.GetRequiredService<AlertStore>();
-    public LicenseStateService Licensing => app.Services.GetRequiredService<LicenseStateService>();
 
     public CoreFixture(Uri? gateway, bool remoteHttp = false)
     {
         System.IO.Directory.CreateDirectory(Directory);
-        var publicKeyPath = Path.Combine(Directory, "public.pem");
-        var keys = MlDsa65Signature.GenerateKeyPair();
-        File.WriteAllText(publicKeyPath, keys.PublicKeyPem);
-        signingKey = MlDsa65Signature.ReadPrivateKeyPem(keys.PrivateKeyPem);
         var args = new List<string>
         {
             $"--SentinelAI:DataDirectory={Directory}",
-            $"--SentinelAI:Licensing:TrustedPublicKeys:ai-test-key={publicKeyPath}"
         };
         if (gateway is not null)
         {
@@ -563,12 +513,9 @@ sealed class CoreFixture : IAsyncDisposable
             args.Add($"--SentinelAI:Ai:GatewayCredentialPath={credentialPath}");
             args.Add("--SentinelAI:Ai:TimeoutSeconds=2");
         }
-        Leases = new SyntheticLeaseClient(signingKey);
         app = CoreHost.Build(args.ToArray(), builder =>
         {
             builder.Logging.ClearProviders();
-            builder.Services.Replace(ServiceDescriptor.Singleton<ILicenseLeaseClient>(Leases));
-            builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             if (remoteHttp) builder.Services.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter>(new RemoteConnectionFilter());
         });
     }
@@ -647,7 +594,6 @@ sealed class CoreFixture : IAsyncDisposable
     {
         Client?.Dispose();
         await app.DisposeAsync();
-        signingKey.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         System.IO.Directory.Delete(Directory, recursive: true);
     }

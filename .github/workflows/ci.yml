@@ -247,7 +247,7 @@ jobs:
             ./tests/desktop/Authentication.Acceptance.ps1 -BundleDirectory (Join-Path $env:SENTINELAI_CI_SERVICE_INPUTS 'bundle') `
               -PublicKeyPath (Join-Path $env:SENTINELAI_CI_SERVICE_INPUTS 'sentinelai-service-ci.public.pem') `
               -KeyId dev-service-ci -Environment development -Channel pilot `
-              -ExecutablePath ./artifacts/desktop/win-x64/SentinelAI.Desktop.exe -VerifyDevices -VerifyAlerts -VerifyRiskReports -VerifyAiLicenseSettings -VerifyBrowserless
+              -ExecutablePath ./artifacts/desktop/win-x64/SentinelAI.Desktop.exe -VerifyDevices -VerifyAlerts -VerifyRiskReports -VerifyAiSettings -VerifyBrowserless
           } catch {
             $message = $_.Exception.Message + "`n" + $_.ScriptStackTrace
             if ($message.Length -gt 3800) { $message = $message.Substring($message.Length - 3800) }
@@ -324,26 +324,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $keys = Join-Path $env:RUNNER_TEMP ('sentinelai-setup-keys-' + [Guid]::NewGuid().ToString('N'))
-          $pilotKeys = Join-Path $env:RUNNER_TEMP ('sentinelai-pilot-keys-' + [Guid]::NewGuid().ToString('N'))
           try {
             dotnet run --project tools/update-dev --configuration Release -- keygen --directory $keys --key-id dev-ci-setup
             if ($LASTEXITCODE -ne 0) { throw 'Development Setup key generation failed.' }
-            # MVP-3: a development pilot key pair for this run only; the issued pilot key is the acceptance input.
-            dotnet run --project tools/pilot-license --configuration Release -- keygen --directory $pilotKeys --key-id dev-ci-pilot
-            if ($LASTEXITCODE -ne 0) { throw 'Development pilot key generation failed.' }
-            $pilotKey = dotnet run --project tools/pilot-license --configuration Release -- issue --private-key (Join-Path $pilotKeys 'dev-ci-pilot.private.pem') `
-              --key-id dev-ci-pilot --customer 'SentinelAI CI Example' --days 30
-            if ($LASTEXITCODE -ne 0) { throw 'Development pilot key issuance failed.' }
-            [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'sentinelai-ci-pilot.key'), ([string]@($pilotKey)[-1]).Trim())
             # MVP-4: the pilot release script builds both installers (central and Agent-only, one development
             # signing key), copies the four pilot documents and writes SHA256SUMS.txt into one folder.
             $release = Join-Path $env:RUNNER_TEMP 'sentinelai-pilot-release'
             ./scripts/publish-pilot-release-windows.ps1 -Version 1.0.0 -KeyId dev-ci-setup `
               -UpdateSigningPrivateKey (Join-Path $keys 'dev-ci-setup.private.pem') `
               -UpdatePublicKeyPath (Join-Path $keys 'dev-ci-setup.public.pem') `
-              -PilotLicensePublicKey ('dev-ci-pilot=' + (Join-Path $pilotKeys 'dev-ci-pilot.public.pem')) `
               -PilotContactCompany 'Example Pilot Company' -PilotContactEmail 'pilot@example.invalid' `
-              -PilotContactPhone '+00 000 000 000' -PilotContactWebsite 'https://example.invalid' `
               -UpdateServerUrl 'https://updates.example.invalid/sentinelai/pilot' `
               -OutputDirectory $release
             # Every listed file matches its checksum, and nothing else is in the release.
@@ -367,7 +357,6 @@ jobs:
             throw
           } finally {
             if (Test-Path -LiteralPath $keys) { Remove-Item -LiteralPath $keys -Recurse -Force }
-            if (Test-Path -LiteralPath $pilotKeys) { Remove-Item -LiteralPath $pilotKeys -Recurse -Force }
           }
       - name: Verify native Setup wrapper, protected WPF child, complete deployment and silent Agent Setup enrollment
         shell: powershell
@@ -377,7 +366,6 @@ jobs:
               -ExecutablePath (Join-Path $env:RUNNER_TEMP 'sentinelai-pilot-release/SentinelAI-Setup.exe') `
               -AgentExecutablePath (Join-Path $env:RUNNER_TEMP 'sentinelai-pilot-release/SentinelAI-Agent-Setup.exe') `
               -OlderAgentExecutablePath (Join-Path $env:RUNNER_TEMP 'sentinelai-agent-setup-0.9.0/SentinelAI-Agent-Setup.exe') `
-              -PilotLicenseKeyPath (Join-Path $env:RUNNER_TEMP 'sentinelai-ci-pilot.key') `
               -TimeoutSeconds 300
           } catch {
             $message = $_.Exception.Message + "`n" + $_.ScriptStackTrace

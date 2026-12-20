@@ -7,7 +7,7 @@ using SentinelAI.Rules.Vulnerabilities;
 
 namespace SentinelAI.Core.Persistence;
 
-/// <summary>A local read-only projection from one SQLite snapshot, with no licensing or AI dependency.</summary>
+/// <summary>A local read-only projection from one SQLite snapshot, with no AI dependency.</summary>
 public sealed class SecurityReportReadStore(AdminStore admins, RiskScoringOptions options,
     RiskReadStore risks, TimeProvider timeProvider)
 {

@@ -1,6 +1,6 @@
 # Native desktop
 
-`SentinelAI.Desktop` is the supported production user interface, a native WPF application for Windows x64 on .NET 10. It opens its own Windows window with standard window controls. Devices lists enrolled endpoints and opens native endpoint details. Alerts provides native tracked-incident detail, typed evidence/history and versioned operator status decisions. Risk displays Core-ranked endpoints and every deterministic contribution factor; Reports generates Core's standalone HTML and saves it through a native destination picker. Settings provides licensing and session AI consent. Desktop starts in Devices; Overview provides a local workflow guide with shortcuts to Devices, Alerts, Risk and Reports. See [incident operation](../docs/DESKTOP-ALERTS.md) and [Risk/Reports operation and verification](../docs/DESKTOP-RISK-REPORTS.md).
+`SentinelAI.Desktop` is the supported production user interface, a native WPF application for Windows x64 on .NET 10. It opens its own Windows window with standard window controls. Devices lists enrolled endpoints and opens native endpoint details. Alerts provides native tracked-incident detail, typed evidence/history and versioned operator status decisions. Risk displays Core-ranked endpoints and every deterministic contribution factor; Reports generates Core's standalone HTML and saves it through a native destination picker. Settings provides session AI consent. Desktop starts in Devices; Overview provides a local workflow guide with shortcuts to Devices, Alerts, Risk and Reports. See [incident operation](../docs/DESKTOP-ALERTS.md) and [Risk/Reports operation and verification](../docs/DESKTOP-RISK-REPORTS.md).
 
 ## Build and run
 
@@ -36,7 +36,7 @@ dotnet publish desktop/SentinelAI.Desktop/SentinelAI.Desktop.csproj --configurat
 pwsh -NoLogo -NoProfile -NonInteractive -File tests/desktop/Windows.Acceptance.ps1 -ExecutablePath artifacts/desktop/win-x64/SentinelAI.Desktop.exe
 ```
 
-The Windows test runner checks actual WPF authentication, password clearing, gated navigation, native Devices/Alerts/Risk list/detail controls, report actions, keyboard focus, layout, DPI and disposal. The standalone acceptance script launches the published executable, verifies its native signed-out window and requests a graceful close. The dedicated Windows CI job runs both. The Core-service Windows CI job additionally runs `tests/desktop/Authentication.Acceptance.ps1` against the signed installed Core and published desktop, covering real bootstrap, sign-in/out, listener rejection, restart/reconnect and synthetic Devices/Alerts/Risk/Reports workflows, including Safe Mode generation and the actual native report destination picker. Its `-VerifyBrowserless` fixture also checks real duplicate-process activation/restoration and signed-out reopen with unchanged Core PID/health and Agent state/PID if installed. See [device operation and limits](../docs/DESKTOP-DEVICES.md) and [Risk/Reports verification](../docs/DESKTOP-RISK-REPORTS.md).
+The Windows test runner checks actual WPF authentication, password clearing, gated navigation, native Devices/Alerts/Risk list/detail controls, report actions, keyboard focus, layout, DPI and disposal. The standalone acceptance script launches the published executable, verifies its native signed-out window and requests a graceful close. The dedicated Windows CI job runs both. The Core-service Windows CI job additionally runs `tests/desktop/Authentication.Acceptance.ps1` against the signed installed Core and published desktop, covering real bootstrap, sign-in/out, listener rejection, restart/reconnect and synthetic Devices/Alerts/Risk/Reports workflows, including offline generation and the actual native report destination picker. Its `-VerifyBrowserless` fixture also checks real duplicate-process activation/restoration and signed-out reopen with unchanged Core PID/health and Agent state/PID if installed. See [device operation and limits](../docs/DESKTOP-DEVICES.md) and [Risk/Reports verification](../docs/DESKTOP-RISK-REPORTS.md).
 
 Physical scaling remains a practical manual check on a Windows desktop:
 
@@ -47,6 +47,6 @@ Physical scaling remains a practical manual check on a Windows desktop:
 
 Logical window-size tests and DPI-context checks do not simulate every physical monitor configuration. Record the actual Windows test results before marking native launch acceptance complete.
 
-See [native AI, licensing and local settings](../docs/DESKTOP-AI-LICENSING.md) for explicit renewal, assistive explanations and session consent.
+See [native AI and local settings](../docs/DESKTOP-AI-LICENSING.md) for assistive explanations and session consent.
 
 Optional offline viewing/printing of an explicitly saved report remains an operator export workflow.

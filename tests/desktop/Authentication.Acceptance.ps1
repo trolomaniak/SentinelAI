@@ -16,7 +16,7 @@ param(
     [switch]$VerifyDevices,
     [switch]$VerifyAlerts,
     [switch]$VerifyRiskReports,
-    [switch]$VerifyAiLicenseSettings,
+    [switch]$VerifyAiSettings,
     [switch]$VerifyBrowserless
 )
 
@@ -44,7 +44,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop') {
     if ($VerifyDevices) { $arguments += ' -VerifyDevices' }
     if ($VerifyAlerts) { $arguments += ' -VerifyAlerts' }
     if ($VerifyRiskReports) { $arguments += ' -VerifyRiskReports' }
-    if ($VerifyAiLicenseSettings) { $arguments += ' -VerifyAiLicenseSettings' }
+    if ($VerifyAiSettings) { $arguments += ' -VerifyAiSettings' }
     if ($VerifyBrowserless) { $arguments += ' -VerifyBrowserless' }
     $nativeStart = [Diagnostics.ProcessStartInfo]::new()
     $nativeStart.FileName = $nativeHost; $nativeStart.Arguments = $arguments
@@ -498,9 +498,9 @@ try {
         . (Join-Path $PSScriptRoot 'RiskReports.Acceptance.ps1')
         Invoke-NativeRiskReportsAcceptance
     }
-    if ($VerifyAiLicenseSettings) {
-        . (Join-Path $PSScriptRoot 'AiLicenseSettings.Acceptance.ps1')
-        Invoke-NativeAiLicenseSettingsAcceptance
+    if ($VerifyAiSettings) {
+        . (Join-Path $PSScriptRoot 'AiSettings.Acceptance.ps1')
+        Invoke-NativeAiSettingsAcceptance
     }
     if ($VerifyBrowserless) {
         . (Join-Path $PSScriptRoot 'Browserless.Acceptance.ps1')

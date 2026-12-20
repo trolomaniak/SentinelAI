@@ -6,7 +6,7 @@
 
 | Składnik | Gdzie działa | Co robi |
 | --- | --- | --- |
-| **Core** | Komputer centralny, usługa Windows `SentinelAICore` („SentinelAI Local Core”), konto `NT SERVICE\SentinelAICore`, start automatyczny opóźniony | Odbiera dane od Agentów, ocenia reguły i podatności, przechowuje alerty, ryzyko, rejestr ryzyk i licencję pilotażową, obsługuje Desktop. |
+| **Core** | Komputer centralny, usługa Windows `SentinelAICore` („SentinelAI Local Core”), konto `NT SERVICE\SentinelAICore`, start automatyczny opóźniony | Odbiera dane od Agentów, ocenia reguły i podatności, przechowuje alerty, wyniki i rejestr ryzyk oraz obsługuje Desktop. |
 | **Desktop** | Tylko komputer centralny, działa jako zalogowany użytkownik Windows | Program dla operatorów. Logujesz się własnym kontem SentinelAI. Rola Administrator, Technik lub Czytelnik określa dostępne widoki i działania. |
 | **Agent** | Każdy komputer, także centralny; usługa Windows `SentinelAIAgent` („SentinelAI Endpoint Agent”), konto `NT AUTHORITY\LocalService`, start automatyczny | Odczytuje inwentarz komputera, ustawienia i stan zabezpieczeń oraz wybrane zdarzenia Windows i wysyła je do Core. Zapisuje tylko własne pliki stanu i nigdy nie zmienia ustawień Windows ani Waszych plików. |
 | **Updater** | Instalowany razem z Core i z każdym Agentem | Klient weryfikacji paczek używający tylko kluczy publicznych. Podczas instalacji, aktualizacji i naprawy instalator weryfikuje podpisane paczki własną wbudowaną kopią. Na pozostałych komputerach zadanie harmonogramu `\SentinelAI\SentinelAI Agent Update` uruchamia go jako SYSTEM, aby zainstalować nowszego Agenta (punkt 8). Niczego nie pobiera. |
@@ -15,15 +15,15 @@
 
 | Lokalizacja | Zawartość |
 | --- | --- |
-| `%ProgramFiles%\SentinelAI\{Core,Agent,Desktop,Updater}` | Kod programu instalacji centralnej, zapisywalny tylko dla Administratorów i SYSTEM (zob. punkt 10). `Core\pilot-license` zawiera klucze publiczne pilotażu i dane kontaktowe. |
-| `%ProgramData%\SentinelAI\Core` | Baza SQLite Core `sentinelai.db`, konfiguracja i potwierdzenia własności. Baza zawiera konta operatorów ze skrótami haseł i chronionymi danymi MFA, urządzenia, alerty i klucz pilotażowy. |
+| `%ProgramFiles%\SentinelAI\{Core,Agent,Desktop,Updater}` | Kod programu instalacji centralnej, zapisywalny tylko dla Administratorów i SYSTEM (zob. punkt 10). |
+| `%ProgramData%\SentinelAI\Core` | Baza SQLite Core `sentinelai.db`, konfiguracja i potwierdzenia własności. Baza zawiera konta operatorów ze skrótami haseł i chronionymi danymi MFA, urządzenia, alerty. |
 | `%ProgramData%\SentinelAI\Agent` | Agent komputera centralnego: stan dołączenia i jego dane uwierzytelniające, chronione przez DPAPI konta LocalService. |
 | `%ProgramData%\SentinelAI\Setup` | Przypięty publiczny klucz zaufania instalatora i potwierdzenie własności. Bez haseł i tokenów. |
 | `%ProgramFiles%\SentinelAI Setup\SentinelAI-Setup.exe` | Zainstalowana kopia instalatora, uruchamiana przez **Odinstaluj** przy **SentinelAI** w **Ustawienia → Aplikacje → Zainstalowane aplikacje** (Windows 10: **Aplikacje i funkcje**). |
 | `%ProgramFiles%\SentinelAI Agent\…`, `%ProgramData%\SentinelAI Agent\…` | Na pozostałych komputerach: Agent, Updater, zainstalowana kopia instalatora Agenta, konfiguracja Agenta i jego dane uwierzytelniające chronione przez DPAPI. |
 | `LocalMachine\My`, certyfikat o przyjaznej nazwie „SentinelAI Core local network” (podmiot: nazwa komputera) | Własny certyfikat TLS Core dla sieci lokalnej. Klucz prywatny jest nieeksportowalny i dostępny tylko dla konta usługi Core, SYSTEM i Administratorów. |
 
-Core przechowuje obserwacje na komputerze centralnym. Licencję pilotażową weryfikuje offline, a Agenci aktualizują się z Core. Opcjonalne połączenia wychodzące obejmują pobieranie aktualizacji, skonfigurowane powiadomienia i ręczne przekazanie zgłoszenia przez administratora. Przed włączeniem integracji sprawdź w Desktopie, dokąd kieruje dane i w jakim zakresie.
+Core przechowuje obserwacje na komputerze centralnym. Agenci aktualizują się z Core. Opcjonalne połączenia wychodzące obejmują pobieranie aktualizacji, skonfigurowane powiadomienia i ręczne przekazanie zgłoszenia przez administratora. Przed włączeniem integracji sprawdź w Desktopie, dokąd kieruje dane i w jakim zakresie.
 
 **Ustawienia Windows, które instalator zmienia dla Agenta**
 
@@ -66,10 +66,10 @@ Odinstalowanie Agenta albo instalacji centralnej usuwa dostęp do dziennika Zabe
 2. **Uruchom `SentinelAI-Setup.exe`.** Instalator nie jest podpisany cyfrowo, więc Windows SmartScreen pokaże **System Windows ochronił ten komputer**. Wybierz **Więcej informacji**, sprawdź nazwę pliku i wybierz **Uruchom mimo to**. Zatwierdź monit administratora (UAC).
 3. **Wybierz język** w polu **Język / Language** u góry okna; domyślnie jest to język Windows. W tym języku będą Desktop, raporty i teksty, które pisze Core. Administrator może go później zmienić w Desktopie → **Ustawienia → Język** (zmiana obowiązuje od następnego uruchomienia Desktopu).
 4. **Poczekaj**, aż instalator zweryfikuje osadzone paczki i sprawdzi komputer. Na komputerze, na którym jest już ta instalacja SentinelAI, instalator zamiast tego oferuje operacje **Naprawa**, **Aktualizacja** albo **Dezinstalacja**. Częściowy lub nierozpoznany stan instalacji zostanie odrzucony (kod `SETUP-OWNERSHIP`).
-5. **Wpisz otrzymany klucz pilotażowy.** Instalator sprawdza go na komputerze, bez połączenia z siecią, zanim cokolwiek zainstaluje. Klucz uszkodzony, obcy lub wygasły zostanie odrzucony z kodem `SETUP-PILOT-KEY` lub `SETUP-PILOT-EXPIRED`.
+5. **Sprawdź dane instalatora.** Instalacja nie wymaga aktywacji.
 6. **Utwórz administratora SentinelAI:** nazwę użytkownika i hasło o długości 15–1024 znaków. To konto służy do logowania w Desktopie; nie jest kontem Windows.
 7. **Pozostaw zaznaczone „Pozwól łączyć się Agentom z innych komputerów w tej sieci lokalnej”.** Odznaczenie tworzy instalację tylko lokalną, która monitoruje wyłącznie komputer centralny.
-8. **Wybierz Zainstaluj SentinelAI.** Instalator tworzy certyfikat Core, instaluje Core, tworzy administratora, uruchamia Core i dodaje regułę zapory, zapisuje klucz pilotażowy, instaluje i dołącza własnego Agenta komputera centralnego, a następnie instaluje Desktop, Updater i skrót w menu Start. Jeśli krok się nie powiedzie, instalator zgłosi błąd i nie zgłosi sukcesu. Wyjątki to klucz pilotażowy i język: jeśli Core nie może ich zapisać, instalacja się kończy, a instalator prosi o ich ustawienie w Desktopie.
+8. **Wybierz Zainstaluj SentinelAI.** Instalator tworzy certyfikat Core, instaluje Core, tworzy administratora, uruchamia Core i dodaje regułę zapory, instaluje i dołącza własnego Agenta komputera centralnego, a następnie instaluje Desktop, Updater i skrót w menu Start. Jeśli krok się nie powiedzie, instalator zgłosi błąd i nie zgłosi sukcesu. Jeśli nie uda się zapisać języka, wybierz go w ustawieniach Desktop.
 9. **Otwórz Desktop** z instalatora albo przez **Start → SentinelAI** i zaloguj się. **Urządzenia** pokazują komputer centralny.
 
 Utwórz osobne konta w widoku **Konta i sesje**. Pierwszy administrator może włączyć MFA na ekranie logowania. Nowi operatorzy konfigurują aplikację TOTP i zapisują jednorazowe kody odzyskiwania podczas pierwszego logowania. Jeśli właściciel włączy MFA, przechowuj jego kody poza komputerem centralnym. Po przeniesieniu Core właściciel odzyskuje dostęp hasłem i niewykorzystanym kodem, a następnie ponownie konfiguruje MFA.
@@ -165,15 +165,11 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
   3. **Zachowaj historię bezpieczeństwa i chronioną konfigurację** jest domyślnie zaznaczone. Dezinstalacja usuwa wtedy usługi, regułę zapory, pliki programu i skrót, a zachowuje bazę, konfigurację i certyfikat Core. Późniejszy instalator z tej samej linii wydań przywraca instalację z tą samą tożsamością, a dotychczasowi Agenci znowu jej ufają.
   4. Aby usunąć także dane, odznacz to pole i wpisz **DELETE**. Usuwa to również certyfikat i klucz Core; dotychczasowi Agenci nie połączą się już nigdy.
 
-  Konserwację może wykonać dowolne konto administratora Windows, nie tylko to, którym zainstalowano SentinelAI. Przycisk **Odinstaluj SentinelAI** w Desktopie, widoczny po zakończeniu pilotażu, otwiera ten sam proces w instalatorze i zamyka Desktop.
+  Konserwację może wykonać dowolne konto administratora Windows, nie tylko to, którym zainstalowano SentinelAI.
 
-## 7. Klucz pilotażowy i jego wygaśnięcie
+## 7. Korzystanie po pilotażu
 
-- Klucz to podpisany tekst, który przesyła dostawca. Zawiera nazwę firmy oraz daty początku i końca i jest weryfikowany bez połączenia z siecią na podstawie kluczy publicznych wbudowanych w to wydanie. Nie ma limitu komputerów ani powiązania z konkretną instalacją.
-- Instalator prosi o niego podczas instalacji centralnej. Desktop → **Ustawienia → Licencja pilotażowa** pokazuje klienta, datę wygaśnięcia i liczbę pozostałych dni oraz przyjmuje nowy klucz, który przedłuża lub zastępuje obecny.
-- Core sprawdza klucz przy wpisaniu i przy każdym odczycie stanu, korzystając z własnego zapisu czasu, więc cofnięcie zegara nie przedłuża pilotażu.
-- Na siedem dni przed końcem Desktop pokazuje „Pilotaż kończy się za N dni — skontaktuj się z nami”. Po zakończeniu **całe monitorowanie działa dalej**, a Desktop pokazuje komunikat z danymi kontaktowymi dostawcy i przyciskiem **Odinstaluj SentinelAI**. Oba komunikaty można ukryć do wylogowania.
-- Klucz pilotażowy nigdy nie wyłącza funkcji bezpieczeństwa i nie daje dostępu do funkcji w chmurze.
+Program działa bezterminowo. Jeśli kończysz testy, użyj instrukcji odinstalowania z punktu 6.
 
 ## 8. Aktualizacje i naprawa
 
@@ -184,7 +180,7 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
   - Gdy ta opcja jest wyłączona, albo w dowolnej chwili, wybierz **Zainstaluj teraz**: Windows poprosi o zgodę administratora, Desktop się zamknie, a instalator otworzy się z wybraną operacją **Aktualizacja**.
   - Cicha aktualizacja dla narzędzi wdrożeniowych: `SentinelAI-Setup.exe /upgrade /quiet` (kod wyjścia 0 zaktualizowano, 13 nie ma czego aktualizować, 14 Desktop jest uruchomiony, 15 nie powiodło się i przywrócono poprzednią wersję, 16 uruchom instalator interaktywnie, aby odzyskać instalację).
 - W przeciwnym razie dostawca dostarcza nowszy `SentinelAI-Setup.exe` z tej samej linii wydań, podpisany tym samym kluczem.
-- Aby **zaktualizować**, zamknij Desktop, uruchom nowszy instalator na komputerze centralnym i wybierz operację **Aktualizacja**. Instalator weryfikuje podpisaną paczkę, wymienia razem Core, Agenta komputera centralnego, Desktop i Updater, a jeśli nowa wersja nie uruchomi się poprawnie, automatycznie przywraca poprzednią. Dane, konto administratora, dołączone komputery, język, klucz pilotażowy i certyfikat Core zostają zachowane.
+- Aby **zaktualizować**, zamknij Desktop, uruchom nowszy instalator na komputerze centralnym i wybierz operację **Aktualizacja**. Instalator weryfikuje podpisaną paczkę, wymienia razem Core, Agenta komputera centralnego, Desktop i Updater, a jeśli nowa wersja nie uruchomi się poprawnie, automatycznie przywraca poprzednią. Dane, konto administratora, dołączone komputery, język i certyfikat Core zostają zachowane.
 - Aby **naprawić**, uruchom instalator tej samej wersji i wybierz operację **Naprawa**. Odtwarza to także regułę zapory, jeśli została usunięta lub zmieniona.
 - Starszy instalator pozwala tylko odinstalować; nie obniża wersji.
 - Instalacja wykonana wcześniejszym instalatorem dawała też kontu Windows, które ją zainstalowało, pełną kontrolę nad folderami Core. Pierwsza aktualizacja, naprawa lub dezinstalacja, uruchomiona przez dowolnego administratora, usuwa ten dostęp.
@@ -250,7 +246,6 @@ Kody są ważne najwyżej 7 dni, więc twórz je tuż przed wdrożeniem, a pliki
 - **Minimum danych.**
   - Zbierane są tylko stałe, wymienione wartości i pola zdarzeń.
   - Hasła, treść plików, treść skryptów i nazwy użytkowników nigdy nie są zbierane.
-- **Licencja pilotażowa offline.** Licencja jest weryfikowana bez połączenia z siecią na podstawie kluczy publicznych; monitorowanie nigdy od niej nie zależy.
 - **Ograniczenia.**
   - To oprogramowanie pilotażowe bez niezależnego audytu bezpieczeństwa i certyfikatów.
   - Instalatory nie są podpisane cyfrowo.

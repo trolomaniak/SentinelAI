@@ -39,7 +39,7 @@ internal static partial class Program
         using var auth = new AuthenticationViewModel(authentication, new FakeAdministratorSetup { Created = true });
         var client = new NativeControlledOperationsClient();
         using var operations = new OperationsViewModel(client, new NativeFleetClient(), new NativeResponseCasesClient(Guid.NewGuid()));
-        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, operations: operations)
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, operations: operations)
         {
             Width = 640, Height = 480
         };

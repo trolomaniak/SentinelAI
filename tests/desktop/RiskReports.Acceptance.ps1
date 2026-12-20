@@ -360,8 +360,6 @@ function Invoke-NativeRiskReportsAcceptance {
             Assert-AuthenticationAcceptance ($displayedAge -ge [decimal]$contribution.ageDays -and $displayedAge -le [decimal]$later.ageDays) 'Native observation age was outside the bracketing real Core evaluations.'
         }
 
-        $license = Invoke-RiskReportFixtureApi 'GET' 'api/admin/license' $null 'Bearer' $bearer
-        Assert-AuthenticationAcceptance ($license.mode -ceq 'SAFE_MODE') 'The native report fixture did not exercise existing Safe Mode.'
         Select-RiskReportNavigation 'Reports'
         Wait-AuthenticationAcceptance { Test-AuthenticationControl 'GenerateReportButton' } 'The published Desktop did not open native Reports.'
         Assert-NoNativeReport

@@ -28,7 +28,6 @@ internal static class ReportApiTests
     private const string HostileName = "synthetic-report-<img src=x onerror=alert(1)>";
     private const string PrivateText = "synthetic-report-private-evidence";
     private const string PrivateActor = "synthetic-report-private-actor";
-    private const string PrivateLease = "synthetic-report-private-lease";
     private const string HistoryOnlyRule = "SA-TST-999";
     private const string HistoryOnlyEndpoint = "dc8559b3-879c-4439-9104-ac43c66a1a0f";
     private const string OutsidePeriodPolicy = "risk-outside-report-period";
@@ -84,13 +83,7 @@ internal static class ReportApiTests
                 await SeedHeartbeatAsync(admins.DatabasePath, risky.EndpointId, Now.AddMinutes(-1));
                 await SeedHeartbeatAsync(admins.DatabasePath, warning.EndpointId, Now.AddMinutes(-3));
                 await SeedHeartbeatAsync(admins.DatabasePath, offlineEndpoint.EndpointId, Now.AddMinutes(-6));
-                await SeedLeaseAsync(admins.DatabasePath);
                 await SeedRiskHistoryAsync(admins.DatabasePath);
-
-                // The deliberately invalid synthetic lease leaves Core in Safe Mode.
-                using (var license = await ReadAsync(client, "/api/admin/license", token))
-                    Check(license.RootElement.GetProperty("mode").GetString() == "SAFE_MODE",
-                        "The local report fixture did not exercise Safe Mode.");
 
                 var store = app.Services.GetRequiredService<SecurityReportReadStore>();
                 var report = await store.GenerateAsync(September);
@@ -113,7 +106,7 @@ internal static class ReportApiTests
                 var passwordHash = await ScalarAsync(admins.DatabasePath,
                     "SELECT PasswordHash FROM Administrators LIMIT 1;");
                 foreach (var secret in new[] { username, password, token, risky.AgentCredential, passwordHash,
-                             PrivateLease, PrivateActor, PrivateText, "SentinelAI:Ai", "CredentialHash", "PasswordHash" })
+                             PrivateActor, PrivateText, "SentinelAI:Ai", "CredentialHash", "PasswordHash" })
                     Check(!persistedHtml.Contains(secret, StringComparison.Ordinal), "Report included a private field or credential.");
                 Check(!persistedHtml.Contains("<img", StringComparison.OrdinalIgnoreCase) &&
                       persistedHtml.Contains("&lt;img", StringComparison.Ordinal),
@@ -154,7 +147,7 @@ internal static class ReportApiTests
                 await restarted.StopAsync();
             }
             Check(offline.Requests == 0, "Report generation used an AI request during offline verification.");
-            Console.WriteLine($"Report API tests passed ({assertions} assertions, stored chronology, offline Safe Mode, HTML safety, deterministic restart and access boundaries).");
+            Console.WriteLine($"Report API tests passed ({assertions} assertions, stored chronology, offline reports, HTML safety, deterministic restart and access boundaries).");
         }
         finally
         {
@@ -635,20 +628,6 @@ internal static class ReportApiTests
         await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task SeedLeaseAsync(string database)
-    {
-        await using var connection = Connection(database);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT OR REPLACE INTO LicenseState (Singleton,Lease,LastSuccessfulValidationUtcTicks,HighWaterUtcTicks,
-                LastAttemptSucceeded,ClockRollbackDetected) VALUES (1,$lease,NULL,$now,0,0);
-            """;
-        command.Parameters.AddWithValue("$lease", PrivateLease);
-        command.Parameters.AddWithValue("$now", Now.UtcTicks);
-        await command.ExecuteNonQueryAsync();
-    }
-
     private static async Task SeedRiskHistoryAsync(string database)
     {
         await using var connection = Connection(database);
@@ -838,7 +817,6 @@ internal static class ReportApiTests
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton<TimeProvider>(new FixedTime());
             builder.Services.AddSingleton<IAiGatewayClient>(gateway);
-            builder.Services.AddSingleton<ILicenseLeaseClient>(new OfflineLicenseClient());
         }, configureBeforeAuthentication: application => application.Use((context, next) =>
         {
             var scheme = context.Request.Headers[SyntheticRemoteSchemeHeader].ToString();
@@ -939,10 +917,4 @@ internal static class ReportApiTests
         }
     }
 
-    private sealed class OfflineLicenseClient : ILicenseLeaseClient
-    {
-        public bool Configured => false;
-        public Task<string?> FetchAsync(CoreIdentity identity, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("Offline reports must never contact a license issuer.");
-    }
 }

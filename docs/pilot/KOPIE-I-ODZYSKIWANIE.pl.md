@@ -17,7 +17,7 @@ Do odzyskania potrzebne są **archiwum, pasujący plik klucza i hasło**. Kopie 
 1. W razie potrzeby napraw zaufany kod instalacji, zachowując istniejące dane i certyfikat.
 2. Otwórz odzyskiwanie Core z Ustawień albo ekranu logowania. Zatwierdź uprawnienia administratora Windows.
 3. Wybierz archiwum i plik klucza, wpisz hasło i zweryfikuj punkt przywracania. Podgląd sprawdza pełną kopię przed zatrzymaniem usługi.
-4. Sprawdź datę i organizację. Nowsze dane oraz decyzje mogą zostać utracone. Gdy bieżąca baza jest czytelna, proces zachowuje późniejsze unieważnienia Agentów, zabezpieczenia zegara licencji oraz dane operacyjne kopii.
+4. Sprawdź datę i organizację. Nowsze dane oraz decyzje mogą zostać utracone. Gdy bieżąca baza jest czytelna, proces zachowuje późniejsze unieważnienia Agentów oraz dane operacyjne kopii.
 5. Ponownie wpisz hasło i przepisz `RESTORE`. Proces zatrzyma własną usługę, zachowa kopię bezpieczeństwa, odtworzy bazę i sprawdzi uruchomiony Core.
 6. Po sukcesie zaloguj się do Core. Jeśli bieżący rejestr kont był czytelny, proces zachował aktualne hasła, role, stan MFA i zużyte kody odzyskiwania. W przeciwnym razie użyj dostępu z wybranej kopii i sprawdź późniejsze zmiany uprawnień. Przejrzyj ustawienia i ponownie włącz harmonogram kopii. [Konta, role i MFA](KONTA-ROLE-I-MFA.pl.md)
 
@@ -31,7 +31,7 @@ Jeżeli operacja została przerwana, ponownie otwórz odzyskiwanie i odśwież s
 
 ## Przeniesienie na nowy komputer
 
-1. Przygotuj świeżą centralną instalację SentinelAI z właściwym zaufaniem wydania i kluczem pilota.
+1. Przygotuj świeżą centralną instalację SentinelAI z właściwym zaufaniem wydania.
 2. Wykonaj migrację przed dołączeniem zdalnych Agentów i rozpoczęciem pracy. Użyj bazy utworzonej w ostatnich 24 godzinach, z jednym niezmienionym administratorem i co najwyżej własnym lokalnym Agentem. Skonfiguruj kopie, dane floty i decyzje biznesowe dopiero po migracji.
 3. Wybierz tryb migracji, sprawdź archiwum, ponownie wpisz hasło i potwierdź przez `MIGRATE`.
 4. Po udanym odtworzeniu zaloguj się kontem właściciela z kopii. Jeśli właściciel włączył MFA, podaj hasło i niewykorzystany kod odzyskiwania z wybranej kopii. Skonfiguruj MFA na nowym komputerze. Nowy komputer zachowa własną konfigurację i certyfikat. Jego lokalny Agent zostanie powiązany z odzyskaną organizacją. [Konta, role i MFA](KONTA-ROLE-I-MFA.pl.md)

@@ -41,4 +41,4 @@ The acceptance fixture stages generated public inputs into fresh protected direc
 
 The native fixture runs under the elevated installing operator. The interactive UAC prompt and the setup window opened from an unelevated Desktop require a separate manual Windows check; CI does not automatically approve that prompt.
 
-See [native AI, licensing and local settings](DESKTOP-AI-LICENSING.md) for explicit renewal, assistive explanations and session consent.
+See [native AI and local settings](DESKTOP-AI-LICENSING.md) for assistive explanations and session consent.

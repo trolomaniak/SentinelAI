@@ -51,27 +51,10 @@ public partial class SettingsView : UserControl
     private async void OnVerifyBackup(object sender, RoutedEventArgs e) { if ((Window.GetWindow(this) as MainWindow)?.Backups is { } model) await model.VerifySelectedAsync(); }
     private async void OnExportBackup(object sender, RoutedEventArgs e) { if ((Window.GetWindow(this) as MainWindow)?.Backups is { } model) await model.ExportSelectedAsync(); }
     private void OnOpenBackupRecovery(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as MainWindow)?.Backups?.OpenRecovery();
-    private LicenseViewModel? Model => DataContext as LicenseViewModel;
 
     private async void OnSaveLanguage(object sender, RoutedEventArgs e)
     {
         if (Window.GetWindow(this) is MainWindow { LanguageSettings: { CanSave: true } language }) await language.SaveAsync();
-    }
-
-    private async void OnRefreshLicense(object sender, RoutedEventArgs e)
-    {
-        if (Window.GetWindow(this) is MainWindow { Pilot: { CanRefresh: true } pilot }) _ = pilot.RefreshAsync();
-        if (Model is { CanRefresh: true } model) await model.RefreshAsync();
-    }
-
-    private async void OnRenewLicense(object sender, RoutedEventArgs e)
-    {
-        if (Model is { CanRenew: true } model) await model.RenewAsync();
-    }
-
-    private async void OnApplyPilotKey(object sender, RoutedEventArgs e)
-    {
-        if (Window.GetWindow(this) is MainWindow { Pilot: { CanSubmit: true } model }) await model.SubmitAsync();
     }
 
     private async void OnRefreshLocalNetwork(object sender, RoutedEventArgs e)

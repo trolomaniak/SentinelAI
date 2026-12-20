@@ -168,7 +168,6 @@ internal static class OperatorAccessApiTests
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/diagnostics", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/fleet/groups", HttpStatusCode.Forbidden, bearer,
                 new { name = "Synthetic denied group" });
-            await ExpectAsync(client, HttpMethod.Get, "/api/admin/license", HttpStatusCode.Forbidden, bearer);
             await ExpectAsync(client, HttpMethod.Post, "/api/admin/enrollment-codes", HttpStatusCode.Forbidden, bearer,
                 new { count = 1, lifetimeHours = 24 });
         }

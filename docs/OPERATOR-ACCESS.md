@@ -14,7 +14,7 @@ Select an account to see its role, enabled state, MFA state, active session coun
 
 | Role | Access |
 | --- | --- |
-| Administrator | Perform technician work and manage accounts, enrollment, retirement, security profiles and exceptions, business risks, notifications, backups, reports and exports, cloud AI, licensing and installation settings. |
+| Administrator | Perform technician work and manage accounts, enrollment, retirement, security profiles and exceptions, business risks, notifications, backups, reports and exports, cloud AI and installation settings. |
 | Technician | Read the same operational workspaces as Reader, change alert status, and manage cases, Defender case links, remediation tasks and verification. |
 | Reader | Read Overview, Devices, Fleet, Alerts, Risk and trends, Monitoring coverage, Software catalog, Vulnerability Center and Windows updates and restarts. |
 

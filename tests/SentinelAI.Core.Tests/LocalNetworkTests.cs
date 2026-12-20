@@ -308,7 +308,7 @@ internal static partial class LocalNetworkTests
                      (HttpMethod.Get, "/api/admin/operators", true), (HttpMethod.Post, "/api/admin/operators", true),
                      (HttpMethod.Get, "/api/admin/audit", true), (HttpMethod.Post, "/api/admin/diagnostics", true),
                      (HttpMethod.Get, "/api/admin/local-network", true), (HttpMethod.Post, "/api/admin/enrollment-tokens", true),
-                     (HttpMethod.Get, "/api/admin/license", true), (HttpMethod.Get, "/api/admin/software-catalog", true),
+                     (HttpMethod.Get, "/api/admin/software-catalog", true),
                      (HttpMethod.Get, "/api/admin/software-catalog/changes", true),
                      (HttpMethod.Get, "/api/admin/vulnerability-center", true),
                      (HttpMethod.Get, "/api/admin/vulnerability-center/CVE-2099-3101/example-viewer/devices" +

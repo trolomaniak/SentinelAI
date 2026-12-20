@@ -41,4 +41,4 @@ Best,
 ## Before scheduling installation
 
 - Confirm the central computer, one subnet, supported x64 Windows builds, local administrative access, application control policy, support contact and a tested recovery plan. Discuss the two review dates and agreement about optional integrations.
-- Schedule package delivery only when the exact working-tree commit, signing trust, installer checksums and two-computer Windows results are recorded. Share the download path by the agreed channel and the pilot license separately. [Release test checklist](PILOT-TEST-CHECKLIST.md) · [IT guide](SentinelAI-IT-guide.en.md)
+- Schedule package delivery only when the exact working-tree commit, signing trust, installer checksums and two-computer Windows results are recorded. Share the download path by the agreed channel. [Release test checklist](PILOT-TEST-CHECKLIST.md) · [IT guide](SentinelAI-IT-guide.en.md)

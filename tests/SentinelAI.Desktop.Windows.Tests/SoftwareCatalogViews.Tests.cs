@@ -32,7 +32,7 @@ internal static partial class Program
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true }, new FakeAdministratorSetup { Created = true });
         var client = new NativeSoftwareCatalogClient();
         using var model = new SoftwareCatalogViewModel(client);
-        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, softwareCatalog: model) { Width = 640, Height = 480 };
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, softwareCatalog: model) { Width = 640, Height = 480 };
         try
         {
             window.Show();

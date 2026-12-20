@@ -39,7 +39,7 @@ internal static partial class Program
         using var bindings = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(bindings);
-        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, accountsSessions: model)
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, accountsSessions: model)
         {
             Width = 640,
             Height = 480

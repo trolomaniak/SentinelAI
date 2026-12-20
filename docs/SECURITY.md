@@ -19,7 +19,7 @@ This records the current pilot's controls and limits, not an independent audit o
 - Agents trust the central Core by the exact certificate SHA-256 fingerprint provided with the enrollment code. No public certificate authority is installed for this purpose.
 - Setup provisions new LAN certificates with ECDSA P-384 and SHA-384. Existing P-256 certificates remain valid for their enrolled Agents.
 - TLS 1.3 is used where supported; the documented Windows 10 fallback permits TLS 1.2 with the restricted AEAD policy. The owned firewall rule permits only the Domain/Private profiles and local subnet. See [network deployment](SETUP.md#central-computer-and-the-local-network).
-- The HTTPS clients for licensing, AI and central updates, and the optional HTTPS listeners in the cloud hosts, explicitly allow TLS 1.2 and 1.3. These connections retain hostname and certificate-chain validation.
+- The HTTPS clients for AI and central updates, and the optional HTTPS listeners in the cloud hosts, explicitly allow TLS 1.2 and 1.3. These connections retain hostname and certificate-chain validation.
 
 ## Update trust and recovery
 
@@ -35,7 +35,7 @@ Inventory, minimized event observations, incidents and business risks are stored
 
 Optional notification delivery is disabled by default and requires explicit administrator configuration. Public HTTPS webhooks and authenticated SMTP STARTTLS send a fixed minimized payload; destination checks, credential protection, retry semantics and recovery suppression are described in [notifications](NOTIFICATIONS.md). The local notification center does not require external delivery.
 
-Optional cloud explanations require configuration, entitlement, session consent and an explicit request. Core sends only the supported minimized alert context; provider credentials stay in the gateway. Optional update checks contact the configured owner server when enabled. These are separate from local monitoring; see [AI configuration and privacy](AI.md).
+Optional cloud explanations require configuration, session consent and an explicit request. Core sends only the supported minimized alert context; provider credentials stay in the gateway. Optional update checks contact the configured owner server when enabled. These are separate from local monitoring; see [AI configuration and privacy](AI.md).
 
 Central uninstall retains security history and configuration by default; destructive removal requires the existing explicit confirmation flow. Agent uninstall removes that computer's local Agent installation and enrollment state, while its retained history stays in Core. Reports and diagnostic artifacts may still contain customer identifiers or security findings and should be handled as customer data.
 

@@ -2,6 +2,9 @@
 
 ## Open-source distribution
 
+- Removed activation, pilot keys, subscription leases, issuer tools and the license administration endpoints. Apache 2.0 remains in place. Core no longer initializes or queries license state. Prior database rows and audit history are preserved. [Migration notes](../docs/LICENSING.md) cover existing AI configurations.
+- Updated Windows packaging and acceptance checks for installation without activation. At `05f517a` the [branch run](https://github.com/trolomaniak/SentinelAI/actions/runs/50598541715) passed the Linux build and portable suites, Windows Agent checks and native Desktop tests. See current CI for Setup and service results. The owner-signed Windows 10/11 two-computer pilot still needs separate evidence.
+
 - Rewrote the root README in English for administrators evaluating two Windows PCs and contributors running the synthetic firewall example. On a clean clone of `a81caea`, the example, rule tests and solution build passed with .NET SDK 10.0.404 on Linux. The build had zero warnings and errors. The rendered README passed checks for all 41 local links and anchors, and the sample output matched the example exactly.
 
 - SentinelAI monitors multiple Windows computers on a single local network from one central computer. The English and Polish introductions now explain device status, data freshness and missing updates before security alerts.

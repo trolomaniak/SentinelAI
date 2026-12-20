@@ -150,14 +150,14 @@ public sealed partial class HttpAuthenticationClient : ISecurityProfilesClient
         if (archived && count != 0) throw new InvalidResponseException();
         return new(RiskId(fields["profileId"]), OptionalDeviceInteger(fields, "version", 1, long.MaxValue) ?? throw new InvalidResponseException(),
             RiskText(fields["name"], SecurityProfileContract.MaximumNameLength, false), RiskOptionalText(fields["description"], SecurityProfileContract.MaximumDescriptionLength, false),
-            archived, count, LicenseDate(fields["createdUtc"]), LicenseDate(fields["updatedUtc"]));
+            archived, count, ResponseUtcDate(fields["createdUtc"]), ResponseUtcDate(fields["updatedUtc"]));
     }
 
     private static SecurityProfileDetail ParseSecurityProfileDetail(JsonElement root, Guid id, int offset, int limit)
     {
         var fields = CoverageFields(root, "profile", "evaluatedUtc", "ruleIds", "offset", "limit", "total", "devices");
         var profile = ParseSecurityProfileSummary(fields["profile"]);
-        var evaluated = LicenseDate(fields["evaluatedUtc"]);
+        var evaluated = ResponseUtcDate(fields["evaluatedUtc"]);
         var total = CoverageNumber(fields, "total", 0, SecurityProfileContract.MaximumAssignments);
         var rules = ProfileItems(fields["ruleIds"], SecurityProfileContract.RuleIds.Count).Select(ProfileRule).ToArray();
         if (profile.ProfileId != id || total != profile.DeviceCount || rules.Length == 0 || rules.Distinct(StringComparer.Ordinal).Count() != rules.Length ||
@@ -184,8 +184,8 @@ public sealed partial class HttpAuthenticationClient : ISecurityProfilesClient
     {
         var fields = CoverageFields(element, "ruleId", "status", "collectedUtc", "receivedUtc", "exception");
         var status = CoverageChoice(fields, "status", "met", "unmet", "unknown", "stale");
-        var collected = LicenseOptionalDate(fields["collectedUtc"]);
-        var received = LicenseOptionalDate(fields["receivedUtc"]);
+        var collected = OptionalResponseUtcDate(fields["collectedUtc"]);
+        var received = OptionalResponseUtcDate(fields["receivedUtc"]);
         if ((collected is null) != (received is null) || collected > received || received > evaluated ||
             (status != "unknown" && collected is null) || !active && (status != "unknown" || collected is not null))
             throw new InvalidResponseException();
@@ -197,8 +197,8 @@ public sealed partial class HttpAuthenticationClient : ISecurityProfilesClient
     {
         var fields = CoverageFields(element, "reason", "expiresOn", "grantedUtc", "grantedBy", "revokedUtc", "revokedBy", "state");
         var expires = DateOnly.ParseExact(RiskDay(fields["expiresOn"]) ?? throw new InvalidResponseException(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var granted = LicenseDate(fields["grantedUtc"]);
-        var revoked = LicenseOptionalDate(fields["revokedUtc"]);
+        var granted = ResponseUtcDate(fields["grantedUtc"]);
+        var revoked = OptionalResponseUtcDate(fields["revokedUtc"]);
         var revokedBy = RiskOptionalText(fields["revokedBy"], MaximumUsernameCharacters, false);
         var state = CoverageChoice(fields, "state", "active", "expired", "revoked", "inactive");
         var expectedState = revoked.HasValue ? "revoked" : DateOnly.FromDateTime(evaluated.UtcDateTime) >= expires ? "expired" :
