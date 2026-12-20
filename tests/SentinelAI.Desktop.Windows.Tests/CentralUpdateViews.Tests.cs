@@ -16,7 +16,6 @@ internal static partial class Program
         using var shell = new ShellViewModel(health, "central-update-test");
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true },
             new FakeAdministratorSetup { Created = true });
-        using var license = new LicenseViewModel(new NativeLicenseClient());
         var client = new NativeCentralUpdateClient();
         var installer = new NativeCentralUpdateInstaller();
         using var updates = new CentralUpdateViewModel(client, installer);
@@ -25,7 +24,7 @@ internal static partial class Program
         using var trace = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, null, null, null, null, license, null, null, null, null, null, null, updates);
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, null, updates);
         try
         {
             window.Show();

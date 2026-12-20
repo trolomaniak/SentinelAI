@@ -16,7 +16,6 @@ internal static partial class Program
         using var shell = new ShellViewModel(health, "local-network-settings-test");
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true },
             new FakeAdministratorSetup { Created = true });
-        using var license = new LicenseViewModel(new NativeLicenseClient());
         var networkClient = new NativeLocalNetworkClient();
         using var network = new LocalNetworkViewModel(networkClient);
         var bindingSource = PresentationTraceSources.DataBindingSource;
@@ -24,7 +23,7 @@ internal static partial class Program
         using var trace = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, null, null, null, null, license, null, null, null, network);
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, network);
         try
         {
             window.Show();
@@ -43,7 +42,7 @@ internal static partial class Program
             NetworkText(settings, "LocalNetworkPort", "5443");
             NetworkText(settings, "LocalNetworkFingerprint", NativeLocalNetworkClient.Pin);
             Ensure(network.AccessText.StartsWith("On.", StringComparison.Ordinal), "Settings did not state that Agents can connect.");
-            Ensure(Descendants<PasswordBox>(settings).All(box => !box.IsVisible && AutomationProperties.GetAutomationId(box) is "BackupRecoveryPassword" or "BackupRecoveryPasswordConfirm") && Descendants<TextBox>(settings).All(box => AutomationProperties.GetAutomationId(box) == "PilotLicenseKeyBox"),
+            Ensure(Descendants<PasswordBox>(settings).All(box => !box.IsVisible && AutomationProperties.GetAutomationId(box) is "BackupRecoveryPassword" or "BackupRecoveryPasswordConfirm") && !Descendants<TextBox>(settings).Any(),
                 "Settings exposed an editable credential, address or fingerprint.");
 
             networkClient.Status = new(false, false, null, null, "SYNTHETIC-CORE", null, []);

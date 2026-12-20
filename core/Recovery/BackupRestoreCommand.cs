@@ -427,41 +427,6 @@ internal static class BackupRestoreCommand
             await using (var currentAudit = mode == BackupRecoveryContract.SameMachine && File.Exists(current)
                              ? OpenDatabase(current, writable: false) : null)
                 await OperatorAuditStore.PrepareForRecoveryAsync(connection, transaction, currentAudit, DateTimeOffset.UtcNow, cancellationToken);
-
-            // Restoring older business state must never move a trusted clock floor backwards or erase a
-            // previously detected rollback. The authenticated archive time also survives loss of the old DB.
-            var clockFloor = Math.Max(DateTimeOffset.UtcNow.UtcTicks, archiveCreatedUtc.UtcTicks);
-            var clockRollback = false;
-            if (File.Exists(current))
-            {
-                try
-                {
-                    await using var liveClock = OpenDatabase(current, writable: false); await liveClock.OpenAsync(cancellationToken);
-                    await using var readClock = liveClock.CreateCommand();
-                    readClock.CommandText = "SELECT HighWaterUtcTicks,ClockRollbackDetected FROM LicenseState WHERE Singleton=1;";
-                    await using var clockReader = await readClock.ExecuteReaderAsync(cancellationToken);
-                    if (await clockReader.ReadAsync(cancellationToken))
-                    {
-                        var knownFloor = clockReader.GetInt64(0);
-                        if (knownFloor >= 0 && knownFloor <= DateTimeOffset.MaxValue.UtcTicks)
-                            clockFloor = Math.Max(clockFloor, knownFloor);
-                        clockRollback = clockReader.GetInt64(1) != 0;
-                    }
-                }
-                catch (SqliteException) { }
-            }
-            await using (var retainClock = connection.CreateCommand())
-            {
-                retainClock.Transaction = transaction;
-                retainClock.CommandText = """
-                    INSERT OR IGNORE INTO LicenseState(Singleton,HighWaterUtcTicks,LastAttemptSucceeded,ClockRollbackDetected)
-                        VALUES(1,$floor,0,$rollback);
-                    UPDATE LicenseState SET HighWaterUtcTicks=MAX(HighWaterUtcTicks,$floor),
-                        ClockRollbackDetected=MAX(ClockRollbackDetected,$rollback) WHERE Singleton=1;
-                    """;
-                retainClock.Parameters.AddWithValue("$floor", clockFloor); retainClock.Parameters.AddWithValue("$rollback", clockRollback ? 1 : 0);
-                await retainClock.ExecuteNonQueryAsync(cancellationToken);
-            }
             transaction.Commit();
         }
         finally { CryptographicOperations.ZeroMemory(protectedKey); }

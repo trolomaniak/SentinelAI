@@ -12,20 +12,18 @@ using SentinelAI.Desktop.Views;
 
 internal static partial class Program
 {
-    private static async Task AiLicenseSettingsViewsAsync()
+    private static async Task AiSettingsViewsAsync()
     {
-        await AiLicenseWorkspaceAsync();
-        await AiLicenseSessionExpiryOrderingAsync();
+        await AiWorkspaceAsync();
+        await AiSessionExpiryOrderingAsync();
     }
 
-    private static async Task AiLicenseWorkspaceAsync()
+    private static async Task AiWorkspaceAsync()
     {
         using var health = new FakeCoreClient();
-        using var shell = new ShellViewModel(health, "ai-license-settings-test");
+        using var shell = new ShellViewModel(health, "ai-settings-test");
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true },
             new FakeAdministratorSetup { Created = true });
-        var licenseClient = new NativeLicenseClient();
-        using var license = new LicenseViewModel(licenseClient);
         var aiClient = new NativeAiClient();
         using var ai = new AiExplanationViewModel(aiClient);
         var alertsClient = new NativeAiAlertsClient();
@@ -39,7 +37,7 @@ internal static partial class Program
         using var trace = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, null, alerts, risk, reports, license, ai);
+        var window = new MainWindow(shell, auth, null, alerts, risk, reports, ai);
         var defaultSize = new Size(window.Width, window.Height);
         try
         {
@@ -47,11 +45,10 @@ internal static partial class Program
             await WaitForAsync(() => auth.State == AuthenticationState.SignedOut, "AI/Settings fixture did not reach sign-in.");
             await NavigateAsync(PageId.Settings);
             await FlushAsync();
-            Ensure(licenseClient.ReadCalls == 0 && licenseClient.RenewCalls == 0 && aiClient.RequestedIds.Count == 0,
+            Ensure(aiClient.RequestedIds.Count == 0,
                 "Native AI/Settings queried protected data before authentication.");
             auth.Username = "native-ai-settings-admin";
             await auth.SignInAsync("Synthetic-Wpf-Ai-Settings!".AsMemory());
-            await WaitForAsync(() => license.State == LicenseState.Ready, "Authenticated Settings did not read licensing.");
             await FlushAsync();
             var settings = Descendants<SettingsView>(window).Single();
             var cloudPreference = AiSettingsControl<CheckBox>(settings, "CloudAiRequestsEnabled");
@@ -59,87 +56,8 @@ internal static partial class Program
                 "Cloud AI did not default to explicit session opt-in.");
             AiSettingsText(settings, "SettingsDesktopVersion", shell.Version);
             AiSettingsText(settings, "SettingsCoreAddress", "http://127.0.0.1:5000");
-            Ensure(Descendants<PasswordBox>(settings).All(box => !box.IsVisible && AutomationProperties.GetAutomationId(box) is "BackupRecoveryPassword" or "BackupRecoveryPasswordConfirm") && Descendants<TextBox>(settings).All(box => AutomationProperties.GetAutomationId(box) == "PilotLicenseKeyBox"),
+            Ensure(Descendants<PasswordBox>(settings).All(box => !box.IsVisible && AutomationProperties.GetAutomationId(box) is "BackupRecoveryPassword" or "BackupRecoveryPasswordConfirm") && !Descendants<TextBox>(settings).Any(),
                 "Settings exposed an editable credential or arbitrary service destination.");
-            foreach (var mode in new[] { "FULL", "GRACE", "SAFE_MODE", "RECOVERING" })
-            {
-                licenseClient.Status = NativeLicenseClient.Snapshot(mode);
-                AiSettingsButton(settings, "RefreshLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitForAsync(() => license.State == LicenseState.Ready && license.ModeText == mode,
-                    "Native Settings did not bind Core's license mode " + mode + ".");
-                await FlushAsync();
-                AiSettingsText(settings, "LicenseMode", mode);
-                AiSettingsText(settings, "LicenseFeatures", license.FeaturesText);
-                Ensure(AiSettingsButton(settings, "RenewLicenseButton").IsEnabled == (mode != "RECOVERING"),
-                    "Native renewal ignored Core's already recovering state.");
-                foreach (var expander in Descendants<Expander>(settings)) expander.IsExpanded = true;
-                await FlushAsync();
-                AiSettingsText(settings, "LicenseCriticalTelemetry", "Critical telemetry collection: True");
-                AiSettingsText(settings, "LicenseLocalDetection", "Local detection rules: True");
-                AiSettingsText(settings, "LicenseCriticalAlerts", "Critical alerts: True");
-                AiSettingsText(settings, "LicenseRecentIncidents", "Recent incidents: True");
-                AiSettingsText(settings, "LicenseEmergencyExport", "Emergency export: True");
-                AiSettingsText(settings, "LicensePremiumFeatures", "Premium features: " + (mode != "SAFE_MODE"));
-                AiSettingsText(settings, "LicenseEffectiveTime", "2026-10-08 12:00:00 UTC");
-                AiSettingsText(settings, "LicenseClockRollback", license.ClockRollbackText);
-                Ensure(aiClient.RequestedIds.Count == 0, "A license mode change automatically requested cloud AI.");
-            }
-            // Rendering must retain every Core capability, including an unusual
-            // false public capability, without inventing local permissions.
-            licenseClient.Status = NativeLicenseClient.Snapshot("FULL") with
-            {
-                Capabilities = new(false, false, false, false, false, true)
-            };
-            await license.RefreshAsync();
-            await FlushAsync();
-            AiSettingsText(settings, "LicenseCriticalTelemetry", "Critical telemetry collection: False");
-            AiSettingsText(settings, "LicenseLocalDetection", "Local detection rules: False");
-            AiSettingsText(settings, "LicenseCriticalAlerts", "Critical alerts: False");
-            AiSettingsText(settings, "LicenseRecentIncidents", "Recent incidents: False");
-            AiSettingsText(settings, "LicenseEmergencyExport", "Emergency export: False");
-            licenseClient.Status = NativeLicenseClient.Snapshot("FULL");
-            await license.RefreshAsync();
-            var renewal = new TaskCompletionSource<LicenseRequestResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            licenseClient.NextRenewal = renewal;
-            var renewalsBefore = licenseClient.RenewCalls;
-            AiSettingsButton(settings, "RenewLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => license.IsBusy && license.State == LicenseState.Renewing,
-                "Native manual renewal did not enter its pending state.");
-            await FlushAsync();
-            Ensure(!AiSettingsButton(settings, "RenewLicenseButton").IsEnabled &&
-                !AiSettingsButton(settings, "RefreshLicenseButton").IsEnabled,
-                "A pending native renewal allowed overlapping reads or writes.");
-            AiSettingsButton(settings, "RenewLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Ensure(licenseClient.RenewCalls == renewalsBefore + 1,
-                "Native renewal duplicated an explicit non-idempotent request.");
-            renewal.SetResult(new(LicenseRequestOutcome.Success, NativeLicenseClient.Snapshot("GRACE")));
-            await WaitForAsync(() => !license.IsBusy && license.ModeText == "GRACE", "Native renewal lost Core's failed-renewal GRACE result.");
-            await FlushAsync();
-            AiSettingsText(settings, "LicenseRenewalStatus", license.RenewalStatusText);
-            Ensure(license.RenewalStatusText.Contains("without restoring FULL", StringComparison.Ordinal),
-                "A completed failed renewal was presented as restored licensing.");
-            licenseClient.RenewalOutcome = LicenseRequestOutcome.Unavailable;
-            AiSettingsButton(settings, "RenewLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => !license.IsBusy && license.State == LicenseState.Unavailable,
-                "An unconfigured native renewal did not show explicit unavailability.");
-            await FlushAsync();
-            AiSettingsText(settings, "LicenseErrorText", license.ErrorText);
-            Ensure(!AiSettingsButton(settings, "RenewLicenseButton").IsEnabled && auth.IsSignedIn,
-                "An unavailable renewal allowed an unreviewed retry or blocked the local session.");
-            AiSettingsButton(settings, "RefreshLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => license.State == LicenseState.Ready, "Explicit native refresh did not restore licensing status.");
-            licenseClient.RenewalOutcome = LicenseRequestOutcome.Indeterminate;
-            AiSettingsButton(settings, "RenewLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => !license.IsBusy && license.RequiresRefresh, "An uncertain renewal was not marked for explicit reconciliation.");
-            await FlushAsync();
-            var uncertainCalls = licenseClient.RenewCalls;
-            AiSettingsButton(settings, "RenewLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Ensure(licenseClient.RenewCalls == uncertainCalls && !AiSettingsButton(settings, "RenewLicenseButton").IsEnabled,
-                "A lost renewal response was automatically retried.");
-            AiSettingsText(settings, "LicenseRenewalStatus", license.RenewalStatusText);
-            AiSettingsButton(settings, "RefreshLicenseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => license.State == LicenseState.Ready && !license.RequiresRefresh,
-                "Native explicit refresh did not reconcile uncertain renewal.");
             var healthCalls = health.Calls;
             var checkConnection = AiSettingsButton(settings, "SettingsCheckCoreButton");
             var checkPeer = new ButtonAutomationPeer(checkConnection);
@@ -151,8 +69,6 @@ internal static partial class Program
                 window.Width = size.Width; window.Height = size.Height;
                 await FlushAsync();
                 AssertInsideWindow(window, settings);
-                AssertInsideWindow(window, AiSettingsButton(settings, "RefreshLicenseButton"));
-                AssertInsideWindow(window, AiSettingsButton(settings, "RenewLicenseButton"));
                 var scroller = (ScrollViewer)settings.FindName("SettingsPageScroller");
                 scroller.ScrollToEnd();
                 await FlushAsync();
@@ -173,7 +89,7 @@ internal static partial class Program
             var aiView = Descendants<AiExplanationView>(window).Single();
             Ensure(ai.SelectedAlertId == alertsClient.PrimaryId && ai.IsSupportedAlert && ai.CanExplain &&
                 AiSettingsButton(aiView, "ExplainAlertWithAiButton").IsEnabled && aiClient.RequestedIds.Count == 0,
-                "Supported native alert detail was not eligible for one explicit licensed AI action.");
+                "Supported native alert detail was not eligible for one explicit AI action.");
             var reviewedVersion = alerts.Detail!.Version;
             AiSettingsButton(aiView, "ExplainAlertWithAiButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitForAsync(() => ai.State == AiExplanationState.Ready, "Native explicit AI action did not display typed analysis.");
@@ -232,7 +148,6 @@ internal static partial class Program
             await reports.GenerateAsync();
             Ensure(reports.HasReport, "AI outage blocked local report generation.");
             await NavigateAsync(PageId.Settings);
-            await WaitForAsync(() => license.State == LicenseState.Ready, "Settings did not reload after an AI outage.");
             settings = Descendants<SettingsView>(window).Single();
             cloudPreference = AiSettingsControl<CheckBox>(settings, "CloudAiRequestsEnabled");
             SetCloudPreference(cloudPreference, false);
@@ -246,20 +161,6 @@ internal static partial class Program
             AiSettingsButton(aiView, "ExplainAlertWithAiButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Ensure(aiClient.RequestedIds.Count == callsBeforeDisabled, "Disabled native AI issued a cloud request.");
             ai.CloudRequestsEnabled = true;
-            licenseClient.Status = NativeLicenseClient.Snapshot("SAFE_MODE");
-            await license.RefreshAsync();
-            await FlushAsync();
-            Ensure(ai.State == AiExplanationState.Disabled && !ai.CanExplain && !ai.HasAnalysis,
-                "Safe Mode did not withdraw native optional AI.");
-            AiSettingsButton(aiView, "ExplainAlertWithAiButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Ensure(aiClient.RequestedIds.Count == callsBeforeDisabled && alerts.DetailState == AlertDetailState.Ready,
-                "Safe Mode issued AI or blocked native local alert review.");
-            await risk.RefreshAsync();
-            await reports.GenerateAsync();
-            Ensure(risk.ListState == RiskListState.Ready && reports.HasReport,
-                "Safe Mode did not preserve local Risk and report generation.");
-            licenseClient.Status = NativeLicenseClient.Snapshot("FULL");
-            await license.RefreshAsync();
             await OpenAlertAsync(alertsClient.UnsupportedId);
             await FlushAsync();
             aiView = Descendants<AiExplanationView>(window).Single();
@@ -272,16 +173,16 @@ internal static partial class Program
             await OpenAlertAsync(alertsClient.PrimaryId);
             aiView = Descendants<AiExplanationView>(window).Single();
             AiSettingsButton(aiView, "ExplainAlertWithAiButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAsync(() => ai.HasAnalysis, "Native analysis did not recover after an explicit licensed request.");
+            await WaitForAsync(() => ai.HasAnalysis, "Native analysis did not recover after an explicit request.");
             await OpenAlertAsync(alertsClient.SecondaryId);
             Ensure(ai.SelectedAlertId == alertsClient.SecondaryId && !ai.HasAnalysis && aiClient.RequestedIds[^1] == alertsClient.PrimaryId,
                 "Selecting another local alert retained the prior explanation or automatically requested new AI.");
             await reports.GenerateAsync();
             var retainedReport = reportsClient.LastDocument;
             auth.SignOut();
-            Ensure(!ai.HasAnalysis && ai.SelectedAlertId is null && !ai.CloudRequestsEnabled && license.Status is null &&
+            Ensure(!ai.HasAnalysis && ai.SelectedAlertId is null && !ai.CloudRequestsEnabled &&
                 !reports.HasReport && retainedReport!.ByteCount == 0,
-                "Sign-out did not synchronously clear native licensing, selected AI, opt-in and report bytes.");
+                "Sign-out did not synchronously clear native selected AI, opt-in and report bytes.");
             await FlushAsync();
             Ensure(!RequireControl<ListBox>(window, "NavigationList").IsEnabled &&
                 !RequireControl<ContentControl>(window, "PageContent").IsVisible,
@@ -312,13 +213,11 @@ internal static partial class Program
         }
     }
 
-    private static async Task AiLicenseSessionExpiryOrderingAsync()
+    private static async Task AiSessionExpiryOrderingAsync()
     {
         using var health = new FakeCoreClient();
         using var shell = new ShellViewModel(health, "optional-session-ordering");
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true }, new FakeAdministratorSetup { Created = true });
-        var licenses = new NativeLicenseClient();
-        using var license = new LicenseViewModel(licenses);
         var explanations = new NativeAiClient();
         using var ai = new AiExplanationViewModel(explanations);
         Action? duringSignOut = null;
@@ -328,49 +227,43 @@ internal static partial class Program
             { duringSignOut = null; action(); }
         };
         auth.PropertyChanged += overlap;
-        var window = new MainWindow(shell, auth, null, null, null, null, license, ai);
+        var window = new MainWindow(shell, auth, null, null, null, null, ai);
         try
         {
             window.Show();
             await WaitForAsync(() => auth.State == AuthenticationState.SignedOut, "Optional expiry fixture did not reach sign-in.");
             SignIn();
-            foreach (var useLicense in new[] { true, false })
             {
-                var licenseResponse = new TaskCompletionSource<LicenseRequestResult>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var aiResponse = new TaskCompletionSource<AiExplanationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var alertClient = new NativeAiAlertsClient();
                 ai.SetAlert(alertClient.Detail(alertClient.PrimaryId));
-                ai.SetAvailability(true); ai.CloudRequestsEnabled = true;
-                if (useLicense) licenses.NextRead = licenseResponse;
-                else explanations.NextExplanation = aiResponse;
-                var worker = Task.Run(() => useLicense ? license.RefreshAsync() : ai.ExplainAsync());
-                await WaitForAsync(() => useLicense ? license.IsBusy : ai.IsBusy, "Optional worker request did not begin.");
+                ai.CloudRequestsEnabled = true;
+                explanations.NextExplanation = aiResponse;
+                var worker = Task.Run(() => ai.ExplainAsync());
+                await WaitForAsync(() => ai.IsBusy, "Optional worker request did not begin.");
                 duringSignOut = () =>
                 {
-                    if (useLicense) licenseResponse.SetResult(new(LicenseRequestOutcome.Unauthenticated));
-                    else aiResponse.SetResult(new(AiExplanationOutcome.Unauthenticated));
+                    aiResponse.SetResult(new(AiExplanationOutcome.Unauthenticated));
                     Ensure(worker.Wait(TimeSpan.FromSeconds(3)) && worker.IsCompletedSuccessfully,
                         "Optional worker expiry deadlocked against UI sign-out.");
                 };
                 using (window.Dispatcher.DisableProcessing())
                 {
                     auth.SignOut();
-                    Ensure(!ai.CloudRequestsEnabled && ai.SelectedAlertId is null && license.Status is null,
+                    Ensure(!ai.CloudRequestsEnabled && ai.SelectedAlertId is null,
                         "Sign-out did not synchronously clear optional workspace state.");
                     SignIn();
                 }
                 await FlushAsync();
                 Ensure(auth.IsSignedIn, "Queued old optional expiry ended a replacement session.");
-                if (useLicense) licenses.ReadOutcome = LicenseRequestOutcome.Unauthenticated;
-                else
                 {
-                    ai.SetAlert(alertClient.Detail(alertClient.PrimaryId)); ai.SetAvailability(true); ai.CloudRequestsEnabled = true;
+                    ai.SetAlert(alertClient.Detail(alertClient.PrimaryId)); ai.CloudRequestsEnabled = true;
                     explanations.Outcome = AiExplanationOutcome.Unauthenticated;
                 }
-                await Task.Run(() => useLicense ? license.RefreshAsync() : ai.ExplainAsync()).WaitAsync(TimeSpan.FromSeconds(5));
+                await Task.Run(() => ai.ExplainAsync()).WaitAsync(TimeSpan.FromSeconds(5));
                 await WaitForAsync(() => !auth.IsSignedIn, "Current optional worker 401 did not expire the session.");
-                Ensure(license.Status is null && !ai.CloudRequestsEnabled && !ai.HasAnalysis, "Current optional expiry retained private workspace output.");
-                licenses.ReadOutcome = LicenseRequestOutcome.Success; explanations.Outcome = AiExplanationOutcome.Success;
+                Ensure(!ai.CloudRequestsEnabled && !ai.HasAnalysis, "Current optional expiry retained private workspace output.");
+                explanations.Outcome = AiExplanationOutcome.Success;
                 SignIn();
                 await FlushAsync();
             }
@@ -418,33 +311,6 @@ internal static partial class Program
             "Native AI step lists lost order or interpreted assistive text as active content.");
         Ensure(!Descendants<System.Windows.Documents.Hyperlink>(view).Any(),
             "Native assistive analysis exposed an executable link.");
-    }
-
-    private sealed class NativeLicenseClient : ILicenseClient
-    {
-        public LicenseStatus Status = Snapshot("FULL");
-        public LicenseRequestOutcome ReadOutcome = LicenseRequestOutcome.Success;
-        public LicenseRequestOutcome RenewalOutcome = LicenseRequestOutcome.Success;
-        public int ReadCalls, RenewCalls;
-        public TaskCompletionSource<LicenseRequestResult>? NextRead, NextRenewal;
-        public CancellationToken LastToken;
-        public static LicenseStatus Snapshot(string mode) => new(mode, new(true, true, true, true, true, mode != "SAFE_MODE"),
-            new DateTimeOffset(2026, 10, 7, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero),
-            new DateTimeOffset(2026, 10, 8, 12, 0, 0, TimeSpan.Zero), false, mode == "SAFE_MODE" ? [] : ["cloud_ai", "premium_reporting"]);
-        public Task<LicenseRequestResult> GetLicenseAsync(CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            ReadCalls++; LastToken = token;
-            if (NextRead is { } delayed) { NextRead = null; return delayed.Task; }
-            return Task.FromResult(ReadOutcome == LicenseRequestOutcome.Success ? new LicenseRequestResult(ReadOutcome, Status) : new(ReadOutcome));
-        }
-        public Task<LicenseRequestResult> RenewLicenseAsync(CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            RenewCalls++; LastToken = token;
-            if (NextRenewal is { } delayed) { NextRenewal = null; return delayed.Task; }
-            return Task.FromResult(RenewalOutcome == LicenseRequestOutcome.Success ? new LicenseRequestResult(RenewalOutcome, Status) : new(RenewalOutcome));
-        }
     }
 
     private sealed class NativeAiClient : IAiExplanationClient

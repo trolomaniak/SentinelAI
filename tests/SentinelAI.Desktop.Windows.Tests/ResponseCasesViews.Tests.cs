@@ -43,7 +43,7 @@ internal static partial class Program
         using var trace = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null, null,
+        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null,
             defenderDetections: defender, responseCases: cases) { Width = 640, Height = 480 };
         try
         {

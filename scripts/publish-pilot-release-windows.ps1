@@ -4,7 +4,7 @@
 # MVP-7: with -UpdateServerUrl, Core can check that HTTPS server (off until an administrator enables it), and the folder
 # also holds SentinelAI-Setup.manifest.json: upload it to that URL and SentinelAI-Setup.exe to <URL>/<version>/.
 # Inputs are the update public key and the pilot public keys; the only private key it reads is the update signing key,
-# which signs the packages and is never copied. The pilot license private key is never an input.
+# which signs the packages and is never copied.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$')][string]$Version,
@@ -12,11 +12,6 @@ param(
     [Parameter(Mandatory = $true)][string]$UpdatePublicKeyPath,
     [Parameter(Mandatory = $true)][ValidatePattern('^dev-[A-Za-z0-9_-]{1,48}$')][string]$KeyId,
     [ValidateSet('stable', 'pilot', 'beta')][string]$Channel = 'pilot',
-    [Parameter(Mandatory = $true)][string[]]$PilotLicensePublicKey,
-    [Parameter(Mandatory = $true)][string]$PilotContactCompany,
-    [string]$PilotContactEmail = '',
-    [string]$PilotContactPhone = '',
-    [string]$PilotContactWebsite = '',
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [string]$UpdateServerUrl = ''
 )
@@ -35,7 +30,6 @@ try {
     if (-not [IO.Path]::IsPathRooted($OutputDirectory)) { throw 'An absolute output directory is required.' }
     $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\', '/')
     if (Test-Path -LiteralPath $OutputDirectory) { throw 'The release directory must be new.' }
-    if ($PilotLicensePublicKey.Count -eq 0) { throw 'A pilot release needs at least one pilot public key.' }
     foreach ($document in $documents) {
         if (-not (Test-Path -LiteralPath (Join-Path $repo ('docs/pilot/' + $document)) -PathType Leaf)) { throw 'A pilot document is missing.' }
     }
@@ -47,8 +41,7 @@ try {
         DevelopmentPrivateKey = $UpdateSigningPrivateKey; PublicKeyPath = $UpdatePublicKeyPath
     }
     & (Join-Path $PSScriptRoot 'publish-setup-windows.ps1') @common -OutputDirectory (Join-Path $work 'central') `
-        -PilotLicensePublicKey $PilotLicensePublicKey -PilotContactCompany $PilotContactCompany -PilotContactEmail $PilotContactEmail `
-        -PilotContactPhone $PilotContactPhone -PilotContactWebsite $PilotContactWebsite -UpdateServerUrl $UpdateServerUrl
+        -UpdateServerUrl $UpdateServerUrl
     & (Join-Path $PSScriptRoot 'publish-setup-windows.ps1') @common -OutputDirectory (Join-Path $work 'agent') -Product Agent
 
     New-Item -ItemType Directory -Path $OutputDirectory | Out-Null

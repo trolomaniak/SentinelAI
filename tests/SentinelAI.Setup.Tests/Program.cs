@@ -362,7 +362,6 @@ finally { Localizer.Use(UiLanguage.English); }
 Ensure(SetupWorkflow.ProgressFor("PROGRESS|validate") == "Validating installation files..." &&
        AgentSetupWorkflow.Describe(AgentSetupExitCode.InvalidCode, false).StartsWith("This is not a valid SentinelAI enrollment code.", StringComparison.Ordinal), "English after Polish");
 assertions += await AgentSetupTests.RunAsync();
-assertions += await PilotSetupTests.RunAsync();
 Console.WriteLine($"Setup foundation: {assertions} assertions passed.");
 
 sealed class SilentProgress : IProgress<string> { public void Report(string value) { } }

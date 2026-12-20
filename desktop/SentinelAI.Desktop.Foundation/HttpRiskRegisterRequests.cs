@@ -155,7 +155,7 @@ public sealed partial class HttpAuthenticationClient : IRiskRegisterClient
             RiskChoice(fields["status"], RiskStatuses), RiskOptionalChoice(fields["treatment"], RiskTreatments), RiskOptionalText(fields["owner"], 128, false),
             RiskRating(fields["inherent"]), RiskRating(fields["residual"]), RiskDay(fields["reviewDate"]), RiskDay(fields["targetDate"]),
             RiskDay(fields["acceptanceExpiresOn"]), RiskFlags(fields["flags"]), RiskLinkCount(fields["endpointCount"], 32), RiskLinkCount(fields["alertCount"], 64),
-            RiskVersion(fields["version"]), LicenseDate(fields["updatedUtc"]));
+            RiskVersion(fields["version"]), ResponseUtcDate(fields["updatedUtc"]));
     }
 
     private static RiskWrite ParseRiskWrite(JsonElement root)
@@ -206,7 +206,7 @@ public sealed partial class HttpAuthenticationClient : IRiskRegisterClient
                 return new RiskRegisterFieldChange(RiskText(values["field"], 32, false), RiskOptionalText(values["from"], 4096, true),
                     RiskOptionalText(values["to"], 4096, true));
             }).ToArray();
-            return new RiskRegisterHistoryEntry(RiskVersion(parts["version"]), LicenseDate(parts["changedUtc"]), RiskText(parts["changedBy"], 256, false),
+            return new RiskRegisterHistoryEntry(RiskVersion(parts["version"]), ResponseUtcDate(parts["changedUtc"]), RiskText(parts["changedBy"], 256, false),
                 RiskChoice(parts["action"], RiskActions), changes, RiskOptionalText(parts["note"], 2000, true));
         }).ToArray();
         var version = RiskVersion(fields["version"]);
@@ -215,8 +215,8 @@ public sealed partial class HttpAuthenticationClient : IRiskRegisterClient
             RiskOptionalText(fields["controls"], 2000, true), RiskRating(fields["residual"]), RiskOptionalChoice(fields["treatment"], RiskTreatments),
             RiskOptionalText(fields["acceptanceRationale"], 2000, true), RiskDay(fields["acceptanceExpiresOn"]), RiskDay(fields["targetDate"]),
             RiskDay(fields["reviewDate"]), RiskChoice(fields["status"], RiskStatuses), RiskFlags(fields["flags"]), endpoints, alerts, tickets,
-            LicenseDate(fields["createdUtc"]), RiskText(fields["createdBy"], 256, false), LicenseDate(fields["updatedUtc"]),
-            RiskText(fields["updatedBy"], 256, false), fields["lastReviewedUtc"].ValueKind == JsonValueKind.Null ? null : LicenseDate(fields["lastReviewedUtc"]),
+            ResponseUtcDate(fields["createdUtc"]), RiskText(fields["createdBy"], 256, false), ResponseUtcDate(fields["updatedUtc"]),
+            RiskText(fields["updatedBy"], 256, false), fields["lastReviewedUtc"].ValueKind == JsonValueKind.Null ? null : ResponseUtcDate(fields["lastReviewedUtc"]),
             RiskOptionalText(fields["lastReviewedBy"], 256, false), version, history, RiskDay(fields["today"]) ?? throw new InvalidResponseException());
         // The history is complete and newest first: one entry per version.
         if (history.Length != version || history.Select(entry => entry.Version).Where((value, index) => value != version - index).Any() ||

@@ -12,13 +12,6 @@ param(
     # Development-only lifecycle acceptance input. The override affects only
     # the signed whole-deployment candidate, never the fresh-install bundle.
     [string]$DevelopmentCoreAssemblyOverride,
-    # MVP-3 pilot licensing, built into the full Setup only when supplied: pilot public keys as KEY_ID=PATH (separate
-    # from update and lease keys) and the contact details shown when the pilot ends. Never a private key.
-    [string[]]$PilotLicensePublicKey = @(),
-    [string]$PilotContactCompany = '',
-    [string]$PilotContactEmail = '',
-    [string]$PilotContactPhone = '',
-    [string]$PilotContactWebsite = '',
     # MVP-7, the full Setup only: the owner's HTTPS update server. Core checks it when an administrator enables updates,
     # and SentinelAI-Setup.manifest.json (signed with the update key) is written next to the Setup for that server.
     [string]$UpdateServerUrl = ''
@@ -58,48 +51,6 @@ function Assert-SetupPath {
     return $full
 }
 
-function New-SetupPilotLicense {
-    param([string]$Destination)
-    # Core and Desktop recheck everything: trust/<key ID>.pem holds ML-DSA-65 public keys only; contact.json is optional.
-    if ($PilotLicensePublicKey.Count -gt 32) { throw 'At most 32 pilot public keys are supported.' }
-    $trustDirectory = Join-Path $Destination 'trust'
-    New-Item -ItemType Directory -Path $trustDirectory -Force | Out-Null
-    $identifiers = @{}
-    foreach ($entry in $PilotLicensePublicKey) {
-        $separator = $entry.IndexOf('=')
-        if ($separator -lt 1) { throw 'Pilot public keys are given as KEY_ID=PATH.' }
-        $identifier = $entry.Substring(0, $separator)
-        if ($identifier -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or $identifiers.ContainsKey($identifier)) { throw 'Each pilot key ID must be unique: 1-64 letters, digits, _ or -.' }
-        $identifiers[$identifier] = $true
-        $path = Assert-SetupPath -Path $entry.Substring($separator + 1)
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'A pilot public key file is missing.' }
-        $bytes = [IO.File]::ReadAllBytes($path)
-        $text = [Text.Encoding]::ASCII.GetString($bytes)
-        if ($bytes.Length -le 0 -or $bytes.Length -gt 4096 -or $text.Contains('PRIVATE KEY') -or -not $text.Contains('-----BEGIN PUBLIC KEY-----')) {
-            throw 'Only bounded pilot public keys can be built into Setup.'
-        }
-        # Validate the same ML-DSA-65 public SPKI format that Core and Setup accept.
-        Invoke-SetupDotnet -Arguments @('run', '--project', (Join-Path $repo 'tools/pilot-license/SentinelAI.PilotLicense.csproj'), '--configuration', 'Release', '--',
-            'check', '--public-key', $path)
-        [IO.File]::WriteAllBytes((Join-Path $trustDirectory ($identifier + '.pem')), $bytes)
-    }
-    $contact = [ordered]@{ company = $PilotContactCompany; email = $PilotContactEmail; phone = $PilotContactPhone; website = $PilotContactWebsite }
-    if (@($contact.Values | Where-Object { $_.Length -gt 0 }).Count -eq 0) { return }
-    foreach ($value in $contact.Values) { if ($value.Length -gt 128 -or $value -match '\p{Cc}') { throw 'Pilot contact details are at most 128 characters without control characters.' } }
-    if ($PilotContactCompany.Length -eq 0) { throw 'Pilot contact details need the company name.' }
-    [IO.File]::WriteAllText((Join-Path $Destination 'contact.json'), ($contact | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
-}
-
-function Test-SetupPilotPublicKey {
-    param([string]$Name, [string]$Path)
-    # MVP-3: the only key files a payload may carry are pilot public keys at their fixed places, one public PEM each.
-    if ($Name -cnotmatch '\A(Core|setup)/pilot-license/trust/[A-Za-z0-9_-]{1,64}\.pem\z') { return $false }
-    $length = (Get-Item -LiteralPath $Path).Length
-    if ($length -le 0 -or $length -gt 4096) { return $false }
-    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Path))
-    return -not $text.Contains('PRIVATE') -and ([regex]::Matches($text, '-----BEGIN ')).Count -eq 1 -and $text.Contains('-----BEGIN PUBLIC KEY-----')
-}
-
 function New-SetupPayload {
     param([string]$Source, [string]$Destination,
           [ValidateRange(1, 4096)][int]$MaximumEntries = 4096,
@@ -119,7 +70,7 @@ function New-SetupPayload {
             if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Payload links are not allowed.' }
             if (($attributes -band [IO.FileAttributes]::Directory) -ne 0) { $paths.Push($path); continue }
             $name = $path.Substring($Source.Length + 1).Replace('\', '/')
-            if ([IO.Path]::GetExtension($path) -in @('.pem', '.key') -and -not (Test-SetupPilotPublicKey -Name $name -Path $path)) { throw 'Payload key files are not allowed.' }
+            if ([IO.Path]::GetExtension($path) -in @('.pem', '.key')) { throw 'Payload key files are not allowed.' }
             Assert-SetupRelativePath -Path $name
             if ($files.ContainsKey($name) -or $files.Count -ge $MaximumEntries) { throw 'Payload entry bounds exceeded.' }
             $files.Add($name, $path)
@@ -361,9 +312,6 @@ try {
         -not (Test-Path -LiteralPath $PublicKeyPath -PathType Leaf)) { throw 'Separate development signing and public trust files are required.' }
     if (Test-Path -LiteralPath $OutputDirectory) { throw 'The output directory must be new.' }
     if ($agentOnly -and -not [string]::IsNullOrWhiteSpace($DevelopmentCoreAssemblyOverride)) { throw 'Agent Setup has no Core.' }
-    $pilotContactSupplied = @($PilotContactCompany, $PilotContactEmail, $PilotContactPhone, $PilotContactWebsite | Where-Object { $_.Length -gt 0 }).Count -gt 0
-    if ($agentOnly -and ($PilotLicensePublicKey.Count -gt 0 -or $pilotContactSupplied)) { throw 'Agent Setup needs no pilot license key.' }
-    if ($pilotContactSupplied -and $PilotLicensePublicKey.Count -eq 0) { throw 'Pilot contact details need pilot public keys.' }
     if ($agentOnly -and $UpdateServerUrl.Length -gt 0) { throw 'Agent Setup updates from Core, not from an update server.' }
     if ($UpdateServerUrl.Length -gt 0 -and ($UpdateServerUrl.Length -gt 256 -or $UpdateServerUrl -cnotmatch '\Ahttps://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~-]+)*\z')) {
         throw 'The update server must be a lowercase https:// URL without credentials, query, fragment or trailing slash.'
@@ -398,14 +346,7 @@ try {
     $payloadSource = Join-Path $work 'payload'
     New-Item -ItemType Directory -Path $payloadSource | Out-Null
     $bundle = Join-Path $payloadSource 'bundle'
-    $pilotLicense = $null
     $pilotArguments = @{}
-    if ($PilotLicensePublicKey.Count -gt 0) {
-        $script:SetupPublishingPhase = 'pilot-license'
-        $pilotLicense = Join-Path $work 'pilot-license'
-        New-SetupPilotLicense -Destination $pilotLicense
-        $pilotArguments.PilotLicenseDirectory = $pilotLicense
-    }
     if ($UpdateServerUrl.Length -gt 0) { $pilotArguments.UpdateServerUrl = $UpdateServerUrl }
     $script:SetupPublishingPhase = 'signed-bundle'
     & (Join-Path $PSScriptRoot 'publish-pilot-windows.ps1') -Version $Version -DevelopmentPrivateKey $DevelopmentPrivateKey -KeyId $KeyId -Channel $Channel -OutputDirectory $bundle @pilotArguments
@@ -487,11 +428,6 @@ try {
     Copy-Item -LiteralPath $worker -Destination (Join-Path $setupSource 'SetupWorker.ps1')
     Copy-Item -LiteralPath $lifecycleWorker -Destination (Join-Path $setupSource 'SetupLifecycle.ps1')
     if ($agentOnly) { Copy-Item -LiteralPath $agentWorker -Destination (Join-Path $setupSource 'AgentSetupWorker.ps1') }
-    # The same pilot public keys let Setup verify the key before installing; contact details stay with Core.
-    if ($null -ne $pilotLicense) {
-        New-Item -ItemType Directory -Path (Join-Path $setupSource 'pilot-license') | Out-Null
-        Copy-Item -LiteralPath (Join-Path $pilotLicense 'trust') -Destination (Join-Path $setupSource 'pilot-license/trust') -Recurse
-    }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $payload = Join-Path $work 'payload.zip'
     New-SetupPayload -Source $payloadSource -Destination $payload

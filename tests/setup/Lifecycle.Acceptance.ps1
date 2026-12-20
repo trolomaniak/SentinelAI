@@ -94,13 +94,10 @@ namespace SentinelAI.Setup.Lifecycle {
     foreach(string sql in new[]{
      "SELECT Username || '|' || PasswordHash FROM Administrators ORDER BY Username;",
      "SELECT CoreInstallationId || '|' || OrganizationId FROM CoreIdentity WHERE Singleton=1;",
-     "SELECT InstallationId || '|' || EndpointId || '|' || CoreInstallationId || '|' || OrganizationId || '|' || hex(CredentialHash) FROM EndpointEnrollments ORDER BY InstallationId;",
-     "SELECT COALESCE(Lease,'NULL') || '|' || COALESCE(LastSuccessfulValidationUtcTicks,'NULL') || '|' || LastAttemptSucceeded || '|' || ClockRollbackDetected FROM LicenseState WHERE Singleton=1;"})
+     "SELECT InstallationId || '|' || EndpointId || '|' || CoreInstallationId || '|' || OrganizationId || '|' || hex(CredentialHash) FROM EndpointEnrollments ORDER BY InstallationId;"})
      fingerprints.Add(Digest(Query(database,prepare,step,text,finalize,sql,true)));
     // Inventory refresh legitimately updates alert observation/version fields.
     // First observations, identities and retained status history must survive.
-    string highWater=Query(database,prepare,step,text,finalize,"SELECT HighWaterUtcTicks FROM LicenseState WHERE Singleton=1;",true).Trim();
-    fingerprints.Add(highWater);
     foreach(string sql in new[]{
      "SELECT AlertId || '|' || EndpointId || '|' || RuleId || '|' || FirstObservedUtcTicks || '|' || CreatedUtcTicks FROM TrackedAlerts ORDER BY AlertId;",
      "SELECT SequenceId || '|' || AlertId || '|' || COALESCE(PreviousStatus,'NULL') || '|' || Status || '|' || ChangedUtcTicks || '|' || ChangedBy FROM AlertStatusHistory ORDER BY SequenceId;"}) {
@@ -130,8 +127,6 @@ function Open-LifecycleCore {
     try { $session = Invoke-SetupCoreRequest '/api/auth/login' 'POST' $body | ConvertFrom-Json } finally { $body = $null }
     $script:accessToken = [string]$session.accessToken; $session = $null
     Assert-SetupAcceptance (-not [string]::IsNullOrWhiteSpace($script:accessToken)) 'Maintenance lost the existing administrator authentication.'
-    $license = Invoke-SetupCoreRequest '/api/admin/license' 'GET' $null $script:accessToken | ConvertFrom-Json
-    Assert-SetupAcceptance ($license.mode -ceq 'SAFE_MODE') 'The development lifecycle changed the retained local license mode.'
 }
 function Assert-LifecycleLocalNetwork {
     # Core keeps serving Agents on the local network with the same pinned certificate and owned firewall rule.
@@ -154,11 +149,11 @@ function Read-LifecyclePreservedState {
         (Join-Path $script:agentData 'enrollment-state'), (Join-Path $script:agentData 'installation-id'), (Join-Path $script:agentData 'endpoint-id'))) {
         $hashes[$path] = Read-SetupStateDigest $path
     }
-    return [pscustomobject]@{ Fingerprints = @($sqlite[0..3]); HighWater = [long]$sqlite[4]; History = @($sqlite | Select-Object -Skip 5); Files = $hashes }
+    return [pscustomobject]@{ Fingerprints = @($sqlite[0..2]); History = @($sqlite | Select-Object -Skip 3); Files = $hashes }
 }
 function Assert-LifecyclePreserved {
     $current = Read-LifecyclePreservedState
-    $categories = @('administrator','Core identity','endpoint enrollment','license metadata')
+    $categories = @('administrator','Core identity','endpoint enrollment')
     for ($index = 0; $index -lt $categories.Count; $index++) {
         Assert-SetupAcceptance ($current.Fingerprints[$index] -ceq $script:baseline.Fingerprints[$index]) ('Lifecycle changed retained ' + $categories[$index] + '.')
     }
@@ -169,7 +164,6 @@ function Assert-LifecyclePreserved {
     foreach ($fingerprint in $script:baseline.History) {
         Assert-SetupAcceptance ($history.Contains($fingerprint)) 'Lifecycle deleted or reset a retained security-history row.'
     }
-    Assert-SetupAcceptance ($current.HighWater -ge $script:baseline.HighWater) 'Lifecycle reset the persisted license clock high-water.'
     foreach ($path in $script:baseline.Files.Keys) { Assert-SetupAcceptance ($current.Files[$path] -ceq $script:baseline.Files[$path]) 'Lifecycle reset protected configuration, Agent identity or DPAPI enrollment state.' }
 }
 function Assert-LifecycleAcls {

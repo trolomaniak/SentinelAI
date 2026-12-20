@@ -16,7 +16,6 @@ internal static partial class Program
         using var shell = new ShellViewModel(health, "risk-register-test");
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true },
             new FakeAdministratorSetup { Created = true });
-        using var license = new LicenseViewModel(new NativeLicenseClient());
         var client = new NativeRiskRegisterClient();
         using var register = new RiskRegisterViewModel(client);
         var bindingSource = PresentationTraceSources.DataBindingSource;
@@ -24,7 +23,7 @@ internal static partial class Program
         using var trace = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, null, null, null, null, license, null, null, null, riskRegister: register);
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, riskRegister: register);
         try
         {
             window.Show();

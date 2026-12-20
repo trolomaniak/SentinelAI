@@ -17,7 +17,6 @@ public sealed class AiExplanationViewModel : INotifyPropertyChanged, IDisposable
     private Guid? _alertId;
     private long _alertVersion;
     private bool _supported;
-    private bool? _permitted;
     private bool _cloudRequestsEnabled;
     private AiExplanation? _analysis;
     private AiExplanationState _state;
@@ -37,7 +36,7 @@ public sealed class AiExplanationViewModel : INotifyPropertyChanged, IDisposable
     public event EventHandler? SessionExpired;
     public Guid? SelectedAlertId { get { lock (_gate) return _alertId; } }
     public bool IsSupportedAlert { get { lock (_gate) return _supported; } }
-    public bool CanExplain { get { lock (_gate) return !_disposed && _cloudRequestsEnabled && _supported && _permitted == true && _pending is null; } }
+    public bool CanExplain { get { lock (_gate) return !_disposed && _cloudRequestsEnabled && _supported && _pending is null; } }
     /// <summary>Explicit local opt-in for this workspace session; it never changes Core configuration.</summary>
     public bool CloudRequestsEnabled
     {
@@ -75,18 +74,6 @@ public sealed class AiExplanationViewModel : INotifyPropertyChanged, IDisposable
             _alertId = id;
             _alertVersion = version;
             _supported = supported;
-            SetIdleStateLocked();
-            NotifyAll();
-        }
-    }
-
-    public void SetAvailability(bool? cloudAiPermitted)
-    {
-        lock (_gate)
-        {
-            if (_disposed || _permitted == cloudAiPermitted) return;
-            ResetOperationLocked();
-            _permitted = cloudAiPermitted;
             SetIdleStateLocked();
             NotifyAll();
         }
@@ -167,12 +154,11 @@ public sealed class AiExplanationViewModel : INotifyPropertyChanged, IDisposable
         _analysis = null;
         _state = outcome == AiExplanationOutcome.Disabled ? AiExplanationState.Disabled :
             outcome == AiExplanationOutcome.Unsupported ? AiExplanationState.Unsupported : AiExplanationState.Unavailable;
-        if (outcome == AiExplanationOutcome.Disabled) _permitted = false;
         if (outcome is AiExplanationOutcome.Unsupported or AiExplanationOutcome.NotFound) _supported = false;
         _statusText = T("AI analysis was not produced. Local alert, risk and monitoring functions remain available.");
         _errorText = outcome switch
         {
-            AiExplanationOutcome.Disabled => T("Core does not currently permit cloud AI. Check licensing; Safe Mode preserves local security functions."),
+            AiExplanationOutcome.Disabled => T("Core does not currently permit cloud AI. Check your access and Core configuration."),
             AiExplanationOutcome.Unsupported => T("Core cannot explain this alert's supported evidence."),
             AiExplanationOutcome.NotFound => T("The selected alert is no longer available. Refresh local alerts."),
             AiExplanationOutcome.Throttled => T("AI requests are temporarily limited. Wait before explicitly trying again."),
@@ -200,16 +186,6 @@ public sealed class AiExplanationViewModel : INotifyPropertyChanged, IDisposable
             _state = AiExplanationState.Disabled;
             _statusText = T("Cloud AI requests are turned off in this Desktop session. Enable them in Settings before explicitly requesting an explanation.");
         }
-        else if (_permitted is null)
-        {
-            _state = AiExplanationState.AvailabilityUnknown;
-            _statusText = T("Cloud AI permission has not been verified. Refresh licensing before requesting an explanation.");
-        }
-        else if (_permitted == false)
-        {
-            _state = AiExplanationState.Disabled;
-            _statusText = T("Cloud AI is not permitted by the current license. Safe Mode preserves local security functions.");
-        }
         else
         {
             _state = AiExplanationState.NotRequested;
@@ -232,7 +208,6 @@ public sealed class AiExplanationViewModel : INotifyPropertyChanged, IDisposable
         _alertId = null;
         _alertVersion = 0;
         _supported = false;
-        _permitted = null;
         _cloudRequestsEnabled = false;
         SetIdleStateLocked();
     }

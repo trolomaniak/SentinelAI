@@ -30,7 +30,6 @@ using SentinelAI.Core.Operations;
 using SentinelAI.Core.OperatorAccess;
 using SentinelAI.Localization;
 using SentinelAI.Core.Reports;
-using SentinelAI.Licensing;
 using SentinelAI.Rules;
 using SentinelAI.Hosting;
 
@@ -139,12 +138,6 @@ public static class CoreHost
         builder.Services.AddSingleton<RiskHistoryStore>();
         builder.Services.AddSingleton<SecurityReportReadStore>();
         builder.Services.AddSingleton<PilotReportReadStore>();
-        var licenseOptions = LicenseVerificationOptions.Load(builder.Configuration);
-        builder.Services.AddSingleton(licenseOptions);
-        builder.Services.AddSingleton(licenseOptions.Renewal);
-        builder.Services.AddSingleton<LicenseVerificationService>();
-        builder.Services.AddSingleton<LicenseStateStore>();
-        builder.Services.AddSingleton(PilotLicenseOptions.Load(builder.Configuration));
         builder.Services.AddSingleton(AgentUpdatePackage.Load(builder.Configuration));
         // MVP-7: the optional central update from the owner's server, off until an administrator enables it.
         builder.Services.AddSingleton(CentralUpdateOptions.Load(builder.Configuration));
@@ -169,9 +162,6 @@ public static class CoreHost
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<CentralUpdateService>>(),
             services.GetRequiredService<VulnerabilityService>()));
-        builder.Services.AddSingleton<LicenseClock>();
-        builder.Services.AddSingleton<ILicenseLeaseClient, LicenseLeaseClient>();
-        builder.Services.AddSingleton<LicenseStateService>();
         builder.Services.AddSingleton(AiOptions.Load(builder.Configuration));
         builder.Services.AddSingleton<IAiGatewayClient>(services =>
             new AiGatewayClient(services.GetRequiredService<AiOptions>()));
@@ -182,7 +172,6 @@ public static class CoreHost
         builder.Services.AddHostedService<RiskHistoryWorker>();
         builder.Services.AddHostedService<NotificationWorker>();
         builder.Services.AddHostedService(services => services.GetRequiredService<BackupService>());
-        builder.Services.AddHostedService<LicenseRenewalWorker>();
         builder.Services.AddHostedService(services => services.GetRequiredService<CentralUpdateService>());
 
         builder.Services.AddDataProtection()
@@ -229,15 +218,6 @@ public static class CoreHost
                 policy.Window = TimeSpan.FromMinutes(1);
                 policy.QueueLimit = 0;
             });
-            options.AddPolicy("license-verification", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 30,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                    AutoReplenishment = true
-                }));
             options.AddPolicy("heartbeat", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
@@ -366,8 +346,7 @@ public static class CoreHost
                     return;
                 }
             }
-            if (context.Request.Path.StartsWithSegments("/api/admin/license") ||
-                context.Request.Path.StartsWithSegments("/api/admin/reports") ||
+            if (context.Request.Path.StartsWithSegments("/api/admin/reports") ||
                 context.Request.Path == "/api/admin/incidents/export" ||
                 (context.Request.Path.StartsWithSegments("/api/admin/alerts") &&
                  context.Request.Path.Value?.TrimEnd('/').EndsWith("/explanation", StringComparison.OrdinalIgnoreCase) == true))
@@ -608,7 +587,6 @@ public static class CoreHost
                     return Results.BadRequest();
                 }
 
-                // No license or Safe Mode gate: event collection is local monitoring.
                 var result = await events.RecordAsync(endpointId, read.Batch, cancellationToken);
                 if (result.Rejected > 0)
                 {
@@ -1163,44 +1141,12 @@ public static class CoreHost
                 return result.Outcome switch
                 {
                     AiExplanationOutcome.Success => (IResult)Results.Ok(result.Response),
-                    AiExplanationOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
                     AiExplanationOutcome.NotFound => Results.NotFound(),
                     AiExplanationOutcome.UnsupportedContext => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
                     _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
                 };
             }).RequireAuthorization().WithAudit("alert.explanation", "alert", "alertId").RequireRateLimiting("ai-explanation")
             .WithMetadata(new RequestSizeLimitAttribute(1024));
-
-        app.MapGet("/api/admin/license", async (HttpContext context, LicenseStateService licensing,
-                CancellationToken cancellationToken) =>
-            {
-                if (!IsLocalOrHttps(context)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-                return Results.Ok(await licensing.GetAsync(cancellationToken));
-            }).RequireAuthorization();
-
-        // MVP-3 pilot license: verified offline when entered and whenever status is read; no network call.
-        app.MapGet("/api/admin/license/pilot", async (HttpContext context, LicenseStateService licensing,
-                CancellationToken cancellationToken) =>
-            {
-                if (!IsLocalOrHttps(context)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-                return Results.Ok(await licensing.GetPilotAsync(cancellationToken));
-            }).RequireAuthorization();
-
-        app.MapPost("/api/admin/license/pilot", async (PilotKeyRequest? request, HttpContext context, LicenseStateService licensing,
-                CancellationToken cancellationToken) =>
-            {
-                if (!IsLocalOrHttps(context)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-                if (request?.Key is not { Length: > 0 and <= 2 * PilotLicenseFormat.MaxKeyLength } key) return Results.BadRequest();
-                var result = await licensing.SetPilotKeyAsync(key, cancellationToken);
-                return result.Outcome switch
-                {
-                    PilotKeyOutcome.Accepted => Results.Ok(result.Status),
-                    PilotKeyOutcome.Expired => Results.Conflict(),
-                    PilotKeyOutcome.Unavailable => Results.NotFound(),
-                    _ => Results.BadRequest()
-                };
-            }).RequireAuthorization().WithAudit("license.pilot").RequireRateLimiting("license-verification")
-            .WithMetadata(new RequestSizeLimitAttribute(2 * PilotLicenseFormat.MaxKeyLength + 128));
 
         // MVP-7: the optional central update from the owner's update server; checking is off until enabled here.
         app.MapGet("/api/admin/updates", async (HttpContext context, CentralUpdateService updates,
@@ -1264,24 +1210,6 @@ public static class CoreHost
                 return Results.Ok(await vulnerabilities.AssessAsync(endpointId, cancellationToken));
             }).RequireAuthorization(OperatorAccessEndpoints.ReadPolicy);
 
-        app.MapPost("/api/admin/license/renew", async (HttpContext context, LicenseStateService licensing,
-                CancellationToken cancellationToken) =>
-            {
-                if (!IsLocalOrHttps(context)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-                // The caller cannot select a destination, identity, plan, features, or time.
-                if (context.Request.Query.Count != 0 || context.Request.ContentLength > 0)
-                    return Results.BadRequest();
-                try
-                {
-                    if (await context.Request.Body.ReadAsync(new byte[1].AsMemory(), cancellationToken) != 0)
-                        return Results.BadRequest();
-                }
-                catch (BadHttpRequestException) { return Results.StatusCode(StatusCodes.Status413PayloadTooLarge); }
-                if (!licensing.Configured) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-                return Results.Ok(await licensing.RenewAsync(cancellationToken));
-            }).RequireAuthorization().WithAudit("license.renew").RequireRateLimiting("license-verification")
-            .WithMetadata(new RequestSizeLimitAttribute(1024));
-
         app.MapGet("/api/admin/incidents/export", async (HttpContext context, AlertStore alerts,
                 TimeProvider clock, CancellationToken cancellationToken) =>
             {
@@ -1289,7 +1217,6 @@ public static class CoreHost
                 if (context.Request.Query.Keys.Any(key => key is not ("offset" or "limit")) ||
                     !TryReadRiskQuery(context.Request.Query, out var offset, out var limit))
                     return Results.BadRequest();
-                // Emergency access has no licensing gate, in every state including failed renewal.
                 return Results.Ok(await alerts.ExportAsync(offset, limit, clock.GetUtcNow(), cancellationToken));
             }).RequireAuthorization().WithAudit("incident.export");
 
@@ -1305,7 +1232,6 @@ public static class CoreHost
 
                 try
                 {
-                    // Local reporting is independent of cloud AI and optional licensing permissions.
                     var report = await reports.GenerateAsync(period!, cancellationToken,
                         includeRiskHistory: IsLoopback(context.Connection.RemoteIpAddress));
                     var html = SecurityReportRenderer.Render(report, language.Current);
@@ -1347,44 +1273,6 @@ public static class CoreHost
                         title: "The report dataset exceeds local generation limits.");
                 }
             }).RequireAuthorization().WithAudit("report.generate");
-
-        app.MapPost("/api/admin/license/verify", async (
-                HttpContext context,
-                LicenseVerificationService licensing,
-                CancellationToken cancellationToken) =>
-            {
-                context.Response.Headers.CacheControl = "no-store";
-                if (!IsLocalOrHttps(context))
-                {
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                }
-
-                if (!licensing.Configured)
-                {
-                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-                }
-
-                var request = await LicenseVerificationRequestReader.ReadAsync(
-                    context.Request, cancellationToken);
-                if (request.ErrorStatus is { } errorStatus)
-                {
-                    return Results.StatusCode(errorStatus);
-                }
-
-                var result = await licensing.VerifyAsync(request.Lease, cancellationToken);
-                var status = result.Status switch
-                {
-                    LeaseVerificationStatus.Valid => "valid",
-                    LeaseVerificationStatus.Expired => "expired",
-                    LeaseVerificationStatus.NotYetValid => "notYetValid",
-                    LeaseVerificationStatus.IdentityMismatch => "identityMismatch",
-                    _ => "invalid"
-                };
-                return Results.Ok(new { status, result.Claims, result.KeyId });
-            })
-            .RequireAuthorization().WithAudit("license.verify")
-            .RequireRateLimiting("license-verification")
-            .WithMetadata(new RequestSizeLimitAttribute(LicenseVerificationRequestReader.MaximumRequestBytes));
 
         return app;
     }

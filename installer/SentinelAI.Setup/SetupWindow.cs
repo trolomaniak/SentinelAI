@@ -10,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.Win32.SafeHandles;
-using SentinelAI.Contracts.Licensing;
 using SentinelAI.Desktop.Foundation;
 using SentinelAI.Desktop.Services;
 using SentinelAI.Localization;
@@ -24,13 +23,6 @@ public sealed class SetupWindow : Window
     private readonly TextBox _username = new() { MaxLength = 128 };
     private readonly PasswordBox _password = new() { MaxLength = 1024 };
     private readonly PasswordBox _confirmation = new() { MaxLength = 1024 };
-    private readonly TextBox _pilotKey = new()
-    {
-        MaxLength = PilotLicenseLimits.MaximumKeyCharacters, TextWrapping = TextWrapping.Wrap,
-        MaxHeight = 100, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    };
-    private readonly StackPanel _pilotPanel = new() { Visibility = Visibility.Collapsed };
-    private SetupPilotLicense? _pilot;
     private readonly StackPanel _credentials = new() { Visibility = Visibility.Collapsed };
     private readonly CheckBox _localNetwork = new() { IsChecked = true, Margin = new Thickness(0, 4, 0, 4) };
     private readonly StackPanel _maintenance = new() { Visibility = Visibility.Collapsed };
@@ -89,11 +81,6 @@ public sealed class SetupWindow : Window
         AutomationProperties.SetAutomationId(_localNetwork, "SetupLocalNetworkAccess"); _credentials.Children.Add(_localNetwork);
         _credentials.Children.Add(Localized(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) },
             () => T("This computer becomes the company's central SentinelAI computer. Core accepts Agents over HTTPS on port 5443 with its own certificate, which Agents trust only by its SHA-256 fingerprint shown in Desktop Settings. Windows Firewall allows that port only from the local subnet on Domain and Private networks, never on Public networks. Clear this option to keep the installation local to this computer only.")));
-        // MVP-3: a build with pilot public keys asks for the pilot key first and verifies it offline before installing anything.
-        AddField(_pilotPanel, () => T("Pilot license key"), _pilotKey, "SetupPilotLicenseKey");
-        _pilotPanel.Children.Add(Localized(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) },
-            () => T("Paste the pilot license key you received. Setup checks it on this computer before installing; no data is sent anywhere.")));
-        _credentials.Children.Add(_pilotPanel);
         AddField(_credentials, () => T("Administrator username"), _username, "SetupAdministratorUsername");
         AddField(_credentials, () => T("Administrator password (15–1024 characters)"), _password, "SetupAdministratorPassword");
         AddField(_credentials, () => T("Confirm administrator password"), _confirmation, "SetupAdministratorConfirmPassword");
@@ -155,7 +142,6 @@ public sealed class SetupWindow : Window
             _installation = EmbeddedInstallation.Open();
             if (_installation.Metadata.Product != SetupMetadata.FullProduct) throw new InvalidDataException("Not the full SentinelAI Setup.");
             _work = await _installation.ExtractAsync(_image, _lifetime.Token);
-            _pilot = SetupPilotLicense.Load(_work);
             _backend = new WindowsSetupLifecycle(_work, _installation.Metadata, new Progress<string>(value => Say(_progress, () => value)));
             _state = await _backend.InspectAsync(_lifetime.Token); _lifetime.Token.ThrowIfCancellationRequested();
             var setupVersion = _installation.Metadata.Version; var installedVersion = _state.Version;
@@ -163,7 +149,6 @@ public sealed class SetupWindow : Window
             if (_state.Kind == SetupInstallationKind.Fresh)
             {
                 _credentials.Visibility = Visibility.Visible; Say(_progress, () => T("Ready for a fresh local installation. Create the Core administrator below."));
-                if (_pilot is not null) _pilotPanel.Visibility = Visibility.Visible;
             }
             else if (_state.Kind is SetupInstallationKind.Installed or SetupInstallationKind.Retained or SetupInstallationKind.RecoveryPending)
             {
@@ -188,7 +173,7 @@ public sealed class SetupWindow : Window
         catch { ShowError(() => T("Setup is unavailable. Use a complete package and approve Windows administrator elevation. Support code: SETUP-INSPECT.")); }
         finally
         {
-            _working = false; SetInputs(!_closing); if (_state?.Kind == SetupInstallationKind.Fresh && !_closing) { if (_pilot is not null) _pilotKey.Focus(); else _username.Focus(); }
+            _working = false; SetInputs(!_closing); if (_state?.Kind == SetupInstallationKind.Fresh && !_closing) { _username.Focus(); }
             if (_closing) Close();
         }
     }
@@ -196,22 +181,6 @@ public sealed class SetupWindow : Window
     private async void Install(object sender, RoutedEventArgs e)
     {
         if (_working || _attempted || _installation is null || _work is null || _state?.Kind != SetupInstallationKind.Fresh) return;
-        string? pilotKey = null;
-        if (_pilot is not null)
-        {
-            pilotKey = SetupPilotLicense.Normalize(_pilotKey.Text);
-            var verified = _pilot.Verify(pilotKey, DateTimeOffset.UtcNow);
-            if (!SetupPilotLicense.Accepted(verified) || !SetupPilotLicense.IsKeyText(pilotKey))
-            {
-                var expired = verified.Status == SentinelAI.Licensing.PilotLicenseStatus.Expired;
-                ShowError(() => expired
-                    ? T("This pilot license key has expired. Contact your SentinelAI provider for a new key. Support code: SETUP-PILOT-EXPIRED.")
-                    : T("Enter a valid SentinelAI pilot license key. Check that the whole key was copied. Support code: SETUP-PILOT-KEY."));
-                return;
-            }
-            var customer = verified.Claims!.Customer; var ends = verified.Claims.ExpiresAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            Say(_progress, () => F("Pilot license for {0} verified. It ends on {1} UTC.", customer, ends));
-        }
         var password = Copy(_password.SecurePassword); var confirmation = Copy(_confirmation.SecurePassword);
         if (!SetupWorkflow.ValidCredentials(_username.Text, password, confirmation))
         {
@@ -219,7 +188,7 @@ public sealed class SetupWindow : Window
             ShowError(() => T("Enter a valid username and matching password with 15–1024 characters.")); return;
         }
         Array.Clear(confirmation); var username = _username.Text.Trim(); var localNetworkAccess = _localNetwork.IsChecked == true;
-        _password.Clear(); _confirmation.Clear(); _username.Clear(); _pilotKey.Clear();
+        _password.Clear(); _confirmation.Clear(); _username.Clear();
         _attempted = true; _working = true; SetInputs(false); _error.Visibility = Visibility.Collapsed;
         Say(_progress, () => T("Validating installation files..."));
         var progress = new Progress<string>(value => Say(_progress, () => value));
@@ -230,15 +199,13 @@ public sealed class SetupWindow : Window
             var worker = new PowerShellSetupWorker(_work, _installation.Metadata, progress);
             var issuer = new SetupEnrollmentIssuer(core);
             var localNetwork = localNetworkAccess ? new WindowsLocalNetworkCertificate() : null;
-            var pilotStored = await SetupWorkflow.InstallAsync(worker, administrator, issuer, localNetwork, username, password, progress, _lifetime.Token,
-                pilotKey is null ? null : issuer, pilotKey);
+            await SetupWorkflow.InstallAsync(worker, administrator, issuer, localNetwork, username, password, progress, _lifetime.Token);
             var languageSet = await SetInstallationLanguageAsync(core, username, password, _lifetime.Token);
             Say(_progress, () => T("Installation finished."));
             Application.Current.Properties["ExitCode"] = 0;
             Say(_finished, () => (localNetworkAccess
                     ? T("SentinelAI installation completed. Open Desktop and sign in with the administrator account you created. Settings shows the local-network addresses, port and certificate fingerprint for Agents.")
                     : T("SentinelAI installation completed. Open Desktop and sign in with the administrator account you created.")) +
-                (pilotStored ? string.Empty : T(" Core could not store the pilot license key: enter it again in Desktop → Settings → Pilot license.")) +
                 (languageSet ? string.Empty : T(" The language could not be set for the installation: choose it in Desktop → Settings → Language.")));
             _finished.Visibility = Visibility.Visible; _open.Visibility = Visibility.Visible;
             BringResultIntoView(_finished);
@@ -336,7 +303,6 @@ public sealed class SetupWindow : Window
     {
         var fresh = enabled && !_working && !_attempted && _state?.Kind == SetupInstallationKind.Fresh;
         _username.IsEnabled = fresh; _password.IsEnabled = fresh; _confirmation.IsEnabled = fresh; _install.IsEnabled = fresh; _localNetwork.IsEnabled = fresh;
-        _pilotKey.IsEnabled = fresh;
         _language.IsEnabled = !_working && !_attempted && !_closing;
         UpdateMaintenanceInputs();
     }

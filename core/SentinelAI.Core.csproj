@@ -7,7 +7,6 @@
     <Compile Include="..\shared\enrollment\EnrollmentCode.cs" Link="EnrollmentCode.cs" />
     <ProjectReference Include="..\shared\contracts\SentinelAI.Contracts.csproj" />
     <ProjectReference Include="..\shared\backup\SentinelAI.Backup.csproj" />
-    <ProjectReference Include="..\shared\crypto\SentinelAI.Licensing.csproj" />
     <ProjectReference Include="..\shared\kdf\SentinelAI.Cryptography.Kdf.csproj" />
     <ProjectReference Include="..\shared\updates\SentinelAI.Updates.csproj" />
     <ProjectReference Include="..\rules\SentinelAI.Rules.csproj" />

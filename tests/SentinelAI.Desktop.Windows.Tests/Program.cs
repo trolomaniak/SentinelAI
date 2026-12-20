@@ -186,10 +186,9 @@ internal static partial class Program
         await AlertsViewsAsync();
         await RiskReportsViewsAsync();
         await RiskHistoryViewsAsync();
-        await AiLicenseSettingsViewsAsync();
+        await AiSettingsViewsAsync();
         await LocalNetworkSettingsViewsAsync();
         await ComputerEnrollmentViewsAsync();
-        await PilotLicenseViewsAsync();
         await CentralUpdateViewsAsync();
         await VulnerabilityViewsAsync();
         await DefenderDetectionViewsAsync();

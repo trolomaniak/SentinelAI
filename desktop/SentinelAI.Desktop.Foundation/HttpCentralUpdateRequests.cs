@@ -77,5 +77,5 @@ public sealed partial class HttpAuthenticationClient : ICentralUpdateClient
                                                        part.All(char.IsAsciiDigit) && int.Parse(part, CultureInfo.InvariantCulture) <= 65535) ? text : null;
     }
 
-    private static DateTimeOffset? OptionalDate(JsonElement value) => value.ValueKind == JsonValueKind.Null ? null : LicenseDate(value);
+    private static DateTimeOffset? OptionalDate(JsonElement value) => value.ValueKind == JsonValueKind.Null ? null : ResponseUtcDate(value);
 }

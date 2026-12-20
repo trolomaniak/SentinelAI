@@ -16,7 +16,6 @@ internal static partial class Program
         using var health = new FakeCoreClient();
         using var shell = new ShellViewModel(health, "backup-test");
         using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true }, new FakeAdministratorSetup { Created = true });
-        using var license = new LicenseViewModel(new NativeLicenseClient());
         var client = new NativeBackupClient();
         var files = new NativeBackupFiles();
         using var backup = new BackupViewModel(client, files);
@@ -24,7 +23,7 @@ internal static partial class Program
         var level = source.Switch.Level;
         using var trace = new BindingTrace();
         source.Switch.Level = SourceLevels.Warning; source.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, null, null, null, null, license, null, null, null, backups: backup);
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, backups: backup);
         try
         {
             window.Show();

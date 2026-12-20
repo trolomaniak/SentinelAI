@@ -19,7 +19,7 @@ internal static class CoreBackupDatabase
     [
         "Administrators", "CoreIdentity", "EndpointEnrollments", "EnrollmentTokens", "Devices",
         "EndpointInventories", "TrackedAlerts", "AlertStatusHistory", "EndpointSecurityTelemetry",
-        "SecurityEventObservations", "SecurityEventSources", "SecurityEventGaps", "LicenseState",
+        "SecurityEventObservations", "SecurityEventSources", "SecurityEventGaps",
         "BackupSettings", "BackupArchives", "BackupAttempts"
     ];
 

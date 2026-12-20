@@ -13,8 +13,6 @@ public partial class MainWindow : Window
     private readonly ShellViewModel _viewModel;
     private readonly AuthenticationViewModel? _authentication;
     private readonly DispatcherTimer? _sessionTimer;
-    // The pilot can end while Desktop stays open on one page.
-    private readonly DispatcherTimer _pilotTimer = new() { Interval = TimeSpan.FromHours(1) };
     public OperationsOverviewViewModel? Overview { get; }
     public DevicesViewModel? Devices { get; }
     public SecurityProfilesViewModel? SecurityProfiles { get; }
@@ -23,10 +21,8 @@ public partial class MainWindow : Window
     public RiskRegisterViewModel? RiskRegister { get; }
     public LanguageSettingsViewModel? LanguageSettings { get; }
     public ReportsViewModel? Reports { get; }
-    public LicenseViewModel? License { get; }
     public LocalNetworkViewModel? LocalNetwork { get; }
     public ComputerEnrollmentViewModel? ComputerEnrollment { get; }
-    public PilotLicenseViewModel? Pilot { get; }
     public CentralUpdateViewModel? CentralUpdate { get; }
     public VulnerabilityFeedViewModel? VulnerabilityFeed { get; }
     public DeviceVulnerabilitiesViewModel? DeviceVulnerabilities { get; }
@@ -64,19 +60,19 @@ public partial class MainWindow : Window
 
     public MainWindow(ShellViewModel viewModel, AuthenticationViewModel? authentication, DevicesViewModel? devices,
         AlertsViewModel? alerts, RiskViewModel? risk, ReportsViewModel? reports)
-        : this(viewModel, authentication, devices, alerts, risk, reports, null, null) { }
+        : this(viewModel, authentication, devices, alerts, risk, reports, null) { }
 
     public MainWindow(ShellViewModel viewModel, AuthenticationViewModel? authentication, DevicesViewModel? devices,
         AlertsViewModel? alerts, RiskViewModel? risk, ReportsViewModel? reports,
-        LicenseViewModel? license, AiExplanationViewModel? aiExplanation)
-        : this(viewModel, authentication, devices, alerts, risk, reports, license, aiExplanation, null, null) { }
+        AiExplanationViewModel? aiExplanation)
+        : this(viewModel, authentication, devices, alerts, risk, reports, aiExplanation, null, null) { }
 
     public MainWindow(ShellViewModel viewModel, AuthenticationViewModel? authentication, DevicesViewModel? devices,
         AlertsViewModel? alerts, RiskViewModel? risk, ReportsViewModel? reports,
-        LicenseViewModel? license, AiExplanationViewModel? aiExplanation,
+        AiExplanationViewModel? aiExplanation,
         DesktopIntegrationViewModel? desktopIntegration, WindowsServiceStatusModel? serviceStatus,
         LocalNetworkViewModel? localNetwork = null, ComputerEnrollmentViewModel? computerEnrollment = null,
-        PilotLicenseViewModel? pilot = null, CentralUpdateViewModel? centralUpdate = null,
+        CentralUpdateViewModel? centralUpdate = null,
         VulnerabilityFeedViewModel? vulnerabilityFeed = null, DeviceVulnerabilitiesViewModel? deviceVulnerabilities = null,
         RiskRegisterViewModel? riskRegister = null, LanguageSettingsViewModel? language = null,
         DefenderDetectionsViewModel? defenderDetections = null, BackupViewModel? backups = null,
@@ -99,10 +95,8 @@ public partial class MainWindow : Window
         RiskRegister = riskRegister;
         LanguageSettings = language;
         Reports = reports;
-        License = license;
         LocalNetwork = localNetwork;
         ComputerEnrollment = computerEnrollment;
-        Pilot = pilot;
         CentralUpdate = centralUpdate;
         VulnerabilityFeed = vulnerabilityFeed;
         DeviceVulnerabilities = deviceVulnerabilities;
@@ -130,11 +124,6 @@ public partial class MainWindow : Window
         if (riskRegister is not null) riskRegister.SessionExpired += OnWorkspaceSessionExpired;
         if (language is not null) language.SessionExpired += OnWorkspaceSessionExpired;
         if (reports is not null) reports.SessionExpired += OnWorkspaceSessionExpired;
-        if (license is not null)
-        {
-            license.SessionExpired += OnWorkspaceSessionExpired;
-            license.PropertyChanged += OnLicenseChanged;
-        }
         if (aiExplanation is not null) aiExplanation.SessionExpired += OnWorkspaceSessionExpired;
         if (localNetwork is not null) localNetwork.SessionExpired += OnWorkspaceSessionExpired;
         if (computerEnrollment is not null) computerEnrollment.SessionExpired += OnWorkspaceSessionExpired;
@@ -153,11 +142,6 @@ public partial class MainWindow : Window
         if (operations is not null) operations.SessionExpired += OnWorkspaceSessionExpired;
         if (fleet is not null) fleet.SessionExpired += OnWorkspaceSessionExpired;
         if (responseCases is not null) responseCases.SessionExpired += OnWorkspaceSessionExpired;
-        if (pilot is not null)
-        {
-            pilot.SessionExpired += OnWorkspaceSessionExpired;
-            _pilotTimer.Tick += OnPilotTick;
-        }
         if (alerts is not null) alerts.PropertyChanged += OnAlertsChanged;
         AuthenticationPanel.DataContext = authentication;
         DataContext = viewModel;
@@ -177,7 +161,6 @@ public partial class MainWindow : Window
     {
         // Core availability never delays the native window opening.
         await _viewModel.InitializeAsync();
-        if (!_closed && Pilot is not null) _pilotTimer.Start();
         if (!_closed && _authentication is not null)
         {
             await _authentication.InitializeAsync();
@@ -214,7 +197,7 @@ public partial class MainWindow : Window
         if (!authorized)
         {
             Overview?.Clear();
-            AiExplanation?.Clear(); License?.Clear(); LocalNetwork?.Clear(); ComputerEnrollment?.Clear(); Pilot?.Clear(); CentralUpdate?.Clear();
+            AiExplanation?.Clear(); LocalNetwork?.Clear(); ComputerEnrollment?.Clear(); CentralUpdate?.Clear();
             VulnerabilityFeed?.Clear(); DeviceVulnerabilities?.Clear(); DefenderDetections?.Clear(); Backups?.Clear();
             Notifications?.Clear();
             MonitoringCoverage?.Clear();
@@ -233,8 +216,6 @@ public partial class MainWindow : Window
         else if (authorizationChanged)
         {
             RefreshCurrentPage();
-            if (_viewModel.CanAdminister && License is not null && _viewModel.CurrentPage.Id is not (PageId.Settings or PageId.Alerts))
-                _ = License.RefreshAsync();
         }
     }
 
@@ -297,20 +278,15 @@ public partial class MainWindow : Window
         AccountsSessions is not null && _viewModel.CurrentPage.Id == PageId.AccountsSessions ? "AccountsSessionsTemplate" :
         Audit is not null && _viewModel.CurrentPage.Id == PageId.AuditDiagnostics ? "AuditDiagnosticsTemplate" :
         Operations is not null && _viewModel.CanAdminister && _viewModel.CurrentPage.Id == PageId.Operations ? "OperationsTemplate" :
-        License is not null && _viewModel.CurrentPage.Id == PageId.Settings ? "SettingsTemplate" : "PlaceholderTemplate");
+        _viewModel.CurrentPage.Id == PageId.Settings ? "SettingsTemplate" : "PlaceholderTemplate");
 
     private async void RefreshCurrentPage()
     {
         if (_closed || !(_authentication?.IsSignedIn ?? true)) return;
-        // License availability never delays the local security pages.
-        if (_viewModel.CanAdminister && License is not null && _viewModel.CurrentPage.Id is (PageId.Settings or PageId.Alerts))
-            _ = License.RefreshAsync();
         if (LocalNetwork is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = LocalNetwork.RefreshAsync();
         if (CentralUpdate is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = CentralUpdate.RefreshAsync();
         if (VulnerabilityFeed is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = VulnerabilityFeed.RefreshAsync();
         if (Backups is not null && _viewModel.CurrentPage.Id == PageId.Settings) _ = Backups.RefreshAsync();
-        // The pilot notice belongs to every page; Core reads the key offline, so this stays local and cheap.
-        if (_viewModel.CanAdminister && Pilot is not null) _ = Pilot.RefreshAsync();
         if (Overview is not null && _viewModel.CurrentPage.Id == PageId.Overview) await Overview.RefreshAsync();
         else if (Devices is not null && _viewModel.CurrentPage.Id == PageId.Devices) await Devices.RefreshAsync();
         else if (Fleet is not null && _viewModel.CurrentPage.Id == PageId.Fleet) await Fleet.RefreshAsync(_viewModel.CanAdminister);
@@ -357,17 +333,6 @@ public partial class MainWindow : Window
         _viewModel.CurrentPage = _viewModel.Pages.Single(page => page.Id == PageId.ResponseCases);
     }
 
-    private void OnLicenseChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(LicenseViewModel.Status)) return;
-        DispatchWorkspaceUpdate(() =>
-        {
-            var status = License?.Status;
-            AiExplanation?.SetAvailability(status is null ? null :
-                status.Capabilities.PremiumFeatures && status.EnabledFeatures.Contains("cloud_ai", StringComparer.Ordinal));
-        });
-    }
-
     private void OnAlertsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is not (nameof(AlertsViewModel.Detail) or nameof(AlertsViewModel.DetailState) or
@@ -384,15 +349,6 @@ public partial class MainWindow : Window
         if (Dispatcher.CheckAccess()) Apply();
         else Dispatcher.InvokeAsync(Apply);
     }
-
-    private void OnPilotTick(object? sender, EventArgs e)
-    {
-        if (!_closed && _workspaceAuthorized && _viewModel.CanAdminister && Pilot is not null) _ = Pilot.RefreshAsync();
-    }
-
-    private void OnHidePilotNotice(object sender, RoutedEventArgs e) => Pilot?.HideNotice();
-
-    private void OnUninstallSentinelAi(object sender, RoutedEventArgs e) => Pilot?.StartUninstall();
 
     private void OnWorkspaceSessionExpired(object? sender, EventArgs e)
     {
@@ -425,11 +381,6 @@ public partial class MainWindow : Window
         if (Risk is not null) { Risk.SessionExpired -= OnWorkspaceSessionExpired; Risk.Dispose(); }
         if (RiskRegister is not null) { RiskRegister.SessionExpired -= OnWorkspaceSessionExpired; RiskRegister.Dispose(); }
         if (Reports is not null) { Reports.SessionExpired -= OnWorkspaceSessionExpired; Reports.Dispose(); }
-        if (License is not null)
-        {
-            License.PropertyChanged -= OnLicenseChanged;
-            License.SessionExpired -= OnWorkspaceSessionExpired; License.Dispose();
-        }
         if (AiExplanation is not null) { AiExplanation.SessionExpired -= OnWorkspaceSessionExpired; AiExplanation.Dispose(); }
         if (LocalNetwork is not null) { LocalNetwork.SessionExpired -= OnWorkspaceSessionExpired; LocalNetwork.Dispose(); }
         if (ComputerEnrollment is not null) { ComputerEnrollment.SessionExpired -= OnWorkspaceSessionExpired; ComputerEnrollment.Dispose(); }
@@ -448,9 +399,6 @@ public partial class MainWindow : Window
         if (Operations is not null) { Operations.SessionExpired -= OnWorkspaceSessionExpired; Operations.Dispose(); }
         if (Fleet is not null) { Fleet.SessionExpired -= OnWorkspaceSessionExpired; Fleet.Dispose(); }
         if (ResponseCases is not null) { ResponseCases.SessionExpired -= OnWorkspaceSessionExpired; ResponseCases.Dispose(); }
-        _pilotTimer.Stop();
-        _pilotTimer.Tick -= OnPilotTick;
-        if (Pilot is not null) { Pilot.SessionExpired -= OnWorkspaceSessionExpired; Pilot.Dispose(); }
         _sessionTimer?.Stop();
         if (_sessionTimer is not null) _sessionTimer.Tick -= OnSessionTick;
         if (_authentication is not null)

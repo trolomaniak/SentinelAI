@@ -40,7 +40,7 @@ internal static partial class Program
         using var trace = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(trace);
-        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, securityProfiles: model)
+        var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, securityProfiles: model)
         {
             Width = 640,
             Height = 480

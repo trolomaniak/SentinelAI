@@ -35,7 +35,7 @@ public sealed partial class HttpAuthenticationClient
     {
         var fields = CoverageFields(root, "detail", "evaluatedUtc", "checks");
         var detail = ParseResponseCase(fields["detail"], caseId);
-        var evaluated = LicenseDate(fields["evaluatedUtc"]);
+        var evaluated = ResponseUtcDate(fields["evaluatedUtc"]);
         var linkedAlerts = detail.Links.Where(link => link.Kind == "alert").Select(link => link.TargetId).ToHashSet();
         var checks = CoverageArray(fields["checks"], linkedAlerts.Count).Select(item => ParseVerificationCheck(item, evaluated)).ToArray();
         foreach (var check in checks)
@@ -51,10 +51,10 @@ public sealed partial class HttpAuthenticationClient
         var rule = RiskOptionalText(fields["ruleId"], 64, false);
         var title = RiskOptionalText(fields["title"], 256, false);
         var status = CoverageChoice(fields, "status", "notRequested", "unsupported", "unavailable", "waiting", "stale", "unknown", "detected", "verified");
-        var requested = LicenseOptionalDate(fields["requestedUtc"]);
+        var requested = OptionalResponseUtcDate(fields["requestedUtc"]);
         var actor = RiskOptionalText(fields["requestedBy"], MaximumUsernameCharacters, false);
-        var collected = LicenseOptionalDate(fields["collectedUtc"]);
-        var received = LicenseOptionalDate(fields["receivedUtc"]);
+        var collected = OptionalResponseUtcDate(fields["collectedUtc"]);
+        var received = OptionalResponseUtcDate(fields["receivedUtc"]);
 
         if ((endpoint is null) != (rule is null) || endpoint is null && (status != "unavailable" || title is not null) ||
             (requested is null) != (actor is null) || (collected is null) != (received is null))

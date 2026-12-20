@@ -26,7 +26,7 @@ internal static partial class Program
                 var level = source.Switch.Level;
                 using var trace = new BindingTrace();
                 source.Switch.Level = SourceLevels.Warning; source.Listeners.Add(trace);
-                var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, notifications: notifications);
+                var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, notifications: notifications);
                 try
                 {
                     window.Show();

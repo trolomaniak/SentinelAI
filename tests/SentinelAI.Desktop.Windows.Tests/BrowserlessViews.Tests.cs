@@ -25,7 +25,6 @@ internal static partial class Program
         using var shell = new ShellViewModel(health, "browserless-settings-test");
         var authClient = new FakeAuthenticationClient { AllowSignIn = true };
         using var auth = new AuthenticationViewModel(authClient, new FakeAdministratorSetup { Created = true });
-        using var license = new LicenseViewModel(new NativeLicenseClient());
         using var ai = new AiExplanationViewModel(new NativeAiClient());
         var integration = new DesktopIntegrationViewModel(preferences);
         using var serviceReader = new NativeDesktopServiceReader();
@@ -35,7 +34,7 @@ internal static partial class Program
         using var bindings = new BindingTrace();
         bindingSource.Switch.Level = SourceLevels.Warning;
         bindingSource.Listeners.Add(bindings);
-        var window = new MainWindow(shell, auth, null, null, null, null, license, ai, integration, services);
+        var window = new MainWindow(shell, auth, null, null, null, null, ai, integration, services);
         var defaultSize = new Size(window.Width, window.Height);
         try
         {
@@ -49,7 +48,6 @@ internal static partial class Program
             auth.Username = "native-browserless-admin";
             await auth.SignInAsync("Synthetic-Browserless-Wpf!".AsMemory());
             shell.CurrentPage = shell.Pages.Single(page => page.Id == PageId.Settings);
-            await WaitForAsync(() => license.State == LicenseState.Ready, "Browserless Settings did not load public licensing.");
             await FlushAsync();
             var settings = Descendants<SettingsView>(window).Single();
             BrowserlessControl<Expander>(settings, "DesktopIntegrationSettings").IsExpanded = true;
@@ -222,11 +220,10 @@ internal static partial class Program
         using var shell = new ShellViewModel(health, "browserless-reopen-test");
         var authClient = new FakeAuthenticationClient { AllowSignIn = true };
         using var auth = new AuthenticationViewModel(authClient, new FakeAdministratorSetup { Created = true });
-        using var license = new LicenseViewModel(new NativeLicenseClient());
         using var ai = new AiExplanationViewModel(new NativeAiClient());
         var integration = new DesktopIntegrationViewModel(preferences);
         using var services = new WindowsServiceStatusModel();
-        var window = new MainWindow(shell, auth, null, null, null, null, license, ai, integration, services);
+        var window = new MainWindow(shell, auth, null, null, null, null, ai, integration, services);
         try
         {
             window.Show();

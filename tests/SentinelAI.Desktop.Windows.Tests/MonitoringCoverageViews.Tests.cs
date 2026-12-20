@@ -23,7 +23,7 @@ internal static partial class Program
                 using var auth = new AuthenticationViewModel(new FakeAuthenticationClient { AllowSignIn = true }, new FakeAdministratorSetup { Created = true });
                 var client = new NativeMonitoringClient();
                 using var model = new MonitoringCoverageViewModel(client);
-                var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, null, monitoringCoverage: model);
+                var window = new MainWindow(shell, auth, null, null, null, null, null, null, null, monitoringCoverage: model);
                 try
                 {
                     window.Width = window.MinWidth;

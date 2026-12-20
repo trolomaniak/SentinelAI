@@ -18,7 +18,7 @@ internal static partial class Program
         using var devices = new DevicesViewModel(deviceClient);
         var enrollmentClient = new NativeEnrollmentClient();
         using var enrollment = new ComputerEnrollmentViewModel(enrollmentClient);
-        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null, null, null, enrollment);
+        var window = new MainWindow(shell, auth, devices, null, null, null, null, null, null, null, enrollment);
         try
         {
             window.Show();

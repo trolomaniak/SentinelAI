@@ -8,8 +8,7 @@ param(
     [Parameter(Mandatory = $true)][string]$AgentExecutablePath,
     # MVP-7: an Agent Setup of an older version with the same key; its Agent must update itself from this Core.
     [Parameter(Mandatory = $true)][string]$OlderAgentExecutablePath,
-    [ValidateRange(60, 900)][int]$TimeoutSeconds = 300,
-    [string]$PilotLicenseKeyPath
+    [ValidateRange(60, 900)][int]$TimeoutSeconds = 300
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -24,7 +23,7 @@ if (-not (Test-Path -LiteralPath $OlderAgentExecutablePath -PathType Leaf) -or [
 }
 $context = $null
 . (Join-Path $PSScriptRoot 'Windows.Acceptance.ps1') -ExecutablePath $ExecutablePath -TimeoutSeconds $TimeoutSeconds `
-    -PreserveInstallation -InstallationContext ([ref]$context) -PilotLicenseKeyPath $PilotLicenseKeyPath
+    -PreserveInstallation -InstallationContext ([ref]$context)
 if ($null -eq $context -or [string]::IsNullOrWhiteSpace($context.Password)) { throw 'Fresh native acceptance did not provide its private synthetic context.' }
 $username = $context.Username; $password = $context.Password
 $context = $null; $coreProcess = $null; $agentProcess = $null; $client = $null; $accessToken = $null
