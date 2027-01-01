@@ -327,6 +327,8 @@ internal static class PostureMonitorTests
                 monitor = agent.Services.GetRequiredService<PostureMonitor>();
                 endpointId = await WaitForEndpointReceiptAsync(agentDirectory);
                 await WaitForCorePostureAsync(inventories, endpointId, Secure, "The initial inventory was not delivered.");
+                // The SQLite commit can be visible before the client receives HTTP 204.
+                await WaitUntilAsync(() => link.InventoryAccepted >= 1, "The Agent did not receive the initial inventory acknowledgement.");
                 Ensure(link.InventoryAccepted == 1, "The initial inventory was uploaded more than once.");
                 Ensure(await core.FindingIdsAsync(endpointId) is { Count: 0 },
                     "A secure synthetic posture produced findings.");
@@ -341,6 +343,7 @@ internal static class PostureMonitorTests
                     "A security setting change was not reflected in Core.");
                 // Heartbeats are not counted: Core may answer a heartbeat whose commit overlaps a
                 // concurrent read with a transient 500, which the Agent retries with backoff.
+                await WaitUntilAsync(() => link.InventoryAccepted > uploads, "The Agent did not receive the posture acknowledgement.");
                 Ensure(stopwatch.Elapsed < TimeSpan.FromSeconds(10) && link.InventoryAccepted == uploads + 1,
                     $"A security setting change took {stopwatch.Elapsed} or did not upload exactly once.");
                 Console.WriteLine(

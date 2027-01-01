@@ -14,6 +14,8 @@ SentinelAI monitors multiple Windows computers on one local network from a centr
 
 The Linux Release solution build passed with zero warnings and errors. The Core integration suite passed, including authorization, duplicate links, alert independence, history after restart and recovery of a seven-revision ticket. All 3,380 Desktop foundation assertions passed, including 69 for the ticket workspace. An additional synthetic check verified the baseline for a pre-upgrade version and transaction rollback at the history limit. The Windows WPF tests compile on Linux and require Windows to run.
 
+Windows CI follow-up for PR #82 synchronizes the Agent posture assertions with the client receiving the inventory acknowledgement and moves keyboard focus to the ticket action before checking its bounds at 640×480. The exact upload counts, ten-second delivery target and window bounds still apply.
+
 Expanded pilot acceptance still needs packaged Windows 10/11 testing on two computers. See the [pilot checklist](../Old/docs/pilot/PILOT-TEST-CHECKLIST.md) and [readiness review](../Old/docs/reviews/EXPANDED-PILOT-READINESS.pl.md).
 
 ## Repository organization

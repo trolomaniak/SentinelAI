@@ -279,8 +279,15 @@ internal static partial class Program
 
     private static async Task InvokeCaseControlAsync(Window window, Button button)
     {
+        // Commit pending date/text layout and move focus off the editor before scrolling.
+        // Its deferred caret scroll can otherwise undo the request to reveal the action.
+        await FlushAsync();
+        window.UpdateLayout();
+        button.Focus();
+        await FlushAsync();
         button.BringIntoView();
         await FlushAsync();
+        window.UpdateLayout();
         AssertInsideWindow(window, button);
         Ensure(button.IsVisible && button.IsEnabled, "A case action was unavailable: " + AutomationProperties.GetAutomationId(button));
         var peer = UIElementAutomationPeer.CreatePeerForElement(button);
