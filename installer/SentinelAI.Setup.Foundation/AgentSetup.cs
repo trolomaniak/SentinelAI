@@ -10,7 +10,7 @@ using static SentinelAI.Localization.Localizer;
 
 namespace SentinelAI.Setup.Foundation;
 
-/// <summary>Exit codes of SentinelAI-Agent-Setup.exe (MVP-2), documented in docs/SETUP.md.</summary>
+/// <summary>Exit codes of SentinelAI-Agent-Setup.exe (MVP-2), documented in Old/docs/SETUP.md.</summary>
 public enum AgentSetupExitCode
 {
     Success = 0,
