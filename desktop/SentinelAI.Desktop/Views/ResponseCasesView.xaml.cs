@@ -20,6 +20,16 @@ public partial class ResponseCasesView : UserControl
 
     private ResponseCasesViewModel? Model => IsLoaded && IsVisible ? DataContext as ResponseCasesViewModel : null;
 
+    private async void OnHistory(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.LoadHistoryAsync();
+    }
+
+    private async void OnOlderHistory(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.LoadHistoryAsync(older: true);
+    }
+
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
         if (Model is { } model) await model.RefreshAsync();

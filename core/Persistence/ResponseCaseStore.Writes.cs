@@ -12,14 +12,13 @@ internal sealed partial class ResponseCaseStore
         await using var connection = await OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: false);
         var now = time.GetUtcNow();
-        var today = Today(now);
-        var existing = await ReadCaseAsync(connection, transaction, id, today, cancellationToken);
+        var existing = await ReadCaseAsync(connection, transaction, id, now, cancellationToken);
         if (existing is not null)
         {
             if (!string.Equals(existing.CreatedBy, actor, StringComparison.Ordinal))
                 return new(ResponseCaseWriteOutcome.Conflict);
 
-            return await FinishAsync(connection, transaction, id, today, cancellationToken);
+            return await FinishAsync(connection, transaction, id, now, cancellationToken);
         }
 
         await using var count = Command(connection, transaction, "SELECT COUNT(*) FROM ResponseCases;");
@@ -30,20 +29,36 @@ internal sealed partial class ResponseCaseStore
             INSERT INTO ResponseCases (CaseId, CreatedUtcTicks, CreatedBy) VALUES ($case, $now, $actor);
             """, ("$case", id.ToString("D")), ("$now", now.UtcTicks), ("$actor", actor));
         await create.ExecuteNonQueryAsync(cancellationToken);
+        if (!await RecordAsync(connection, transaction, id, null, new(1, now, actor, new("created", input)), cancellationToken))
+            return new(ResponseCaseWriteOutcome.Capacity);
         await SaveDetailsAsync(connection, transaction, id, input, 1, now, cancellationToken);
-        return await FinishAsync(connection, transaction, id, today, cancellationToken);
+        return await FinishAsync(connection, transaction, id, now, cancellationToken);
     }
 
     internal Task<ResponseCaseWriteResult> UpdateAsync(Guid id, long expected, ResponseCaseInput input, string actor,
         CancellationToken cancellationToken = default)
-        => MutateAsync(id, expected, actor, (_, _, current, _) => Task.FromResult(
-            input == CurrentInput(current) ? new CaseChange() : new CaseChange(Updated: input)), cancellationToken);
+        => MutateAsync(id, expected, actor, (_, _, current, _) =>
+        {
+            // A legacy edit cannot express phases or precise deadlines. Preserve fields it did not edit.
+            if (input.Ticket is null && current.Ticket is { } ticket)
+            {
+                input = input with
+                {
+                    Ticket = input.DueDate == current.DueDate ? ticket : ticket with { DueTimeUtc = null },
+                    Status = input.Status == ResponseCaseContract.LegacyStatus(current.Status) ? current.Status : input.Status
+                };
+            }
+            return Task.FromResult(input == CurrentInput(current) ? new CaseChange() :
+                new CaseChange(Updated: input, Change: new("edited", input)));
+        }, cancellationToken);
 
     internal Task<ResponseCaseWriteResult> WriteTaskAsync(Guid id, Guid? taskId, long expected, ResponseTaskInput input,
         string actor, CancellationToken cancellationToken = default)
         => MutateAsync(id, expected, actor, async (connection, transaction, current, now) =>
         {
             var caseId = id.ToString("D");
+            var changedId = taskId ?? Guid.NewGuid();
+            ResponseTaskInput? previous = null;
             if (taskId is { } existingId)
             {
                 var key = existingId.ToString("D");
@@ -60,7 +75,8 @@ internal sealed partial class ResponseCaseStore
                     existing = ReadTask(reader, Today(now));
                 }
 
-                if (input == new ResponseTaskInput(existing.Title, existing.Owner, existing.DueDate, existing.Status))
+                previous = new(existing.Title, existing.Owner, existing.DueDate, existing.Status);
+                if (input == previous)
                     return new CaseChange();
 
                 await using var update = Command(connection, transaction, """
@@ -84,13 +100,14 @@ internal sealed partial class ResponseCaseStore
                     INSERT INTO ResponseCaseTasks
                         (TaskId, CaseId, Title, Owner, DueDate, Status, CreatedUtcTicks, UpdatedUtcTicks)
                     VALUES ($task, $case, $title, $owner, $due, $status, $now, $now);
-                    """, ("$task", Guid.NewGuid().ToString("D")), ("$case", caseId), ("$title", input.Title),
+                    """, ("$task", changedId.ToString("D")), ("$case", caseId), ("$title", input.Title),
                     ("$owner", input.Owner), ("$due", FormatDate(input.DueDate)), ("$status", input.Status),
                     ("$now", now.UtcTicks));
                 await create.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            return new CaseChange(Updated: CurrentInput(current));
+            return new CaseChange(Updated: CurrentInput(current),
+                Change: new(taskId is null ? "taskAdded" : "taskEdited", TargetId: changedId, Task: input, PreviousTask: previous));
         }, cancellationToken);
 
     internal Task<ResponseCaseWriteResult> CommentAsync(Guid id, long expected, string text, string actor,
@@ -106,13 +123,15 @@ internal sealed partial class ResponseCaseStore
             if (await count.ExecuteScalarAsync(cancellationToken) is 1L)
                 return new CaseChange(ResponseCaseWriteOutcome.Capacity);
 
+            var commentId = Guid.NewGuid();
             await using var insert = Command(connection, transaction, """
                 INSERT INTO ResponseCaseComments (CommentId, CaseId, CaseVersion, Text, Author, CreatedUtcTicks)
                 VALUES ($comment, $case, $version, $text, $actor, $now);
-                """, ("$comment", Guid.NewGuid().ToString("D")), ("$case", caseId),
+                """, ("$comment", commentId.ToString("D")), ("$case", caseId),
                 ("$version", checked(current.Version + 1)), ("$text", text), ("$actor", actor), ("$now", now.UtcTicks));
             await insert.ExecuteNonQueryAsync(cancellationToken);
-            return new CaseChange(Updated: CurrentInput(current));
+            return new CaseChange(Updated: CurrentInput(current),
+                Change: new("comment", TargetId: commentId, Text: text));
         }, cancellationToken);
 
     internal Task<ResponseCaseWriteResult> SetLinkAsync(Guid id, long expected, string kind, Guid target, bool linked,
@@ -155,7 +174,8 @@ internal sealed partial class ResponseCaseStore
                 await delete.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            return new CaseChange(Updated: CurrentInput(current));
+            return new CaseChange(Updated: CurrentInput(current),
+                Change: new(linked ? "linked" : "unlinked", TargetId: target, Text: kind));
         }, cancellationToken);
 
     private async Task<ResponseCaseWriteResult> MutateAsync(Guid id, long expected, string actor,
@@ -167,8 +187,7 @@ internal sealed partial class ResponseCaseStore
         // Keep version checks, eligibility checks and each aggregate change under the same write lock.
         using var transaction = connection.BeginTransaction(deferred: false);
         var now = time.GetUtcNow();
-        var today = Today(now);
-        var row = await ReadCaseAsync(connection, transaction, id, today, cancellationToken);
+        var row = await ReadCaseAsync(connection, transaction, id, now, cancellationToken);
         if (row is null)
             return new(ResponseCaseWriteOutcome.NotFound);
         if (row.Summary.Version != expected)
@@ -179,15 +198,21 @@ internal sealed partial class ResponseCaseStore
             return new(edit.Outcome);
 
         if (edit.Updated is { } input)
-            await SaveDetailsAsync(connection, transaction, id, input, checked(expected + 1), now, cancellationToken);
+        {
+            var revision = new TicketRevision(checked(expected + 1), now, actor,
+                edit.Change ?? throw new InvalidOperationException("A ticket edit requires a revision."));
+            if (!await RecordAsync(connection, transaction, id, row, revision, cancellationToken))
+                return new(ResponseCaseWriteOutcome.Capacity);
+            await SaveDetailsAsync(connection, transaction, id, input, revision.Version, now, cancellationToken);
+        }
 
-        return await FinishAsync(connection, transaction, id, today, cancellationToken);
+        return await FinishAsync(connection, transaction, id, now, cancellationToken);
     }
 
     private static async Task<ResponseCaseWriteResult> FinishAsync(SqliteConnection connection,
-        SqliteTransaction transaction, Guid id, DateOnly today, CancellationToken cancellationToken)
+        SqliteTransaction transaction, Guid id, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var detail = await ReadDetailAsync(connection, transaction, id, today, cancellationToken)
+        var detail = await ReadDetailAsync(connection, transaction, id, now, cancellationToken)
             ?? throw new InvalidOperationException("Response case was not found inside its write transaction.");
         await transaction.CommitAsync(cancellationToken);
         return new(ResponseCaseWriteOutcome.Saved, detail);
@@ -203,8 +228,11 @@ internal sealed partial class ResponseCaseStore
                 DueDate = excluded.DueDate, Status = excluded.Status, Version = excluded.Version,
                 UpdatedUtcTicks = excluded.UpdatedUtcTicks;
             """, ("$case", id.ToString("D")), ("$title", input.Title), ("$owner", input.Owner),
-            ("$due", FormatDate(input.DueDate)), ("$status", input.Status), ("$version", version), ("$now", now.UtcTicks));
+            ("$due", FormatDate(input.DueDate)), ("$status", ResponseCaseContract.LegacyStatus(input.Status!)),
+            ("$version", version), ("$now", now.UtcTicks));
         await command.ExecuteNonQueryAsync(cancellationToken);
+        if (input.Ticket is not null || input.Status is "waiting" or "resolved")
+            await SaveTicketFieldsAsync(connection, transaction, id, input, cancellationToken);
     }
 
     private static async Task<bool> LinkTargetExistsAsync(SqliteConnection connection, SqliteTransaction transaction,
@@ -224,8 +252,8 @@ internal sealed partial class ResponseCaseStore
     }
 
     private static ResponseCaseInput CurrentInput(ResponseCaseSummary current)
-        => new(current.Title, current.Owner, current.DueDate, current.Status);
+        => new(current.Title, current.Owner, current.DueDate, current.Status, current.Ticket);
 
     private sealed record CaseChange(ResponseCaseWriteOutcome Outcome = ResponseCaseWriteOutcome.Saved,
-        ResponseCaseInput? Updated = null);
+        ResponseCaseInput? Updated = null, TicketChange? Change = null);
 }

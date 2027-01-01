@@ -54,11 +54,13 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
 
     public IReadOnlyList<ResponseCaseOption> FilterStatuses { get; } = Array.AsReadOnly(new ResponseCaseOption[]
     {
-        new(string.Empty, T("All statuses")), new("open", T("Open")), new("inProgress", T("In progress")), new("closed", T("Closed"))
+        new(string.Empty, T("All statuses")), new("open", T("Open")), new("inProgress", T("In progress")),
+        new("waiting", T("Waiting")), new("resolved", T("Resolved")), new("closed", T("Closed"))
     });
     public IReadOnlyList<ResponseCaseOption> CaseStatuses { get; } = Array.AsReadOnly(new ResponseCaseOption[]
     {
-        new("open", T("Open")), new("inProgress", T("In progress")), new("closed", T("Closed"))
+        new("open", T("Open")), new("inProgress", T("In progress")),
+        new("waiting", T("Waiting")), new("resolved", T("Resolved")), new("closed", T("Closed"))
     });
     public IReadOnlyList<ResponseCaseOption> TaskStatuses { get; } = Array.AsReadOnly(new ResponseCaseOption[]
     {
@@ -168,7 +170,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
                 return Task.CompletedTask;
             }
             _query = query;
-            return ReadListAsync(new(query, _filterStatus, _overdueOnly ? true : null));
+            return ReadListAsync(new(query, _filterStatus, _overdueOnly ? true : null, Priority: _filterPriority));
         }
     }
 
@@ -234,6 +236,11 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
             _caseOwner = value.Owner ?? string.Empty;
             _caseDueDate = value.DueDate?.ToDateTime(TimeOnly.MinValue);
             _caseStatus = value.Status;
+            var ticket = value.Ticket ?? TicketFields.Default;
+            _priority = ticket.Priority;
+            _description = ticket.Description;
+            _tags = ticket.Tags;
+            _dueTime = ticket.DueTimeUtc ?? "";
             _editingCase = true;
             Feedback(string.Empty);
         }
@@ -257,7 +264,13 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
             var title = _caseTitle.Trim();
             var owner = OptionalOwner(_caseOwner);
             if (!ValidTitleAndOwner(title, owner)) return InvalidTitle();
-            var input = new ResponseCaseInput(title, owner, Day(_caseDueDate), _caseStatus);
+            var ticket = new TicketFields(_priority, _description.Trim(), _tags.Trim(), OptionalOwner(_dueTime));
+            if (!ResponseCaseContract.ValidTicket(ticket, Day(_caseDueDate)))
+            {
+                Feedback(T("Check the description, tags and UTC time. A time requires a due date."));
+                return Task.CompletedTask;
+            }
+            var input = new ResponseCaseInput(title, owner, Day(_caseDueDate), _caseStatus, ticket);
             if (_createId is { } id)
             {
                 var write = _pendingCreate ?? new(id, input);
@@ -495,6 +508,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
 
     private void PublishDetail(ResponseCaseDetail detail)
     {
+        ClearHistory();
         _detail = detail;
         _tasks = Array.AsReadOnly(detail.Tasks.Select(task => new ResponseTaskRow(task, TaskStatusLabel(task.Status), DueText(task.DueDate, task.Overdue))).ToArray());
         _links = Array.AsReadOnly(detail.Links.Select(link => new ResponseLinkRow(link, LinkKinds.First(option => option.Code == link.Kind).Label)).ToArray());
@@ -513,7 +527,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
         AbortOperation();
         ResetSelection();
         _statusText = _query = string.Empty;
-        _filterStatus = null;
+        _filterStatus = _filterPriority = null;
         _overdueOnly = false;
         _appliedQuery = new();
         _page = null;
@@ -524,6 +538,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
     {
         _caseId = null;
         _detail = null;
+        ClearHistory();
         _tasks = [];
         _links = [];
         PublishVerification(null);
@@ -539,7 +554,8 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
         _editingCase = false;
         _createId = null;
         _pendingCreate = null;
-        _caseTitle = _caseOwner = string.Empty;
+        _caseTitle = _caseOwner = _tags = _description = _dueTime = string.Empty;
+        _priority = "P3";
         _caseDueDate = null;
         _caseStatus = "open";
     }
@@ -585,6 +601,11 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
     private string TaskStatusLabel(string status) => TaskStatuses.First(option => option.Code == status).Label;
     private static string CaseDueLabel(ResponseCaseSummary summary, DateOnly today)
     {
+        if (summary.Ticket?.DueTimeUtc is { } time && summary.DueDate is { } day)
+        {
+            var date = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " " + time;
+            return summary.Overdue ? F("Overdue work · due {0} UTC", date) : F("Due {0} UTC", date);
+        }
         var caseOverdue = summary.Overdue && summary.DueDate < today;
         var due = DueText(summary.DueDate, caseOverdue);
         if (!summary.Overdue || caseOverdue) return due;

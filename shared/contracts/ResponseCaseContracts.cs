@@ -21,7 +21,27 @@ public static class ResponseCaseContract
     public const int MaximumResponseBytes = 512 * 1024;
     public const int MaximumRequestBytes = 8192;
 
-    public static bool IsCaseStatus(string? value) => value is "open" or "inProgress" or "closed";
+    public const int MaximumTagsLength = 160;
+    public const int HistoryPageSize = 10;
+    public const int MaximumHistory = 1000;
+    public const int MaximumTotalHistory = 100_000;
+
+    public static bool IsCaseStatus(string? value) => value is "open" or "inProgress" or "waiting" or "resolved" or "closed";
+    public static string LegacyStatus(string value) => value is "waiting" or "resolved" ? "inProgress" : value;
+    public static bool IsPriority(string? value) => value is "P1" or "P2" or "P3" or "P4";
+
+    public static bool ValidTicket(TicketFields? ticket, DateOnly? date)
+    {
+        if (ticket is null) return true;
+        if (!IsPriority(ticket.Priority) || ticket.Description != "" && !IsComment(ticket.Description) ||
+            ticket.Tags is not { Length: <= MaximumTagsLength }) return false;
+        if (ticket.DueTimeUtc is { } due && (date is null || !TimeOnly.TryParseExact(due, "HH:mm",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))) return false;
+        if (ticket.Tags.Length == 0) return true;
+        var tags = ticket.Tags.Split(',', StringSplitOptions.TrimEntries);
+        return tags.Length <= 10 && tags.All(tag => SecurityEventContract.IsBoundedText(tag, 32)) &&
+            tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() == tags.Length;
+    }
     public static bool IsTaskStatus(string? value) => value is "todo" or "inProgress" or "done";
     public static bool IsLinkKind(string? value) => value is "endpoint" or "alert" or "risk";
 
@@ -33,7 +53,9 @@ public static class ResponseCaseContract
 }
 
 public sealed record ResponseCaseSummary(Guid CaseId, long Version, string Title, string? Owner, DateOnly? DueDate,
-    string Status, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, bool Overdue, int OpenTaskCount, int TaskCount);
+    string Status, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, bool Overdue, int OpenTaskCount, int TaskCount,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    TicketFields? Ticket = null);
 
 public sealed record ResponseCasePage(DateOnly Today, int Offset, int Limit, int Total, IReadOnlyList<ResponseCaseSummary> Items);
 
@@ -50,7 +72,20 @@ public sealed record ResponseCaseComment(Guid CommentId, string Text, string Aut
 
 public sealed record ResponseCaseLink(string Kind, Guid TargetId, DateTimeOffset LinkedUtc);
 
-public sealed record ResponseCaseInput(string? Title, string? Owner, DateOnly? DueDate, string? Status);
+public sealed record ResponseCaseInput(string? Title, string? Owner, DateOnly? DueDate, string? Status,
+    TicketFields? Ticket = null);
+
+public sealed record TicketFields(string Priority, string Description, string Tags, string? DueTimeUtc)
+{
+    public static TicketFields Default { get; } = new("P3", "", "", null);
+}
+
+public sealed record TicketChange(string Action, ResponseCaseInput? Fields = null, Guid? TargetId = null,
+    string? Text = null, ResponseTaskInput? Task = null, ResponseTaskInput? PreviousTask = null);
+
+public sealed record TicketRevision(long Version, DateTimeOffset ChangedUtc, string? Actor, TicketChange Change);
+
+public sealed record TicketHistory(Guid CaseId, long Version, IReadOnlyList<TicketRevision> Items, bool More);
 
 public sealed record ResponseCaseCreate(Guid CaseId, ResponseCaseInput? Case);
 

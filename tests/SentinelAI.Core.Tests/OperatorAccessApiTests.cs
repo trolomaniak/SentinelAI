@@ -149,6 +149,10 @@ internal static class OperatorAccessApiTests
         Check(readerSession.Username == reader.Username && readerSession.Role == "reader", "The session did not retain the named account and role.");
         foreach (var route in new[] { "/api/admin/devices", "/api/admin/alerts", "/api/admin/overview", "/api/windows-maintenance", "/api/admin/fleet" })
             await ExpectAsync(client, HttpMethod.Get, route, HttpStatusCode.OK, readerToken);
+        await ExpectAsync(client, HttpMethod.Get, "/api/admin/tickets", HttpStatusCode.OK, techToken);
+        await ExpectAsync(client, HttpMethod.Get, "/api/admin/tickets", HttpStatusCode.Forbidden, readerToken);
+        await ExpectAsync(client, HttpMethod.Post, "/api/admin/tickets", HttpStatusCode.Forbidden, readerToken);
+        await ExpectAsync(client, HttpMethod.Get, $"/api/admin/tickets/{Guid.NewGuid():D}/history", HttpStatusCode.Forbidden, readerToken);
         await ExpectAsync(client, HttpMethod.Get, "/api/admin/response-cases", HttpStatusCode.OK, techToken);
         await ExpectAsync(client, HttpMethod.Get, "/api/admin/response-cases", HttpStatusCode.Forbidden, readerToken);
         await ExpectAsync(client, HttpMethod.Put, $"/api/admin/alerts/{Guid.NewGuid():D}/status", HttpStatusCode.Forbidden,
