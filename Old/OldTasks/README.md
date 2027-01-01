@@ -1,6 +1,6 @@
 # Completed tasks
 
-These 60 specifications were delivered through the pull requests below. Each merge is in the history of [main at c5b7fb8](https://github.com/trolomaniak/SentinelAI/commit/c5b7fb8ed85c25672b247feb18bcb42846c1fd44). Some specifications cover the same implementation. Each task file counts once.
+This archive covers 61 task specifications. The first 60 were delivered through the pull requests in [main at c5b7fb8](https://github.com/trolomaniak/SentinelAI/commit/c5b7fb8ed85c25672b247feb18bcb42846c1fd44). TASK-034 links to the implementation commit. Some specifications cover the same implementation. Each task file counts once.
 
 - TASK-031 shares the [risk history implementation](../docs/RISK-HISTORY.md) with expanded pilot 05.
 - TASK-040 combines [recovery](../docs/BACKUP-RECOVERY.md), [operator audit](../docs/AUDIT-AND-DIAGNOSTICS.md) and the [policy change journal](../docs/SECURITY-PROFILES.md).
@@ -11,7 +11,7 @@ The files preserve original requirements and historical paths. Use the [active b
 
 ## Numbered tasks
 
-| Specification | Merged pull requests |
+| Specification | Implementation |
 | --- | --- |
 | [TASK-001 — Monorepo and CI](001-monorepo-ci.md) | [#1](https://github.com/trolomaniak/SentinelAI/pull/1) |
 | [TASK-002 — Core API and Local Authentication](002-core-api-auth.md) | [#2](https://github.com/trolomaniak/SentinelAI/pull/2) |
@@ -46,12 +46,13 @@ The files preserve original requirements and historical paths. Use the [active b
 | [TASK-031 — Risk History and Trends](031-risk-history-trends.md) | [#61](https://github.com/trolomaniak/SentinelAI/pull/61) |
 | [TASK-032 — Risk Management v2](032-risk-management-v2.md) | [#50](https://github.com/trolomaniak/SentinelAI/pull/50) |
 | [TASK-033 — Risk Policy and Exceptions](033-risk-policy-exceptions.md) | [#79](https://github.com/trolomaniak/SentinelAI/pull/79), [#80](https://github.com/trolomaniak/SentinelAI/pull/80) |
+| [TASK-034 — Ticket System v2](034-ticket-system-v2.md) | [`e491cc5`](https://github.com/trolomaniak/SentinelAI/commit/e491cc517407d8d7a87e37fdec4ef5515c3f0fe0) |
 | [TASK-040 — Security Audit Trail and Recovery](040-audit-trail-recovery.md) | [#56](https://github.com/trolomaniak/SentinelAI/pull/56), [#70](https://github.com/trolomaniak/SentinelAI/pull/70), [#80](https://github.com/trolomaniak/SentinelAI/pull/80) |
 | [TASK-045 — Full English and Polish Localization](045-localization-en-pl.md) | [#51](https://github.com/trolomaniak/SentinelAI/pull/51), [#52](https://github.com/trolomaniak/SentinelAI/pull/52), [#53](https://github.com/trolomaniak/SentinelAI/pull/53) |
 
 ## Pilot MVP
 
-| Specification | Merged pull requests |
+| Specification | Implementation |
 | --- | --- |
 | [MVP-1 — Central Core on the Local Network](MVP-1-central-core-lan.md) | [#39](https://github.com/trolomaniak/SentinelAI/pull/39) |
 | [MVP-2 — Agent Installer, Enrollment Codes and Agent Uninstall](MVP-2-agent-installer-enrollment.md) | [#40](https://github.com/trolomaniak/SentinelAI/pull/40) |
@@ -63,7 +64,7 @@ The files preserve original requirements and historical paths. Use the [active b
 
 ## Expanded pilot
 
-| Specification | Merged pull requests |
+| Specification | Implementation |
 | --- | --- |
 | [Expanded pilot 01 — Encrypted backup and recovery](EXPANDED-01-backup-recovery.md) | [#56](https://github.com/trolomaniak/SentinelAI/pull/56) |
 | [Expanded pilot 02 — Security notifications](EXPANDED-02-security-notifications.md) | [#57](https://github.com/trolomaniak/SentinelAI/pull/57) |

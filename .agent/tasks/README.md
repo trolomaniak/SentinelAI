@@ -1,10 +1,9 @@
 # Active tasks
 
-Start with [TASK-034](034-ticket-system-v2.md). The following items remain open after reviewing [main through PR #80](https://github.com/trolomaniak/SentinelAI/pull/80). Existing pilot functionality provides a starting point for several tasks.
+[TASK-035](035-ticket-automation-sla.md) follows the [internal ticket implementation](../../Old/docs/RESPONSE-CASES.md). Eight tasks remain open.
 
 | Task | Remaining scope |
 | --- | --- |
-| [034 · Ticket system](034-ticket-system-v2.md) | Extend [cases](../../Old/docs/RESPONSE-CASES.md) and [external handoff](../../Old/docs/CONTROLLED-OPERATIONS.md) with the internal ticket model, P1–P4 priorities, tags and complete history. |
 | [035 · Ticket automation](035-ticket-automation-sla.md) | Establish deduplication, automation and SLA handling. |
 | [036 · Identity](036-multi-user-identity.md) | Verify display names, forced password changes and lockout edge cases against the existing [account workflow](../../Old/docs/OPERATOR-ACCESS.md). |
 | [037 · MFA and sessions](037-mfa-session-security.md) | Verify recovery code rotation and recent authentication for sensitive actions beyond sign-in and session revocation. |
