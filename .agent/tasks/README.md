@@ -1,52 +1,19 @@
-# SentinelAI TASK-016–TASK-045
+# Active tasks
 
-Continuation task set following TASK-015.
+Start with [TASK-034](034-ticket-system-v2.md). The following items remain open after reviewing [main through PR #80](https://github.com/trolomaniak/SentinelAI/pull/80). Existing pilot functionality provides a starting point for several tasks.
 
-Development sequence:
+| Task | Remaining scope |
+| --- | --- |
+| [034 · Ticket system](034-ticket-system-v2.md) | Extend [cases](../../Old/docs/RESPONSE-CASES.md) and [external handoff](../../Old/docs/CONTROLLED-OPERATIONS.md) with the internal ticket model, P1–P4 priorities, tags and complete history. |
+| [035 · Ticket automation](035-ticket-automation-sla.md) | Establish deduplication, automation and SLA handling. |
+| [036 · Identity](036-multi-user-identity.md) | Verify display names, forced password changes and lockout edge cases against the existing [account workflow](../../Old/docs/OPERATOR-ACCESS.md). |
+| [037 · MFA and sessions](037-mfa-session-security.md) | Verify recovery code rotation and recent authentication for sensitive actions beyond sign-in and session revocation. |
+| [038 · Built-in roles](038-builtin-rbac.md) | Reconcile the current roles with the specified permissions and assigned-ticket visibility. |
+| [039 · Custom roles](039-custom-rbac.md) | Provide configurable roles and permission checks. |
+| [042 · Secure development](042-secure-sdlc-supply-chain.md) | Verify the release gates and software bill of materials. |
+| [043 · Independent assessment](043-full-security-audit-pentest.md) | Obtain the full assessment and retest evidence. |
+| [044 · Compliance](044-compliance-standards-legal-gate.md) | Complete the standards and legal release review. |
 
-`016 → 017 → 018 → 019 → 020 → 021 → 022 → 023 → 024 → 025 → 026 → 027 → 028 → 029 → 030 → 031 → 032 → 033 → 034 → 035 → 036 → 037 → 038 → 039 → 040 → 041 → 042 → 043 → 044 → 045`
+[PR #78](https://github.com/trolomaniak/SentinelAI/pull/78) removed runtime licensing. The commercial entitlement plan in [TASK-041](../../Old/RetiredTasks/041-production-entitlements-hardening.md) is retired. Keep its review of production configuration, logging, telemetry, privacy, release channels and error disclosure open alongside TASK-042.
 
-Each task is intentionally scoped to normally produce one branch and one Pull Request.
-
-## Pilot MVP track
-
-On 2026-10-19 the owner decided to build a free pilot MVP for first companies before TASK-030 (see `docs/MVP.md`):
-
-`MVP-1 → MVP-2 → MVP-3 → MVP-4`, then the sequence continues from TASK-030.
-
-- `MVP-1` — Central Core on the Local Network
-- `MVP-2` — Agent Installer, Enrollment Codes and Agent Uninstall
-- `MVP-3` — Pilot License Key
-- `MVP-4` — Pilot Documentation and Release Checklist
-Do not start the next task before the current Definition of Done is satisfied unless parallel work is explicitly approved.
-
-- `TASK-016` — Native Desktop Foundation
-- `TASK-017` — Core Windows Service
-- `TASK-018` — Desktop Bootstrap and Authentication
-- `TASK-019` — Desktop Devices and Endpoint Details
-- `TASK-020` — Desktop Alerts and Incident Workspace
-- `TASK-021` — Desktop Risk and Reports
-- `TASK-022` — Desktop AI, Licensing and Settings
-- `TASK-023` — Browserless Production Mode
-- `TASK-024` — Single EXE Setup
-- `TASK-025` — Setup Upgrade, Repair and Uninstall
-- `TASK-026` — Continuous Posture Monitor
-- `TASK-027` — Continuous Windows Event Pipeline
-- `TASK-028` — Real-Time Detection Engine v2
-- `TASK-029` — Endpoint Security Telemetry v2
-- `TASK-030` — Vulnerability and Patch Management
-- `TASK-031` — Risk History and Trends
-- `TASK-032` — Risk Management v2
-- `TASK-033` — Risk Policy and Exceptions
-- `TASK-034` — Ticket System v2
-- `TASK-035` — Ticket Automation and SLA
-- `TASK-036` — Multi-User Identity
-- `TASK-037` — MFA and Session Security
-- `TASK-038` — Built-in RBAC: User, IT and Admin
-- `TASK-039` — Fully Customisable RBAC
-- `TASK-040` — Security Audit Trail and Recovery
-- `TASK-041` — Production Entitlements and Product Hardening
-- `TASK-042` — Secure SDLC and Software Supply Chain
-- `TASK-043` — Full Technical Security Audit and Penetration Test
-- `TASK-044` — Compliance, Standards and Legal Release Gate
-- `TASK-045` — Full English and Polish Localization
+See [completed tasks and merge evidence](../../Old/OldTasks/README.md) and the [original plan](../../Old/docs/ORIGINAL-TASK-PLAN.md).

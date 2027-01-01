@@ -23,6 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$documentDirectory = Join-Path $repo 'Old/docs/pilot'
 $documents = @('SentinelAI-dla-firm.pl.md', 'SentinelAI-for-business.en.md', 'SentinelAI-przewodnik-IT.pl.md', 'SentinelAI-IT-guide.en.md')
 $installers = @('SentinelAI-Setup.exe', 'SentinelAI-Agent-Setup.exe')
 $updateFiles = @(if ($UpdateServerUrl.Length -gt 0) { 'SentinelAI-Setup.manifest.json' })
@@ -35,7 +36,7 @@ try {
     $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\', '/')
     if (Test-Path -LiteralPath $OutputDirectory) { throw 'The release directory must be new.' }
     foreach ($document in $documents) {
-        if (-not (Test-Path -LiteralPath (Join-Path $repo ('docs/pilot/' + $document)) -PathType Leaf)) { throw 'A pilot document is missing.' }
+        if (-not (Test-Path -LiteralPath (Join-Path $documentDirectory $document) -PathType Leaf)) { throw 'A pilot document is missing.' }
     }
 
     # Both installers come from the existing publisher, which checks key placement, public trust, signatures and payloads.
@@ -53,7 +54,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $work 'central/SentinelAI-Setup.exe') -Destination $OutputDirectory
     Copy-Item -LiteralPath (Join-Path $work 'agent/SentinelAI-Agent-Setup.exe') -Destination $OutputDirectory
     foreach ($name in $updateFiles) { Copy-Item -LiteralPath (Join-Path $work ('central/' + $name)) -Destination $OutputDirectory }
-    foreach ($document in $documents) { Copy-Item -LiteralPath (Join-Path $repo ('docs/pilot/' + $document)) -Destination $OutputDirectory }
+    foreach ($document in $documents) { Copy-Item -LiteralPath (Join-Path $documentDirectory $document) -Destination $OutputDirectory }
     # Contact information is used only for the business documents.
     # ASCII-only source: Windows PowerShell 5.1 reads a script without a byte order mark as ANSI.
     $separator = ' ' + [char]0x00B7 + ' '

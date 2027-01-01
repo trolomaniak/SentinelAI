@@ -5,22 +5,25 @@ SentinelAI is an open-source application for monitoring multiple Windows compute
 ## Sources of truth
 
 Product:
-docs/PRODUCT.md
+Old/docs/PRODUCT.md
 
 Architecture:
-docs/ARCHITECTURE.md
+Old/docs/ARCHITECTURE.md
 
 Security:
-docs/SECURITY.md
+Old/docs/SECURITY.md
 
 MVP:
-docs/MVP.md
+Old/docs/MVP.md
 
 Current development state:
 .agent/STATUS.md
 
-Tasks:
+Active tasks:
 .agent/tasks/
+
+Completed tasks and merge evidence:
+Old/OldTasks/README.md
 
 ## Workflow
 

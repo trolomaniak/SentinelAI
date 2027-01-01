@@ -629,7 +629,7 @@ namespace
         return environment;
     }
 
-    // Documented exit codes shared with the Setup host (docs/SETUP.md).
+    // Documented exit codes shared with the Setup host (Old/docs/SETUP.md).
     constexpr int kInvalidArguments = 2;
 
     // The only accepted command lines: none; "/uninstall"; "/uninstall /quiet"; "/quiet /codefile <path>"; and the full

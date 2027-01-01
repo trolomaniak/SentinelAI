@@ -13,7 +13,7 @@ dotnet run --project tests/SentinelAI.Rules.Tests --configuration Release
 
 The example shows the Domain firewall profile in three states. To follow the observation from input to output, read [the example](examples/Firewall.cs), [the rule](rules/ConfigurationRules.cs) and [the test cases](tests/SentinelAI.Rules.Tests/Program.cs). Only the first snapshot should trigger `SA-FW-001`.
 
-A useful first contribution is a small regression test. For instance, check that a disabled Private profile and an enabled Public profile with an unknown Domain profile only produce `SA-FW-002`. Confirm that the evidence identifies the Private profile. You can also compare the English and Polish text for a finding against the [rule catalog](rules/README.md).
+A useful first contribution is a small regression test. For instance, check that a disabled Private profile and an enabled Public profile with an unknown Domain profile only produce `SA-FW-002`. Confirm that the evidence identifies the Private profile. You can also compare the English and Polish text for a finding against the [rule catalog](Old/docs/rules/README.md).
 
 ## Report a problem
 
@@ -31,6 +31,6 @@ Keep customer data, real event logs, support archives, screenshots of live syste
    ./scripts/test.sh
    ```
 
-4. Open a pull request describing the impact, commands run and anything left untested. Flag changes to permissions, collected data, network traffic, persistent formats or public contracts for review. Only submit material you have the right to contribute under the [Apache License 2.0](LICENSE).
+4. Open a pull request describing the impact, commands run and anything left untested. Flag changes to permissions, collected data, network traffic, persistent formats or public contracts for review. Only submit material you have the right to contribute under the [MIT License](LICENSE).
 
-The [CI workflow](.github/workflows/ci.yml) also runs Windows checks. Use an isolated Windows test machine for [Setup](docs/SETUP.md) and [native Desktop tests](desktop/README.md). Some acceptance tests install services or change system settings.
+The [CI workflow](.github/workflows/ci.yml) also runs Windows checks. Use an isolated Windows test machine for [Setup](Old/docs/SETUP.md) and [native Desktop tests](Old/docs/desktop/README.md). Some acceptance tests install services or change system settings.
