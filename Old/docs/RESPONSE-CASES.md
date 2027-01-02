@@ -10,9 +10,35 @@ Upgrade Desktop and Core together to use the ticket routes. Open **Cases and tas
 4. Link computers, alerts and Risk Register records using the identifiers shown in the respective detail views. Repeating a link has no effect. New links require a current target. Existing identifiers and the original Defender reference remain available if a device retires or evidence expires.
 5. Assign individual remediation tasks, add comments and [request verification](REMEDIATION-VERIFICATION.md) for supported alerts. Verification uses endpoint observations.
 
-The recommended workflow is **Open → In progress → Waiting → Resolved → Closed**. Use Waiting when work depends on another person or system. Use Resolved when the fix is ready for review, then close after review. Resolved tickets remain active until closed. Operators can skip steps or reopen a ticket. Changing ticket status never changes the status of an alert, risk or remediation task.
+The recommended workflow is **Open → In progress → Waiting → Resolved → Closed**. Use Waiting when work depends on another person or system. Use Resolved when the fix is ready for review, then close after review. Resolved tickets stay available for review until closed. Operators can skip steps or reopen a ticket. Changing ticket status never changes the status of an alert, risk or remediation task.
 
 Search by ID, title, description, reporter, assignee or tag. Combine the text search with priority, status and **Overdue only**. Select **Apply filters**.
+
+## Ticket automation
+
+Automation starts **off**. To try it, sign in as an administrator, open **Cases and tasks → Ticket automation** and select **Load automation settings**. Review the minimum severity and the default assignee, then select **Enable ticket automation** and **Save automation settings**. Leaving the assignee blank puts new automatic tickets in **Unassigned**.
+
+Enabling the policy includes existing open and investigating alerts on enrolled computers. Start with **Critical** to limit the first batch. The default threshold is **High**. Core checks at startup and every 30 seconds, processing up to 20 alert occurrences and 20 escalations per pass. The worker runs locally. It never sends a ticket to an external service.
+
+- A new ticket links the computer and the alert. Critical alerts start at P1, high at P2, medium at P3 and lower severities at P4. **Group alerts by computer** adds eligible alerts to an active automatic ticket with room for another link. The existing ticket keeps its priority, owner and deadlines.
+- Repeated reports for the same computer and rule leave the ticket alone. If an alert already has a ticket, Core reuses that link. Closing a ticket while the alert remains active will not cause a replacement.
+- When a previously handled alert returns after resolution, Core records the recurrence. **Reopen tickets for recurring alerts** starts a fresh work cycle on a resolved or closed ticket. With reopening off, the ticket keeps its status.
+- To manage a ticket yourself, add the tag `manual` and save. This prevents automatic grouping, reopening and escalation. Timers remain visible. Removing a previously processed alert link also prevents Core from restoring it automatically.
+- To stop automatic changes for all tickets, disable the policy and save. Existing deadlines remain visible. Re-enabling can process pending alerts and missed deadlines on active tickets.
+
+### Response and resolution targets
+
+Both periods start at creation or reopening while the policy is enabled. This includes tickets created with **New ticket**. The defaults are 60 minutes to respond and 1,440 minutes to resolve. Enter whole minutes from 1 through 43,200, with resolution at least as long as response. Deadlines use elapsed UTC time, including weekends. Policy changes, reassignments and restarts leave existing deadlines intact.
+
+Moving a ticket out of **Open** records the first response. **Waiting** counts as a response and continues the resolution clock. **Resolved** and **Closed** stop SLA tracking. The active target enters **SLA at risk** at 80% of its period and becomes overdue at the deadline. If escalation is enabled, Core raises an active ticket to P1 once per work cycle and records the missed target in **Ticket history**. A late first response still counts as a miss if it arrives before the next check.
+
+For example, a ticket opened at 09:00 UTC with a 60-minute response target enters **SLA at risk** at 09:48. At 10:00 it is overdue. A response at 09:50 switches tracking to the resolution target, still measured from 09:00.
+
+### Finding tickets
+
+Select a **Ticket queue** and choose **Apply filters**. **My tickets** compares the assignee with your sign-in name, ignoring case. A team label does not expand into individual members. **Newly assigned** includes active tickets assigned to you in the last 24 hours. **High priority** includes all active P1 and P2 tickets. The banner counts both groups across the workspace when you refresh the list.
+
+**Overdue** includes missed SLA targets and overdue ticket or task deadlines. The separate **Overdue only** checkbox filters by ticket and task deadlines. Leave it clear to include tickets that have only missed an SLA target.
 
 ## History and recovery
 
@@ -24,9 +50,11 @@ Core supports 10,000 tickets. Each can hold up to 50 tasks, 50 comments and 25 o
 
 ## Local API
 
-All routes require an authenticated loopback session with the operator work policy. The Agent listener denies access. Responses use `Cache-Control: no-store`. Stale versions return `409`. Missing targets and capacity limits return `422`.
+All routes require an authenticated loopback session. Administrators and technicians can manage tickets. Only administrators can read or change automation settings. The Agent listener denies access. Responses use `Cache-Control: no-store`. Stale versions return `409`. Missing targets and capacity limits return `422`.
 
 - `GET /api/admin/tickets` accepts `q`, `status`, `priority`, `overdue`, `offset` and `limit` (maximum 50). Status codes are `open`, `inProgress`, `waiting`, `resolved` and `closed`.
+- Add `queue=all`, `mine`, `unassigned`, `overdue`, `atRisk`, `assigned` or `high` to request workspace counts in `notices` and timing information in `items[].sla` for tickets with a clock. Omitting `queue` keeps the original response shape.
+- `GET /api/admin/tickets/automation` returns the complete policy. To update it, send the same fields with the current `version` to `PUT /api/admin/tickets/automation`. A stale policy returns `409`. Core audits changes under `ticket.policy`. The current Desktop requests this action with `X-SentinelAI-Audit-Tickets: 1` alongside the existing audit and operations catalog headers.
 - `GET /api/admin/tickets/{id}` returns the ticket and associated records. The existing `caseId`, `createdBy` and `owner` fields identify the ticket, reporter and assignee.
 - `POST /api/admin/tickets` accepts a client-generated `caseId` and a `case` object. `PUT /api/admin/tickets/{id}` accepts `expectedVersion` and the edited `case`. The optional `case.ticket` object carries priority, description, tags and due time. For example, a case object can contain the following fields.
 
