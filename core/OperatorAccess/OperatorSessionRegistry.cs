@@ -1,3 +1,5 @@
+using SentinelAI.Contracts.OperatorAccess;
+
 namespace SentinelAI.Core.OperatorAccess;
 
 internal sealed record OperatorSession(Guid SessionId, Guid AccountId, long SecurityVersion, DateTimeOffset ExpiresUtc)
@@ -52,6 +54,38 @@ internal sealed class OperatorSessionRegistry(TimeProvider time)
         }
     }
 
+    internal bool IsRecent(Guid sessionId)
+    {
+        lock (_gate)
+        {
+            return _sessions.TryGetValue(sessionId, out var entry) &&
+                time.GetElapsedTime(entry.Issued, time.GetTimestamp()) < TimeSpan.FromMinutes(5);
+        }
+    }
+
+    internal IReadOnlyList<OperatorSessionInfo> List(Guid accountId, long version, Guid current)
+    {
+        lock (_gate)
+        {
+            RemoveExpired(time.GetTimestamp());
+            return _sessions.Values.Where(e => e.Session.AccountId == accountId && e.Session.SecurityVersion == version)
+                .OrderByDescending(e => e.Issued)
+                .Select(e => new OperatorSessionInfo(e.Reference, e.Session.ExpiresUtc - Lifetime,
+                    e.Session.ExpiresUtc, e.Session.SessionId == current)).ToArray();
+        }
+    }
+
+    internal bool RevokeOther(Guid accountId, long version, Guid current, Guid reference)
+    {
+        lock (_gate)
+        {
+            RemoveExpired(time.GetTimestamp());
+            var target = _sessions.Values.SingleOrDefault(e => e.Reference == reference &&
+                e.Session.AccountId == accountId && e.Session.SecurityVersion == version && e.Session.SessionId != current);
+            return target is not null && _sessions.Remove(target.Session.SessionId);
+        }
+    }
+
     public int CountActive(Guid accountId, long securityVersion)
     {
         lock (_gate)
@@ -101,5 +135,9 @@ internal sealed class OperatorSessionRegistry(TimeProvider time)
         }
     }
 
-    private sealed record Entry(OperatorSession Session, long Issued);
+    private sealed record Entry(OperatorSession Session, long Issued)
+    {
+        // List and revoke by an opaque reference separate from the bearer session claim.
+        public Guid Reference { get; } = Guid.NewGuid();
+    }
 }

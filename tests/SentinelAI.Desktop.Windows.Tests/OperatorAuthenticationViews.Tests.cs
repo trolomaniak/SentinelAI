@@ -5,6 +5,7 @@ using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using SentinelAI.Contracts.OperatorAccess;
 using SentinelAI.Desktop;
 using SentinelAI.Desktop.Foundation;
 using SentinelAI.Desktop.Views;
@@ -126,6 +127,15 @@ internal static partial class Program
             Ensure(!OperatorAuthControl<Expander>(deviceView, "AddComputersExpander").IsVisible && enrollmentClient.OptionsCalls == 0,
                 "Desktop exposed or queried administrator computer enrollment in a restricted session.");
 
+            Ensure(OperatorAuthControl<Button>(view, "MySessions").IsVisible, "The session menu was hidden.");
+            var security = new SessionSecurityWindow(auth, client) { Owner = window };
+            security.Show();
+            await FlushAsync();
+            Ensure(OperatorAuthControl<ItemsControl>(security, "SessionList").Items.Count == 1 &&
+                !OperatorAuthControl<Button>(security, "RotateRecoveryCodes").IsEnabled,
+                "The security window lost its session or allowed stale recovery-code replacement.");
+            security.Close();
+            await FlushAsync();
             await InvokeOperatorAuthAsync(window, view, "SignOutButton");
             Ensure(!workspace.IsVisible && !nav.IsEnabled && client.RevocationCalls == 1 && auth.Role is null,
                 "Native sign-out retained operator authorization or skipped Core revocation.");
@@ -151,7 +161,7 @@ internal static partial class Program
         await FlushAsync();
     }
 
-    private sealed class NativeOperatorAuthenticationClient(OperatorRole role, MfaChallengeMode mode) : IAuthenticationClient
+    private sealed class NativeOperatorAuthenticationClient(OperatorRole role, MfaChallengeMode mode) : IAuthenticationClient, ISessionSecurityClient
     {
         public const string Username = "synthetic-operator-with-a-long-local-username-for-testing-the-session-header";
         public const string Secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSA";
@@ -172,6 +182,20 @@ internal static partial class Program
             SawExpectedCode = code.Span.SequenceEqual("12345678");
             return Task.FromResult(new AuthenticationResult(AuthenticationOutcome.Authenticated, Username, role));
         }
+
+        public Task<ComputerEnrollmentResult<OperatorSessionList>> ReadSessionsAsync(CancellationToken token)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return Task.FromResult(new ComputerEnrollmentResult<OperatorSessionList>(ComputerEnrollmentOutcome.Success,
+                new(1, true, false, [new(Guid.NewGuid(), now.AddMinutes(-6), now.AddMinutes(9), true)])));
+        }
+
+        public Task<ComputerEnrollmentOutcome> RevokeSessionAsync(Guid reference, CancellationToken token) =>
+            throw new InvalidOperationException();
+        public Task<ComputerEnrollmentOutcome> RevokeAllAsync(long version, CancellationToken token) =>
+            throw new InvalidOperationException();
+        public Task<ComputerEnrollmentResult<OperatorRecoverySet>> ReplaceCodesAsync(long version, CancellationToken token) =>
+            throw new InvalidOperationException();
 
         public Task<SessionResult> ValidateSessionAsync(CancellationToken token) =>
             Task.FromResult(new SessionResult(SessionStatus.Authenticated, Username, role));

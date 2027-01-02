@@ -158,8 +158,13 @@
                 <TextBlock Text="{Binding RoleName}" Foreground="{DynamicResource SecondaryTextBrush}"
                            AutomationProperties.AutomationId="OperatorRoleText" />
             </StackPanel>
-            <Button Grid.Column="1" Content="{loc:T 'Sign out'}" Click="OnSignOut" Margin="12,0,0,0"
-                    VerticalAlignment="Center" AutomationProperties.AutomationId="SignOutButton" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                <Button Content="{loc:T 'Sessions'}" Click="OnSessions" Margin="4,0,0,0"
+                        Visibility="{Binding HasSessionSecurity, Converter={StaticResource AuthenticationVisibility}}"
+                        AutomationProperties.AutomationId="MySessions" />
+                <Button Content="{loc:T 'Sign out'}" Click="OnSignOut" Margin="8,0,0,0"
+                        AutomationProperties.AutomationId="SignOutButton" />
+            </StackPanel>
         </Grid>
     </Grid>
 </UserControl>

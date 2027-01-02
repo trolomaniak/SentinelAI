@@ -112,6 +112,8 @@ internal static class OperatorAuditEndpoints
             policy.Count == 1 && policy[0] == "1";
         var includeOperations = includeExtended && context.Request.Headers.TryGetValue(AuditContract.OperationsCatalogHeader, out var operations) &&
             operations.Count == 1 && operations[0] == AuditContract.OperationsCatalog;
+        var includeRecovery = context.Request.Headers.TryGetValue(AuditContract.RecoveryHeader, out var recovery) &&
+            recovery.Count == 1 && recovery[0] == "1";
         var includeTickets = includeOperations && context.Request.Headers.TryGetValue(AuditContract.TicketPolicyHeader, out var tickets) &&
             tickets.Count == 1 && tickets[0] == "1";
         var query = context.Request.Query;
@@ -136,12 +138,13 @@ internal static class OperatorAuditEndpoints
         if (query.TryGetValue("action", out var rawAction))
         {
             action = rawAction[0];
-            if (!AuditContract.IsAction(action) || !includeTickets && action == "ticket.policy" ||
+            if (!AuditContract.IsAction(action) || !includeRecovery && action == "operator.recovery.rotate" ||
+                !includeTickets && action == "ticket.policy" ||
                 !includePolicy && action == "risk.policy" || !includeExtended && AuditContract.IsExtendedAction(action!) ||
                 !includeOperations && AuditContract.IsOperationsAction(action!)) return Results.BadRequest();
         }
 
-        return Results.Ok(await audit.ReadAsync(limit, before, action, token, includeExtended, includeOperations, includePolicy, includeTickets));
+        return Results.Ok(await audit.ReadAsync(limit, before, action, token, includeExtended, includeOperations, includePolicy, includeTickets, includeRecovery));
     }
 
     private static bool IsAuditStorageFailure(Exception exception) =>

@@ -12,7 +12,7 @@ using SentinelAI.Core.Persistence;
 
 namespace SentinelAI.Core.OperatorAccess;
 
-internal static class OperatorAccessEndpoints
+internal static partial class OperatorAccessEndpoints
 {
     internal const string ReadPolicy = "operator-read";
     internal const string WorkPolicy = "operator-response";
@@ -43,11 +43,21 @@ internal static class OperatorAccessEndpoints
             role = user.FindFirstValue(ClaimTypes.Role)
         })).RequireAuthorization(ReadPolicy);
 
+        MapSessionSecurity(app);
         var accounts = app.MapGroup(AccountRoute).RequireAuthorization();
+        accounts.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            if (HttpMethods.IsGet(http.Request.Method) || http.GetEndpoint()?.Metadata.GetMetadata<RequireRecentSignIn>() is null)
+                return await next(context);
+            var sessions = http.RequestServices.GetRequiredService<OperatorSessionRegistry>();
+            return TryReadIdentity(http.User, out var current, out _, out _) && sessions.IsRecent(current)
+                ? await next(context) : Results.StatusCode(StatusCodes.Status428PreconditionRequired);
+        });
         accounts.MapGet("", async (OperatorAccountStore store, OperatorSessionRegistry sessions, CancellationToken token) =>
             Results.Ok(new OperatorAccountList((await store.ListAsync(token)).Select(account => ToSummary(account, sessions)).ToArray())));
 
-        accounts.MapPost("", CreateAccountAsync).WithAudit("operator.create", "operator")
+        accounts.MapPost("", CreateAccountAsync).WithMetadata(new RequireRecentSignIn()).WithAudit("operator.create", "operator")
             .WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
         accounts.MapPut("/{accountId:guid}", (Guid accountId, OperatorAccountUpdate? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
@@ -57,9 +67,9 @@ internal static class OperatorAccessEndpoints
                 return Task.FromResult(Results.BadRequest());
             return ChangeAccountAsync(accountId, user, sessions, challenges,
                 actor => store.UpdateAsync(accountId, request.ExpectedVersion, request.Role!, enabled, token, actor, request.DisplayName));
-        }).WithAudit("operator.access", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
+        }).WithMetadata(new RequireRecentSignIn()).WithAudit("operator.access", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
 
-        accounts.MapPost("/{accountId:guid}/password", ResetPasswordAsync).WithAudit("operator.password", "operator", "accountId")
+        accounts.MapPost("/{accountId:guid}/password", ResetPasswordAsync).WithMetadata(new RequireRecentSignIn()).WithAudit("operator.password", "operator", "accountId")
             .WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
         accounts.MapPost("/{accountId:guid}/mfa/reset", (Guid accountId, OperatorAccountAction? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
@@ -67,7 +77,7 @@ internal static class OperatorAccessEndpoints
             if (request is not { ExpectedVersion: > 0 }) return Task.FromResult(Results.BadRequest());
             return ChangeAccountAsync(accountId, user, sessions, challenges,
                 actor => store.ResetMfaAsync(accountId, request.ExpectedVersion, token, actor));
-        }).WithAudit("operator.mfa.reset", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
+        }).WithMetadata(new RequireRecentSignIn()).WithAudit("operator.mfa.reset", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
         accounts.MapPost("/{accountId:guid}/sessions/revoke", (Guid accountId, OperatorAccountAction? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
         {

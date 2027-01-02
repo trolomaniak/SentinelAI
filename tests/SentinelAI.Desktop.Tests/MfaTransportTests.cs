@@ -20,6 +20,7 @@ internal static class MfaTransportTests
     public static async Task<int> RunAsync()
     {
         _assertions = 0;
+        await VerifySessionSecurityAsync();
         await VerifyPasswordChangeAsync();
         await VerifyWithRoleAsync();
         await EnrollAsync();
@@ -28,6 +29,46 @@ internal static class MfaTransportTests
         await RevokeWithoutRetainingAsync();
         Console.WriteLine($"Desktop MFA transport: {_assertions} assertions passed.");
         return _assertions;
+    }
+
+    private static async Task VerifySessionSecurityAsync()
+    {
+        var clock = new TestClock();
+        var trust = new TestTrust();
+        var current = new { reference = Guid.NewGuid(), issuedUtc = clock.Now, expiresUtc = clock.Now.AddMinutes(15), current = true };
+        var other = current with { reference = Guid.NewGuid(), current = false };
+        var items = new[] { current, other };
+        var codes = RecoveryFixture;
+        using var handler = new Handler((request, _) => Task.FromResult(request.Uri.AbsolutePath switch
+        {
+            "/api/auth/login" => Token(FirstToken),
+            "/api/admin/me" => Json(HttpStatusCode.OK, new { username = "operator", role = "reader" }),
+            "/api/auth/sessions" => Json(HttpStatusCode.OK, new { version = 1, mfaConfigured = true, recent = true, items }),
+            "/api/auth/sessions/recovery-codes" => Json(HttpStatusCode.OK, new { recoveryCodes = codes }),
+            "/api/auth/sessions/revoke-all" => new HttpResponseMessage(HttpStatusCode.NoContent),
+            var path when path == $"/api/auth/sessions/{other.reference:D}/revoke" => new HttpResponseMessage(HttpStatusCode.NoContent),
+            _ => throw new InvalidOperationException("Unexpected security route.")
+        }));
+        using var client = new HttpAuthenticationClient(trust, handler, timeProvider: clock);
+        await client.SignInAsync("operator", Password.AsMemory(), default);
+        var page = await client.ReadSessionsAsync(default);
+        Check(page.Value is { Items.Count: 2, MfaConfigured: true, Recent: true } && handler.Last?.Authorization == "Bearer " + FirstToken,
+            "The authenticated reader could not list sessions.");
+        items = [current, current];
+        Check((await client.ReadSessionsAsync(default)).Outcome == ComputerEnrollmentOutcome.InvalidResponse,
+            "The session list accepted a duplicate reference.");
+        Check(await client.RevokeSessionAsync(other.reference, default) == ComputerEnrollmentOutcome.Success &&
+            handler.Last?.Method == HttpMethod.Post, "Session revocation did not use its opaque reference.");
+        var replacement = await client.ReplaceCodesAsync(1, default);
+        Check(replacement.Value?.RecoveryCodes.SequenceEqual(codes) == true &&
+            !replacement.ToString().Contains(codes[0], StringComparison.Ordinal), "Invalid or unredacted recovery response.");
+        codes = [.. RecoveryFixture.Skip(1), RecoveryFixture[1]];
+        Check((await client.ReplaceCodesAsync(1, default)).Outcome == ComputerEnrollmentOutcome.InvalidResponse,
+            "The client accepted a repeated recovery code.");
+        trust.Allowed = false;
+        var count = handler.Count;
+        Check(await client.RevokeAllAsync(1, default) == ComputerEnrollmentOutcome.UntrustedConnection && count == handler.Count,
+            "Revocation left the client after trust failed.");
     }
 
     private static async Task VerifyPasswordChangeAsync()

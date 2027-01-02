@@ -365,6 +365,7 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
                 _requiresRefresh = reading || result.Outcome is ComputerEnrollmentOutcome.Conflict or ComputerEnrollmentOutcome.NotFound;
                 StatusText = result.Outcome switch
                 {
+                    ComputerEnrollmentOutcome.RecentSignInRequired => T("Sign out and sign in again before making this security change."),
                     ComputerEnrollmentOutcome.Forbidden => T("Your account is not permitted to make this request."),
                     ComputerEnrollmentOutcome.Rejected => T("Core rejected the account change. Check the values and try again."),
                     ComputerEnrollmentOutcome.Conflict => T("The account changed or the username is already in use. Refresh the list."),

@@ -65,6 +65,8 @@ public sealed class AuthenticationViewModel : INotifyPropertyChanged, IDisposabl
     public string StatusText { get { lock (_gate) return _statusText; } }
     public string ErrorText { get { lock (_gate) return _errorText; } }
     public bool IsBusy { get { lock (_gate) return _isBusy; } }
+    public bool HasSessionSecurity => _authentication is ISessionSecurityClient;
+    public ISessionSecurityClient? SessionSecurity => IsSignedIn ? _authentication as ISessionSecurityClient : null;
     public bool IsSignedIn { get { lock (_gate) return _state == AuthenticationState.SignedIn; } }
     public bool RequiresElevation { get { lock (_gate) return !_disposed && _state == AuthenticationState.PermissionRequired; } }
     public bool CanSignIn

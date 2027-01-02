@@ -36,6 +36,7 @@ internal static class AuditPresentation
         "operator.create" => T("Create operator account"),
         "operator.access" => T("Change operator access"),
         "operator.password" => T("Reset operator password"),
+        "operator.recovery.rotate" => T("Replace recovery codes"),
         "operator.mfa.reset" => T("Reset operator MFA"),
         "operator.sessions.revoke" => T("Revoke operator sessions"),
         "enrollment.issue" => T("Issue enrollment codes"),

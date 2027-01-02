@@ -96,6 +96,12 @@ public partial class AuthenticationView : UserControl
         MfaCodeInput.Clear();
     }
 
+    private void OnSessions(object sender, RoutedEventArgs e)
+    {
+        if (_model is { SessionSecurity: { } client } model)
+            new SessionSecurityWindow(model, client) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
     private async void OnSignOut(object sender, RoutedEventArgs e)
     {
         ClearInputs();

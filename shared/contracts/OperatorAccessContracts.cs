@@ -85,3 +85,10 @@ public sealed record OperatorMfaSubmission(Guid ChallengeId, string? Code)
 {
     public override string ToString() => nameof(OperatorMfaSubmission);
 }
+
+public sealed record OperatorSessionInfo(Guid Reference, DateTimeOffset IssuedUtc, DateTimeOffset ExpiresUtc, bool Current);
+public sealed record OperatorSessionList(long Version, bool MfaConfigured, bool Recent, IReadOnlyList<OperatorSessionInfo> Items);
+public sealed record OperatorRecoverySet(IReadOnlyList<string> RecoveryCodes)
+{
+    public override string ToString() => nameof(OperatorRecoverySet);
+}

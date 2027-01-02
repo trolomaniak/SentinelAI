@@ -9,6 +9,7 @@ public static class AuditContract
     public const int MaximumEntries = 20_000;
     public const int MaximumAuthenticationAttemptsWithoutSession = 1_000;
     public const int MaximumDiagnosticBytes = 256 * 1024;
+    public const string RecoveryHeader = "X-SentinelAI-Audit-Recovery";
     public const string TicketPolicyHeader = "X-SentinelAI-Audit-Tickets";
     public const string PolicyCatalogHeader = "X-SentinelAI-Audit-Policy";
     public const string CatalogHeader = "X-SentinelAI-Audit-Catalog";
@@ -19,7 +20,7 @@ public static class AuditContract
     public static IReadOnlyList<string> Actions { get; } = Array.AsReadOnly(new[]
     {
         "auth.login", "auth.mfa", "auth.logout",
-        "operator.create", "operator.access", "operator.password", "operator.mfa.reset", "operator.sessions.revoke",
+        "operator.create", "operator.access", "operator.password", "operator.mfa.reset", "operator.recovery.rotate", "operator.sessions.revoke",
         "enrollment.issue", "enrollment.revoke", "enrollment.legacy.issue", "device.retire",
         "alert.status", "alert.explanation",
         "ticket.policy", "case.create", "case.edit", "case.task.create", "case.task.edit", "case.comment", "case.links", "case.verify", "case.defender",

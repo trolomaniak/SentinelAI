@@ -69,6 +69,31 @@ internal sealed partial class OperatorAccountStore
         return next;
     }
 
+    internal async Task<bool> RotateRecoveryCodesAsync(Guid id, long securityVersion, long expectedVersion,
+        IReadOnlyList<OperatorRecoveryCode> codes, CancellationToken token)
+    {
+        if (codes.Count != OperatorMfa.RecoveryCodeCount || codes.Any(item => item.Hash.Length != RecoveryHashLength) ||
+            codes.Select(item => Convert.ToHexString(item.Hash)).Distinct(StringComparer.Ordinal).Count() != codes.Count)
+            return false;
+        await using var db = await OpenAsync(token);
+        using var tx = db.BeginTransaction(deferred: false);
+        var account = await ReadAsync(db, tx, id, token);
+        if (account is not { Enabled: true, ProtectedTotpSecret: not null } || account.SecurityVersion != securityVersion ||
+            account.Version != expectedVersion || account.Version == long.MaxValue) return false;
+
+        await DeleteRecoveryCodesAsync(db, tx, id, token);
+        foreach (var item in codes)
+        {
+            await using var insert = Command(db, tx,
+                "INSERT INTO OperatorRecoveryCodes (AccountId, CodeHash) VALUES ($id, $hash);",
+                ("$id", id.ToString("D")), ("$hash", item.Hash));
+            await insert.ExecuteNonQueryAsync(token);
+        }
+        await SaveAsync(db, tx, account with { Version = account.Version + 1 }, token);
+        tx.Commit();
+        return true;
+    }
+
     internal async Task<bool> TryAcceptTotpAsync(Guid id, long expectedSecurityVersion, long step,
         CancellationToken cancellationToken = default)
     {
