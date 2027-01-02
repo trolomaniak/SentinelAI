@@ -61,7 +61,11 @@ internal static class OperationsPresentation
 
     private static string CaseStatus(string? status) => status switch
     {
-        "open" => T("Open"), "inProgress" => T("In progress"), "closed" => T("Closed"), _ => T("Unknown")
+        // Preview the three statuses understood by the external ticket.create.v1 adapter.
+        "open" => T("Open"),
+        "inProgress" or "waiting" or "resolved" => T("In progress"),
+        "closed" => T("Closed"),
+        _ => T("Unknown")
     };
 
     private static string EvidenceState(string state) => state switch

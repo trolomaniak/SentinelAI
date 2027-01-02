@@ -13,7 +13,7 @@ See the [product overview](PRODUCT.md), [pilot scope](MVP.md), [acceptance check
 ## Technical guides
 
 - [Setup](SETUP.md), [architecture](ARCHITECTURE.md), [security model](SECURITY.md) and [operator access](OPERATOR-ACCESS.md)
-- [Desktop](desktop/README.md), [monitoring coverage](MONITORING-COVERAGE.md), [event collection](SECURITY-EVENTS.md) and [reporting](REPORTING.md)
+- [Desktop](desktop/README.md), [internal tickets](RESPONSE-CASES.md), [monitoring coverage](MONITORING-COVERAGE.md), [event collection](SECURITY-EVENTS.md) and [reporting](REPORTING.md)
 - [Rules](rules/README.md), [scoring](scoring/README.md), [security profiles](SECURITY-PROFILES.md) and [vulnerability feed](tools/vulnerability-feed/README.md)
 - [Backups](BACKUP-RECOVERY.md), [audit](AUDIT-AND-DIAGNOSTICS.md), [updates](UPDATES.md) and [upgrade notes](LICENSING.md)
 - [Optional AI gateway](cloud/ai-gateway/README.md) and [localization](LOCALIZATION.md)

@@ -131,8 +131,9 @@ internal static class ControlledOperationsTests
                     "/api/admin/fleet" => Json(new FleetPage(new("notOffered", null), new(1, 0, 0, 1, 0, 0), [],
                         [new(DeviceId, "Synthetic PC", new(), null, 0, "reporting", "current", Now, Now, null, false)],
                         1, 0, PageSize, Now)),
-                    "/api/admin/response-cases" => Json(new ResponseCasePage(Today, 0, PageSize, 1,
-                        [new(CaseId, 17, "Synthetic private title", "synthetic-private-owner", Today.AddDays(2), "open", Now, Now, false, 0, 0)])),
+                    "/api/admin/tickets" => Json(new ResponseCasePage(Today, 0, PageSize, 1,
+                        [new(CaseId, 17, "Synthetic private title", "synthetic-private-owner", Today.AddDays(2), "waiting", Now, Now, false, 0, 0,
+                            new("P1", "Synthetic private notes", "private-tag", "12:45"))])),
                     Actions => Json(new ControlledActionPage([], 0, 0, PageSize)),
                     Integration => Json(settings),
                     Deliveries => Json(new TicketDeliveryPage(retained is null ? [] : [retained], retained is null ? 0 : 1, 0, PageSize)),
@@ -176,6 +177,8 @@ internal static class ControlledOperationsTests
         Check(model.CanSendTicket && model.CanRunAction && model.TicketPolicyVersion == Settings.Version &&
             model.TicketPreview.Contains(Origin, StringComparison.Ordinal) && model.TicketPreview.Contains(CaseId.ToString("D"), StringComparison.Ordinal) &&
             model.TicketPreview.Contains(Today.AddDays(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
+            model.TicketPreview.Contains("Case status In progress", StringComparison.Ordinal) &&
+            !model.TicketPreview.Contains("private-tag", StringComparison.Ordinal) &&
             !model.TicketPreview.Contains("Synthetic private", StringComparison.Ordinal) &&
             !model.TicketPreview.Contains("synthetic-private-owner", StringComparison.Ordinal) && handler.Requests.Count == 5,
             "Reviewing a selected case disclosed private details or sent it before an explicit request.");

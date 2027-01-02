@@ -9,7 +9,7 @@ using SentinelAI.Desktop.Foundation;
 internal static class ResponseCasesTests
 {
     private const string Token = "synthetic-response-cases-token";
-    private const string Route = "/api/admin/response-cases";
+    private const string Route = "/api/admin/tickets";
     private static readonly Guid CaseId = Guid.Parse("e4e141e8-0ee1-40c0-83c5-80462dddfe1a");
     private static readonly Guid TaskId = Guid.Parse("b0b0aed6-1542-443c-ad5a-08af471568d8");
     private static readonly Guid EndpointId = Guid.Parse("af6e8fe4-a305-44fb-aa5c-f9d2a7f8955d");
@@ -63,6 +63,26 @@ internal static class ResponseCasesTests
         var list = handler.Requests.Single();
         Ensure(list.Path == Route + "?offset=0&limit=25&q=Dow%C3%B3d%20%26%20%25&status=open&overdue=true" && list.Trusted && list.Bearer == Token,
             "The case list query was not encoded, trusted and authenticated.");
+
+        var fields = new TicketFields("P1", "Hardware review", "network, urgent", "11:30");
+        var waiting = detail.Case with { Status = "waiting", Ticket = fields };
+        handler.Reply = JsonSerializer.Serialize(new ResponseCasePage(Today, 0, 25, 1, [waiting]), Wire);
+        var tickets = await client.GetResponseCasesAsync(new(Status: "waiting", Priority: "P1"), default);
+        Ensure(tickets.Value?.Items.Single() == waiting && handler.Requests.Last().Path.EndsWith("&status=waiting&priority=P1", StringComparison.Ordinal),
+            "The Desktop ticket list lost a priority filter or ticket fields.");
+        var revision = new TicketRevision(1, Now, "admin", new("created",
+            new("Hardware review", "Analyst", Today, "waiting", fields)));
+        var history = new TicketHistory(CaseId, 2, [revision], false);
+        handler.Reply = JsonSerializer.Serialize(history, Wire);
+        var past = await client.GetTicketHistoryAsync(CaseId, 2, default);
+        Ensure(past.Value?.Items.Single() == revision && handler.Requests.Last().Path == $"{Route}/{CaseId:D}/history?before=2",
+            "The authenticated history request lost its cursor or ticket snapshot.");
+        handler.Reply = JsonSerializer.Serialize(history with { CaseId = TaskId }, Wire);
+        Ensure((await client.GetTicketHistoryAsync(CaseId, 2, default)).Outcome == ResponseCasesOutcome.InvalidResponse,
+            "Desktop accepted history from another ticket.");
+        handler.Reply = JsonSerializer.Serialize(history, Wire);
+        Ensure((await client.GetTicketHistoryAsync(CaseId, null, default)).Outcome == ResponseCasesOutcome.InvalidResponse,
+            "Desktop accepted a missing latest revision.");
 
         handler.Reply = JsonSerializer.Serialize(detail, Wire);
         var response = await client.GetResponseCaseAsync(CaseId, default);
@@ -155,9 +175,10 @@ internal static class ResponseCasesTests
         await vm.RefreshAsync();
         vm.Query = "  Dowód  ";
         vm.FilterStatus = "open";
+        vm.FilterPriority = "P2";
         vm.OverdueOnly = true;
         await vm.ApplyFiltersAsync();
-        Ensure(fake.Query is { Query: "Dowód", Status: "open", OverdueOnly: true, Offset: 0 } && vm.CanNext &&
+        Ensure(fake.Query is { Query: "Dowód", Status: "open", Priority: "P2", OverdueOnly: true, Offset: 0 } && vm.CanNext &&
                vm.Cases[0].DueText.Contains("overdue tasks", StringComparison.Ordinal), "Case filters or derived overdue details were lost.");
         await vm.NextAsync();
         Ensure(fake.Query?.Offset == 25 && vm.CanPrevious && !vm.CanNext, "List navigation did not advance one bounded page.");
@@ -167,11 +188,20 @@ internal static class ResponseCasesTests
         vm.BeginCreate();
         vm.CaseTitle = "  Exercise evidence review  ";
         vm.CaseOwner = " Operations ";
+        vm.Description = "Test ticket";
+        vm.Priority = "P1";
+        vm.Tags = "review, review";
+        vm.CaseStatus = "waiting";
+        await vm.SaveCaseAsync();
+        Ensure(fake.Created.Count == 0, "A duplicate tag escaped validation.");
+        vm.Tags = "review, patch";
+        vm.DueTime = "10:00";
         vm.CaseDueDate = Today.ToDateTime(TimeOnly.MinValue);
         fake.WriteAnswer = ResponseCasesOutcome.Unavailable;
         await vm.SaveCaseAsync();
         var attempt = fake.Created.Single();
-        Ensure(attempt is { CaseId: var id, Case: { Title: "Exercise evidence review", Owner: "Operations", DueDate: var due } } &&
+        Ensure(attempt is { CaseId: var id, Case: { Title: "Exercise evidence review", Owner: "Operations", DueDate: var due, Status: "waiting",
+                   Ticket: { Priority: "P1", Tags: "review, patch", Description: "Test ticket", DueTimeUtc: "10:00" } } } &&
                id != Guid.Empty && due == Today && vm.IsCreating && vm.CanSaveCase && !vm.CanEditCaseFields, "The creation draft was not preserved for retry.");
         vm.CaseTitle = "Changed after the network error";
         fake.WriteAnswer = ResponseCasesOutcome.Success;
@@ -182,6 +212,8 @@ internal static class ResponseCasesTests
         await vm.OpenCaseAsync(CaseId);
         Ensure(vm.LinkKinds.Count == 3 && vm.Links.Single().Link.TargetId == EndpointId && vm.Detail?.Defender?.EndpointId == EndpointId,
             "Direct case navigation omitted its links or Defender evidence.");
+        await vm.LoadHistoryAsync();
+        Ensure(vm.History.Single().Contains("Ticket note", StringComparison.Ordinal), "Ticket history was not displayed.");
         vm.BeginEditCase();
         vm.CaseTitle = "My unsaved title";
         fake.WriteAnswer = ResponseCasesOutcome.Conflict;
@@ -195,7 +227,7 @@ internal static class ResponseCasesTests
         Ensure(vm is { NeedsReload: false, CanSaveCase: true, CaseTitle: "My unsaved title" }, "Reload lost the administrator's changes.");
         fake.WriteAnswer = ResponseCasesOutcome.Success;
         await vm.SaveCaseAsync();
-        Ensure(fake.Updates.Last().ExpectedVersion == 3 && vm.Detail?.Case.Version == 4 && !vm.IsEditingCase,
+        Ensure(vm.History.Count == 0 && fake.Updates.Last().ExpectedVersion == 3 && vm.Detail?.Case.Version == 4 && !vm.IsEditingCase,
             "A reviewed draft was not saved against the reloaded version.");
 
         vm.BeginTask();
@@ -220,7 +252,7 @@ internal static class ResponseCasesTests
         vm.CloseDetail();
         await vm.RefreshAsync();
         Ensure(vm.ShowsList && vm.Detail is null && !ReferenceEquals(oldList, vm.Cases) &&
-               fake.Query is { Query: "Dowód", Status: "open", OverdueOnly: true, Offset: 0 },
+               fake.Query is { Query: "Dowód", Status: "open", Priority: "P2", OverdueOnly: true, Offset: 0 },
             "Returning from case detail failed to reload the first page with the applied filters.");
         vm.FilterStatus = vm.FilterStatuses[0].Code;
         await vm.ApplyFiltersAsync();
@@ -430,6 +462,10 @@ internal static class ResponseCasesTests
         internal List<(Guid? TaskId, ResponseTaskWrite Write)> Tasks { get; } = [];
         internal List<ResponseCommentWrite> Comments { get; } = [];
         internal List<ResponseLinkWrite> Links { get; } = [];
+
+        public Task<ResponseCasesResult<TicketHistory>> GetTicketHistoryAsync(Guid caseId, long? before, CancellationToken token) =>
+            Task.FromResult(new ResponseCasesResult<TicketHistory>(ResponseCasesOutcome.Success,
+                new(caseId, ReadVersion, [new(ReadVersion, Now, "admin", new("comment", TargetId: TaskId, Text: "Ticket note"))], false)));
 
         public Task<ResponseCasesResult<ResponseCasePage>> GetResponseCasesAsync(ResponseCasesQuery query, CancellationToken cancellationToken)
         {

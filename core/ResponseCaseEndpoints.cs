@@ -14,6 +14,7 @@ namespace SentinelAI.Core;
 
 internal static class ResponseCaseEndpoints
 {
+    internal const string TicketRoute = "/api/admin/tickets";
     internal const string Route = "/api/admin/response-cases";
     private static readonly JsonSerializerOptions InputJson = new(JsonSerializerDefaults.Web)
     {
@@ -28,12 +29,51 @@ internal static class ResponseCaseEndpoints
 
     internal static void MapResponseCaseEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Route).RequireAuthorization(OperatorAccessEndpoints.WorkPolicy);
+        MapWorkspace(app, legacy: true);
+        MapWorkspace(app, legacy: false);
+    }
+
+    private static void MapWorkspace(WebApplication app, bool legacy)
+    {
+        var group = app.MapGroup(legacy ? Route : TicketRoute).RequireAuthorization(OperatorAccessEndpoints.WorkPolicy);
+        if (legacy)
+        {
+            group.AddEndpointFilter(async (context, next) =>
+            {
+                var result = await next(context);
+                return (result as IValueHttpResult)?.Value switch
+                {
+                    ResponseCaseDetail detail => Results.Ok(LegacyDetail(detail)),
+                    ResponseCaseVerificationWorkspace workspace =>
+                        Results.Ok(workspace with { Detail = LegacyDetail(workspace.Detail) }),
+                    _ => result
+                };
+            });
+        }
+        else
+        {
+            group.MapGet("/{caseId:guid}/history", async (Guid caseId, HttpContext context,
+                ResponseCaseStore cases, CancellationToken token) =>
+            {
+                var query = context.Request.Query;
+                long? before = null;
+                if (caseId == Guid.Empty) return Results.BadRequest();
+                if (query.Count != 0)
+                {
+                    if (query.Count != 1 || !query.TryGetValue("before", out var value) || value.Count != 1 ||
+                        !long.TryParse(value[0], NumberStyles.None, CultureInfo.InvariantCulture, out var version) ||
+                        version < 1) return Results.BadRequest();
+                    before = version;
+                }
+                return await ReadAsync(app.Logger, () => cases.HistoryAsync(caseId, before, token));
+            });
+        }
         group.MapGet("", async (HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
         {
-            if (!TryReadQuery(context.Request.Query, out var query)) return Results.BadRequest();
+            if (!TryReadQuery(context.Request.Query, out var query) ||
+                legacy && (query.Priority is not null || query.Status is "waiting" or "resolved")) return Results.BadRequest();
             return await ReadAsync(app.Logger, () => cases.ListAsync(query.Search, query.Status, query.Overdue,
-                query.Offset, query.Limit, cancellationToken));
+                query.Offset, query.Limit, cancellationToken, legacy, query.Priority));
         });
         group.MapGet("/{caseId:guid}", async (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
         {
@@ -43,10 +83,10 @@ internal static class ResponseCaseEndpoints
 
         var requestLimit = new RequestSizeLimitAttribute(ResponseCaseContract.MaximumRequestBytes);
         group.MapPost("", (HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
-            WriteAsync<ResponseCaseCreate>(context, app.Logger, (input, actor) => input.CaseId != Guid.Empty && Prepare(input.Case) is { } data
+            WriteAsync<ResponseCaseCreate>(context, app.Logger, (input, actor) => input.CaseId != Guid.Empty && Prepare(input.Case, legacy) is { } data
                 ? cases.CreateAsync(input.CaseId, data, actor, cancellationToken) : null, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.create", "case");
         group.MapPut("/{caseId:guid}", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
-            WriteAsync<ResponseCaseUpdate>(context, app.Logger, (input, actor) => ValidVersion(caseId, input.ExpectedVersion) && Prepare(input.Case) is { } data
+            WriteAsync<ResponseCaseUpdate>(context, app.Logger, (input, actor) => ValidVersion(caseId, input.ExpectedVersion) && Prepare(input.Case, legacy) is { } data
                 ? cases.UpdateAsync(caseId, input.ExpectedVersion, data, actor, cancellationToken) : null, cancellationToken)).WithMetadata(requestLimit).WithAudit("case.edit", "case", "caseId");
 
         group.MapPost("/{caseId:guid}/tasks", (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
@@ -137,13 +177,38 @@ internal static class ResponseCaseEndpoints
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
     };
 
-    private static bool IsStoreError(Exception error) => error is SqliteException or InvalidDataException or FormatException or OverflowException;
+    private static bool IsStoreError(Exception error) => error is SqliteException or JsonException or InvalidDataException or FormatException or OverflowException;
     private static bool ValidVersion(Guid id, long version) => id != Guid.Empty && version is > 0 and < long.MaxValue;
 
-    private static ResponseCaseInput? Prepare(ResponseCaseInput? input) =>
-        input is not null && ResponseCaseContract.IsCaseStatus(input.Status) &&
-        TryReadLabels(input.Title, input.Owner, out var title, out var owner)
-            ? input with { Title = title, Owner = owner } : null;
+    private static ResponseCaseDetail LegacyDetail(ResponseCaseDetail detail)
+    {
+        var item = detail.Case;
+        return detail with
+        {
+            Case = item with
+            {
+                Ticket = null, Status = ResponseCaseContract.LegacyStatus(item.Status),
+                Overdue = item.Status != "closed" && (item.DueDate < detail.Today || detail.Tasks.Any(t => t.Overdue))
+            }
+        };
+    }
+
+    private static ResponseCaseInput? Prepare(ResponseCaseInput? input, bool legacy)
+    {
+        if (input is null || !ResponseCaseContract.IsCaseStatus(input.Status) ||
+            legacy && (input.Ticket is not null || input.Status is "waiting" or "resolved") ||
+            !ResponseCaseContract.ValidTicket(input.Ticket, input.DueDate) ||
+            !TryReadLabels(input.Title, input.Owner, out var title, out var owner)) return null;
+        var ticket = input.Ticket;
+        if (ticket is not null)
+            ticket = ticket with
+            {
+                Description = ticket.Description.ReplaceLineEndings("\n").Trim(),
+                Tags = string.Join(", ", ticket.Tags.Split(',', StringSplitOptions.TrimEntries))
+            };
+        if (!ResponseCaseContract.ValidTicket(ticket, input.DueDate)) return null;
+        return input with { Title = title, Owner = owner, Ticket = ticket };
+    }
 
     private static ResponseTaskInput? Prepare(ResponseTaskInput? input) =>
         input is not null && ResponseCaseContract.IsTaskStatus(input.Status) &&
@@ -167,6 +232,7 @@ internal static class ResponseCaseEndpoints
             switch (key)
             {
                 case "q" when ResponseCaseContract.IsQuery(value): query = query with { Search = value.Trim() }; break;
+                case "priority" when ResponseCaseContract.IsPriority(value): query = query with { Priority = value }; break;
                 case "status" when ResponseCaseContract.IsCaseStatus(value): query = query with { Status = value }; break;
                 case "overdue" when value is "true" or "false": query = query with { Overdue = value == "true" }; break;
                 case "offset" when TryReadNumber(value, 0, ResponseCaseContract.MaximumCases, out var offset): query = query with { Offset = offset }; break;
@@ -180,5 +246,5 @@ internal static class ResponseCaseEndpoints
     private static bool TryReadNumber(string value, int minimum, int maximum, out int parsed) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed >= minimum && parsed <= maximum;
 
-    private readonly record struct CaseQuery(string Search, string? Status, bool Overdue, int Offset, int Limit);
+    private readonly record struct CaseQuery(string Search, string? Status, bool Overdue, int Offset, int Limit, string? Priority = null);
 }

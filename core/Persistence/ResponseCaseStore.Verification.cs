@@ -24,7 +24,7 @@ internal sealed partial class ResponseCaseStore
         await using var connection = await OpenAsync(cancellationToken);
         using var transaction = connection.BeginTransaction(deferred: false);
         var now = time.GetUtcNow();
-        var row = await ReadCaseAsync(connection, transaction, caseId, Today(now), cancellationToken);
+        var row = await ReadCaseAsync(connection, transaction, caseId, now, cancellationToken);
         if (row is null)
             return new(ResponseCaseWriteOutcome.NotFound);
         if (row.Summary.Version != expected)
@@ -47,6 +47,9 @@ internal sealed partial class ResponseCaseStore
             """, ("$case", caseId.ToString("D")), ("$alert", alertId.ToString("D")), ("$now", now.UtcTicks),
             ("$actor", actor), ("$baseline", baseline));
         await write.ExecuteNonQueryAsync(cancellationToken);
+        if (!await RecordAsync(connection, transaction, caseId, row,
+                new(checked(expected + 1), now, actor, new("verification", TargetId: alertId)), cancellationToken))
+            return new(ResponseCaseWriteOutcome.Capacity);
         await SaveDetailsAsync(connection, transaction, caseId, CurrentInput(row.Summary), checked(expected + 1), now,
             cancellationToken);
 
@@ -59,7 +62,7 @@ internal sealed partial class ResponseCaseStore
     private async Task<ResponseCaseVerificationWorkspace?> ReadVerificationAsync(SqliteConnection connection,
         SqliteTransaction transaction, Guid caseId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var detail = await ReadDetailAsync(connection, transaction, caseId, Today(now), cancellationToken);
+        var detail = await ReadDetailAsync(connection, transaction, caseId, now, cancellationToken);
         if (detail is null)
             return null;
 

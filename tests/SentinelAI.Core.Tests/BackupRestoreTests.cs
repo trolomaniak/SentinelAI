@@ -98,7 +98,8 @@ internal static partial class BackupRestoreTests
         var cases = app.Services.GetRequiredService<ResponseCaseStore>();
         var inventories = app.Services.GetRequiredService<InventoryStore>();
         var dueDate = new DateOnly(2099, 6, 15);
-        Check((await cases.UpdateAsync(caseId, 1, new("Review Defender detection", "Responder", dueDate, "inProgress"),
+        Check((await cases.UpdateAsync(caseId, 1, new("Review Defender detection", "Responder", dueDate, "inProgress",
+            new("P2", "Synthetic ticket", "test", "14:30")),
             Administrator)).Outcome == ResponseCaseWriteOutcome.Saved, "Could not enrich the archived Defender case.");
         Check((await cases.WriteTaskAsync(caseId, null, 2, new("Review endpoint history", "Analyst", dueDate, "todo"),
             Administrator)).Outcome == ResponseCaseWriteOutcome.Saved, "Could not add a task to the archived case.");
@@ -205,6 +206,8 @@ internal static partial class BackupRestoreTests
             DELETE FROM ResponseCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCaseComments WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCaseTasks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM TicketHistory WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM TicketFields WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCaseDetails WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM DefenderCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCases WHERE CaseId = '{ArchivedDefenderCaseId:D}';
@@ -267,6 +270,10 @@ internal static partial class BackupRestoreTests
             configureBuilder: builder => { builder.Logging.ClearProviders(); builder.Services.AddSingleton<IBackupKeyProtection>(new TestProtection()); });
         app.Urls.Clear(); app.Urls.Add("http://127.0.0.1:0"); await app.StartAsync(); state = RecoveryServiceState.Running;
         var restoredVerification = await app.Services.GetRequiredService<ResponseCaseStore>().FindVerificationAsync(ArchivedDefenderCaseId, default);
+        var revisions = await app.Services.GetRequiredService<ResponseCaseStore>().HistoryAsync(ArchivedDefenderCaseId, null, default);
+        Check(revisions is { Items.Count: 7 } && revisions.Items[0].Change.Action == "verification" &&
+              revisions.Items[5].Change.Fields?.Ticket?.Priority == "P2" && revisions.Items[6].Change.Action == "created",
+            "Recovery lost the ticket timeline or its imported Defender origin.");
         var archivedCase = archivedVerification.Detail;
         var restoredCase = restoredVerification?.Detail;
         Check(restoredCase is not null && restoredCase.Case == archivedCase.Case && restoredCase.CreatedBy == archivedCase.CreatedBy &&
@@ -532,6 +539,8 @@ internal static partial class BackupRestoreTests
             DROP TABLE ResponseCaseLinks;
             DROP TABLE ResponseCaseComments;
             DROP TABLE ResponseCaseTasks;
+            DROP TABLE TicketHistory;
+            DROP TABLE TicketFields;
             DROP TABLE ResponseCaseDetails;
             """;
         var legacy = Path.Combine(root, "legacy.db");

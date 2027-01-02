@@ -20,7 +20,8 @@ The central computer stores the data and runs the desktop app. Local monitoring,
 | Where is a particular app installed? | Search the [software catalog](Old/docs/SOFTWARE-CATALOG.md) by product or publisher to compare versions across PCs. The catalog covers machine-wide installations. |
 | Which PCs need maintenance? | [Updates and restarts](Old/docs/WINDOWS-MAINTENANCE.md) lists missing Windows updates, recent installation failures, and pending restarts. |
 | Is protection active? | Review [device observations](Old/docs/ENDPOINT-TELEMETRY.md) for BitLocker, antivirus health, and security services. Inspect [Defender detections](Old/docs/DEFENDER-RESPONSE.md) and their timelines. |
-| Did a fix work? | Link a supported alert to a [case](Old/docs/RESPONSE-CASES.md) and [request verification](Old/docs/REMEDIATION-VERIFICATION.md). SentinelAI checks fresh data from that same PC. |
+| Who is handling a finding? | Open an [internal ticket](Old/docs/RESPONSE-CASES.md), assign it to a person or team, set a priority and deadline, and review its history. |
+| Did a fix work? | Link a supported alert to a ticket and [request verification](Old/docs/REMEDIATION-VERIFICATION.md). SentinelAI checks fresh data from that same PC. |
 | What changed over time? | Review [risk history](Old/docs/RISK-HISTORY.md) or save a [standalone HTML report](Old/docs/REPORTING.md) for a date range. |
 
 A PC can be online and still have missing data. For example, a laptop may have checked in a minute ago while its last successful software scan was yesterday. Check the timestamp for the specific item you care about.

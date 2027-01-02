@@ -32,6 +32,22 @@ internal static partial class DefenderDetectionApiTests
             try
             {
                 var token = await LoginAsync(client, username, password);
+                var historyPath = $"/api/admin/tickets/{manual.Case.CaseId:D}/history";
+                using var first = await SendCaseAsync(client, token, HttpMethod.Get, historyPath);
+                var latest = await ReadCaseJsonAsync<TicketHistory>(first);
+                Check(latest.More && latest.Version == manual.Case.Version && latest.Items.Count == ResponseCaseContract.HistoryPageSize &&
+                    latest.Items[0].Change.Fields is { Status: "closed", Ticket.Priority: "P1" } &&
+                    latest.Items.Any(item => item.Change.Fields?.Status == "resolved") &&
+                    latest.Items.Any(item => item.Change is { Action: "unlinked", Text: "endpoint" }),
+                    "Restart lost ticket metadata, revisions or link history.");
+                using var older = await SendCaseAsync(client, token, HttpMethod.Get, historyPath + "?before=" + latest.Items[^1].Version);
+                var previous = await ReadCaseJsonAsync<TicketHistory>(older);
+                var all = latest.Items.Concat(previous.Items).Reverse().ToArray();
+                Check(!previous.More && all.Length == latest.Version && all.Select((entry, i) => entry.Version == i + 1).All(x => x)
+                    && all[0].Change.Action == "created" && all[1].Change.Task?.Status == "todo" &&
+                    all[2].Change is { Task.Status: "done", PreviousTask.Status: "todo" } &&
+                    all[4].Actor == SecondAdministrator && all[4].Change.Action == "comment",
+                    "History skipped, duplicated or misattributed an edit.");
                 foreach (var original in new[] { manual, legacy })
                 {
                     var restored = await ReadCaseAsync(client, token, original.Case.CaseId);
@@ -78,8 +94,12 @@ internal static partial class DefenderDetectionApiTests
                 original.Case.CaseId == id && original.CreatedBy == username && original.Defender is null &&
                 created.All(result => result.Case == original.Case),
                 "Case creation did not normalize metadata or replay one stable identity for concurrent retries.");
-            var second = await ReadCaseWriteAsync(client, token, HttpMethod.Post, CasesPath,
-                new ResponseCaseCreate(Guid.NewGuid(), new("Alpha 100x triage", null, today, "open")));
+            var second = await ReadCaseWriteAsync(client, token, HttpMethod.Post, "/api/admin/tickets",
+                new ResponseCaseCreate(Guid.NewGuid(), new("Alpha 100x triage", null, today, "open",
+                    new("P2", "Synthetic ticket", "test", "23:58"))));
+            Check(second.Case.Overdue && second.CreatedBy == username &&
+                !(await ReadCaseAsync(client, token, second.Case.CaseId)).Case.Overdue,
+                "Precise UTC deadline or legacy day-level deadline was incorrect.");
             var listing = await ReadCasesAsync(client, token, "?status=open&q=ALPHA");
             Check(listing is { Total: 2, Offset: 0, Limit: ResponseCaseContract.DefaultLimit } &&
                 listing.Today == today && listing.Items.Select(row => row.CaseId).Distinct().Count() == 2,
@@ -153,6 +173,8 @@ internal static partial class DefenderDetectionApiTests
         var admin = new AuthenticationHeaderValue("Bearer", token);
         foreach (var (method, route) in new[]
                  {
+                     (HttpMethod.Get, "/api/admin/tickets"), (HttpMethod.Post, "/api/admin/tickets"),
+                     (HttpMethod.Get, $"/api/admin/tickets/{Guid.NewGuid():D}/history"),
                      (HttpMethod.Get, CasesPath), (HttpMethod.Get, path), (HttpMethod.Post, CasesPath),
                      (HttpMethod.Put, path), (HttpMethod.Post, path + "/tasks"), (HttpMethod.Put, path + $"/tasks/{Guid.NewGuid():D}"),
                      (HttpMethod.Post, path + "/comments"), (HttpMethod.Put, path + "/links")
@@ -269,6 +291,28 @@ internal static partial class DefenderDetectionApiTests
         Check(unlinked.Case.Version == version && unlinked.Links.Count == 2 && unlinked.Links.All(item => item.Kind is "alert" or "risk"),
             "Unlinking one target removed unrelated case evidence.");
 
+        var ticketPath = $"/api/admin/tickets/{id:D}";
+        var metadata = new TicketFields("P1", "Check the affected PC", "triage,network", "10:15");
+        var edit = new ResponseCaseInput("Alpha", "Duty team", today, "waiting", metadata);
+        foreach (var invalid in new[] { metadata with { Tags = "a, A" }, metadata with { Priority = "P5" },
+                     metadata with { DueTimeUtc = "25:61" }, metadata with { Tags = "a,,b" } })
+            await ExpectCaseAsync(client, token, HttpMethod.Put, ticketPath, HttpStatusCode.BadRequest,
+                new ResponseCaseUpdate(version, edit with { Ticket = invalid }));
+        var waiting = await ReadCaseWriteAsync(client, token, HttpMethod.Put, ticketPath, new ResponseCaseUpdate(version++, edit));
+        Check(waiting.Case is { Status: "waiting", Ticket: { Tags: "triage, network", Priority: "P1" } },
+            "Ticket fields were not saved or normalized.");
+        var noChange = await ReadCaseWriteAsync(client, token, HttpMethod.Put, ticketPath, new ResponseCaseUpdate(version, edit));
+        Check(noChange.Case.Version == version, "A no-op ticket update advanced history.");
+        using var filtered = await SendCaseAsync(client, token, HttpMethod.Get, "/api/admin/tickets?q=NETWORK&status=waiting&priority=P1");
+        Check((await ReadCaseJsonAsync<ResponseCasePage>(filtered)).Items.Single() == waiting.Case,
+            "Ticket status, priority or tag search did not return the saved ticket.");
+        var projected = await ReadCaseAsync(client, token, id);
+        Check(projected.Case is { Status: "inProgress", Ticket: null }, "Legacy detail leaked a v2-only status or metadata.");
+        var resolved = await ReadCaseWriteAsync(client, token, HttpMethod.Put, ticketPath,
+            new ResponseCaseUpdate(version++, edit with { Status = "resolved" }));
+        Check(resolved.Case.Status == "resolved" &&
+            (await ReadTimelineAsync(client, defenderPath, token, SecondAdministrator)).Alerts.Single() == alert,
+            "Resolving a ticket changed its linked Defender alert.");
         var close = new ResponseCaseInput("Alpha resolved", "First responder", today, "closed");
         await ExpectCaseAsync(client, token, HttpMethod.Put, path, HttpStatusCode.Conflict, new ResponseCaseUpdate(version - 1, close));
         var closed = await ReadCaseWriteAsync(client, token, HttpMethod.Put, path, new ResponseCaseUpdate(version, close));

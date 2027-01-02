@@ -36,7 +36,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged, IDisposable
             new NavigationPage(PageId.VulnerabilityCenter, T("Vulnerability center"), T("Fleet findings, affected computers and update guidance.")),
             new NavigationPage(PageId.WindowsMaintenance, T("Updates and restarts"), T("Windows Update observations and maintenance planning.")),
             new NavigationPage(PageId.Alerts, T("Alerts"), T("Security alerts and incident review.")),
-            new NavigationPage(PageId.ResponseCases, T("Cases and tasks"), T("Track response cases and remediation tasks.")),
+            new NavigationPage(PageId.ResponseCases, T("Cases and tasks"), T("Manage internal tickets and remediation tasks.")),
             new NavigationPage(PageId.Risk, T("Risk"), T("Organization and endpoint risk.")),
             new NavigationPage(PageId.RiskRegister, T("Risk Register"), T("Business risks, owners, treatment and reviews.")),
             new NavigationPage(PageId.Reports, T("Reports"), T("Local security reports.")),

@@ -91,21 +91,30 @@ internal static partial class Program
             await FlushAsync();
             AssertInsideWindow(window, titleInput);
             Ensure(titleInput.MaxLength == ResponseCaseContract.MaximumTitleLength &&
-                   UIElementAutomationPeer.CreatePeerForElement(titleInput)?.GetName() == Localizer.T("Case title"),
+                   UIElementAutomationPeer.CreatePeerForElement(titleInput)?.GetName() == Localizer.T("Ticket title"),
                 "The case title input did not expose its label or length limit.");
             const string caseTitle = "Synthetic <supplier> response";
             var caseDue = NativeResponseCasesClient.Today.AddDays(4);
             SetCaseText(view, "CaseTitle", caseTitle);
             SetCaseText(view, "CaseOwner", "Response team");
+            var ticket = new TicketFields("P2", "Test description", "test, review", "13:45");
+            SetCaseText(view, "TicketDescription", ticket.Description);
+            SetCaseText(view, "TicketTags", ticket.Tags);
+            SetCaseText(view, "TicketDueTime", ticket.DueTimeUtc!);
+            SetCaseChoice(view, "TicketPriority", ticket.Priority);
             SetCaseDate(view, "CaseDueDate", caseDue);
             SetCaseChoice(view, "CaseStatus", "inProgress");
             await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseSave"));
             await WaitForAsync(() => client.CreatedCase is not null, "The native case form did not write to Core.");
             await FlushAsync();
             var created = client.CreatedCase!;
-            Ensure(created.CaseId != Guid.Empty && created.Case == new ResponseCaseInput(caseTitle, "Response team", caseDue, "inProgress") &&
+            Ensure(created.CaseId != Guid.Empty && created.Case == new ResponseCaseInput(caseTitle, "Response team", caseDue, "inProgress", ticket) &&
                    CaseControl<TextBlock>(view, "CaseDetailTitle").Text == caseTitle,
                 "Saving the case lost its fields, generated ID, or rendered title.");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "TicketHistory"));
+            await FlushAsync();
+            Ensure(CaseControl<ItemsControl>(view, "TicketRevisions").Items.Count == 1 &&
+                cases.History.Single().Contains(ticket.Description, StringComparison.Ordinal), "Ticket history did not display the initial fields.");
 
             await InvokeCaseControlAsync(window, CaseControl<Button>(view, "CaseEdit"));
             SetCaseText(view, "CaseOwner", "Incident coordinator");
@@ -113,7 +122,7 @@ internal static partial class Program
             await WaitForAsync(() => client.UpdatedCase is not null, "The native case edit did not write to Core.");
             await FlushAsync();
             Ensure(client.UpdatedCase is { ExpectedVersion: 1 } updated &&
-                   updated.Case == new ResponseCaseInput(caseTitle, "Incident coordinator", caseDue, "inProgress"),
+                   updated.Case == new ResponseCaseInput(caseTitle, "Incident coordinator", caseDue, "inProgress", ticket),
                 "Updating the case lost its revision or existing fields.");
 
             await InvokeCaseControlAsync(window, CaseControl<Button>(view, "TaskNew"));
@@ -270,8 +279,15 @@ internal static partial class Program
 
     private static async Task InvokeCaseControlAsync(Window window, Button button)
     {
+        // Commit pending date/text layout and move focus off the editor before scrolling.
+        // Its deferred caret scroll can otherwise undo the request to reveal the action.
+        await FlushAsync();
+        window.UpdateLayout();
+        button.Focus();
+        await FlushAsync();
         button.BringIntoView();
         await FlushAsync();
+        window.UpdateLayout();
         AssertInsideWindow(window, button);
         Ensure(button.IsVisible && button.IsEnabled, "A case action was unavailable: " + AutomationProperties.GetAutomationId(button));
         var peer = UIElementAutomationPeer.CreatePeerForElement(button);
@@ -343,6 +359,14 @@ internal static partial class Program
         internal ResponseCaseVerificationRequest? VerificationWrite { get; private set; }
         internal bool HasVerificationObservation { get; set; }
         internal bool SupportsVerification { get; set; } = true;
+
+        public Task<ResponseCasesResult<TicketHistory>> GetTicketHistoryAsync(Guid caseId, long? before, CancellationToken token)
+        {
+            var item = _cases[caseId].Case;
+            var input = new ResponseCaseInput(item.Title, item.Owner, item.DueDate, item.Status, item.Ticket);
+            return Task.FromResult(new ResponseCasesResult<TicketHistory>(ResponseCasesOutcome.Success,
+                new(caseId, item.Version, [new(item.Version, Now, Author, new("created", input))], false)));
+        }
 
         public Task<ResponseCasesResult<ResponseCasePage>> GetResponseCasesAsync(ResponseCasesQuery query, CancellationToken token)
         {
@@ -463,7 +487,7 @@ internal static partial class Program
         }
 
         private static ResponseCaseSummary Summary(Guid caseId, long version, ResponseCaseInput input) =>
-            new(caseId, version, input.Title!, input.Owner, input.DueDate, input.Status!, Now, Now, input.DueDate < Today, 0, 0);
+            new(caseId, version, input.Title!, input.Owner, input.DueDate, input.Status!, Now, Now, input.DueDate < Today, 0, 0, input.Ticket);
 
         private static ResponseCaseDetail Record(Guid caseId, ResponseCaseInput input) =>
             new(Summary(caseId, 1, input), Author, Today, null, [], [], []);

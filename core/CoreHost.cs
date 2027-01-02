@@ -317,6 +317,7 @@ public static class CoreHost
                 context.Request.Path.StartsWithSegments(VulnerabilityCenterEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(DefenderResponseEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(ResponseCaseEndpoints.Route) ||
+                context.Request.Path.StartsWithSegments(ResponseCaseEndpoints.TicketRoute) ||
                 context.Request.Path.StartsWithSegments(SecurityProfileEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(OperatorAuditEndpoints.Route) ||
                 context.Request.Path.StartsWithSegments(SupportDiagnosticEndpoints.Route) ||
