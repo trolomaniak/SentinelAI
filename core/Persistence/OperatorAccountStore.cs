@@ -6,7 +6,7 @@ namespace SentinelAI.Core.Persistence;
 
 internal sealed record OperatorAccount(Guid AccountId, string Username, string PasswordHash, string Role, bool IsOwner,
     bool Enabled, long Version, long SecurityVersion, bool MfaEnrollmentRequired, byte[]? ProtectedTotpSecret, long? LastTotpStep,
-    DateTimeOffset? LastSignInUtc = null)
+    DateTimeOffset? LastSignInUtc = null, string? DisplayName = null, bool MustChangePassword = false)
 {
     internal string MfaState => ProtectedTotpSecret is not null ? "configured" :
         MfaEnrollmentRequired ? "enrollmentRequired" : "optional";
@@ -22,11 +22,13 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
 {
     private const int MaximumPasswordHashLength = 4096;
     private readonly IOperatorMfaSecretProtection _mfaProtection = mfaProtection;
-    private const string SelectAccount = """
+    private const string LegacySelect = """
         SELECT AccountId, Username, PasswordHash, Role, IsOwner, Enabled, Version, SecurityVersion,
                MfaEnrollmentRequired, ProtectedTotpSecret, LastTotpStep, LastSignInUtcTicks
         FROM OperatorAccounts
         """;
+    private static readonly string SelectAccount = LegacySelect.Replace("LastSignInUtcTicks",
+        "LastSignInUtcTicks, DisplayName, MustChangePassword", StringComparison.Ordinal);
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS OperatorAccounts (
             AccountId TEXT NOT NULL PRIMARY KEY,
@@ -46,6 +48,12 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
             CHECK ((ProtectedTotpSecret IS NULL) = (LastTotpStep IS NULL))
         );
         CREATE UNIQUE INDEX IF NOT EXISTS IX_OperatorAccounts_Owner ON OperatorAccounts(IsOwner) WHERE IsOwner = 1;
+        CREATE TABLE IF NOT EXISTS OperatorPasswordFailures (
+            AccountId TEXT PRIMARY KEY NOT NULL REFERENCES OperatorAccounts(AccountId) ON DELETE CASCADE,
+            Failures INTEGER NOT NULL CHECK (Failures BETWEEN 1 AND 5),
+            FirstUtcTicks INTEGER NOT NULL,
+            LockedUntilTicks INTEGER
+        );
         CREATE TABLE IF NOT EXISTS OperatorRecoveryCodes (
             AccountId TEXT NOT NULL REFERENCES OperatorAccounts(AccountId) ON DELETE CASCADE,
             CodeHash BLOB NOT NULL CHECK (typeof(CodeHash) = 'blob' AND length(CodeHash) = 32),
@@ -59,6 +67,7 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
         using var transaction = connection.BeginTransaction(deferred: false);
         await using var schema = Command(connection, transaction, Schema);
         await schema.ExecuteNonQueryAsync(cancellationToken);
+        await EnsureIdentityColumnsAsync(connection, transaction, cancellationToken);
 
         if (await CountAsync(connection, transaction, cancellationToken) == 0)
             await ImportLegacyAccountsAsync(connection, transaction, cancellationToken);
@@ -147,19 +156,24 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
     }
 
     internal Task<OperatorAccountWriteResult> UpdateAsync(Guid id, long expectedVersion, string role, bool enabled,
-        CancellationToken cancellationToken = default, OperatorMutationActor? actor = null) =>
+        CancellationToken cancellationToken = default, OperatorMutationActor? actor = null, string? displayName = null) =>
         ChangeAsync(id, expectedVersion, account =>
         {
             if (!OperatorAccessContract.IsRole(role) || account.IsOwner && (!enabled || role != OperatorAccessContract.Administrator))
                 return null;
-            return account.Role == role && account.Enabled == enabled ? account :
-                account with { Role = role, Enabled = enabled };
+            if (!OperatorAccessContract.IsDisplayName(displayName)) return null;
+            var name = displayName switch { null => account.DisplayName, "" => null, _ => displayName };
+            return account.Role == role && account.Enabled == enabled && account.DisplayName == name ? account :
+                account with { Role = role, Enabled = enabled, DisplayName = name };
         }, cancellationToken, actor);
 
     internal Task<OperatorAccountWriteResult> ResetPasswordAsync(Guid id, long expectedVersion, string passwordHash,
-        CancellationToken cancellationToken = default, OperatorMutationActor? actor = null) => ChangeAsync(id, expectedVersion,
-        account => ValidPasswordHash(passwordHash) ? account with { PasswordHash = passwordHash } : null,
-        cancellationToken, actor, mirrorOwnerPassword: true);
+        CancellationToken cancellationToken = default, OperatorMutationActor? actor = null, DateTimeOffset? selfChangeUtc = null) =>
+        ChangeAsync(id, expectedVersion, account => ValidPasswordHash(passwordHash) ? account with
+        {
+            PasswordHash = passwordHash, MustChangePassword = actor is not null && actor.AccountId != id
+        } : null,
+        cancellationToken, actor, mirrorOwnerPassword: true, selfChangeUtc: selfChangeUtc);
 
     internal async Task<bool> TryUpgradePasswordHashAsync(OperatorAccount verifiedAccount, string passwordHash,
         CancellationToken cancellationToken = default)
@@ -200,14 +214,15 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
         await using var command = Command(connection, null, """
             UPDATE OperatorAccounts SET LastSignInUtcTicks = CASE
                 WHEN LastSignInUtcTicks IS NULL OR LastSignInUtcTicks < $now THEN $now ELSE LastSignInUtcTicks END
-            WHERE AccountId = $id AND Enabled = 1 AND SecurityVersion = $security;
+            WHERE AccountId = $id AND Enabled = 1 AND SecurityVersion = $security AND MustChangePassword = 0
+                AND NOT EXISTS (SELECT 1 FROM OperatorPasswordFailures WHERE AccountId=$id AND LockedUntilTicks > $now);
             """, ("$id", id.ToString("D")), ("$security", expectedSecurityVersion), ("$now", now.UtcTicks));
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     private async Task<OperatorAccountWriteResult> ChangeAsync(Guid id, long expectedVersion,
         Func<OperatorAccount, OperatorAccount?> change, CancellationToken cancellationToken, OperatorMutationActor? actor,
-        bool mirrorOwnerPassword = false, bool removeRecoveryCodes = false)
+        bool mirrorOwnerPassword = false, bool removeRecoveryCodes = false, DateTimeOffset? selfChangeUtc = null)
     {
         if (id == Guid.Empty || expectedVersion < 1) return new(OperatorAccountWriteOutcome.Rejected);
         await using var connection = await OpenAsync(cancellationToken);
@@ -219,6 +234,14 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
         if (current.IsOwner && actor is not null && actor.AccountId != id) return new(OperatorAccountWriteOutcome.Unauthorized);
         if (current.Version != expectedVersion) return new(OperatorAccountWriteOutcome.Conflict, current);
 
+        if (selfChangeUtc is { } at)
+        {
+            await using var locked = Command(connection, transaction,
+                "SELECT 1 FROM OperatorPasswordFailures WHERE AccountId=$id AND LockedUntilTicks > $now;",
+                ("$id", id.ToString("D")), ("$now", at.UtcTicks));
+            if (!current.Enabled || await locked.ExecuteScalarAsync(cancellationToken) is not null)
+                return new(OperatorAccountWriteOutcome.Unauthorized);
+        }
         var next = change(current);
         if (next is null) return new(OperatorAccountWriteOutcome.Rejected, current);
         if (ReferenceEquals(next, current)) return new(OperatorAccountWriteOutcome.Saved, current);
@@ -229,6 +252,8 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
         await SaveAsync(connection, transaction, next, cancellationToken);
         if (removeRecoveryCodes)
             await DeleteRecoveryCodesAsync(connection, transaction, id, cancellationToken);
+        if (mirrorOwnerPassword)
+            await ClearFailuresAsync(connection, transaction, id, cancellationToken);
         if (mirrorOwnerPassword && next.IsOwner &&
             await UpdateLegacyPasswordHashAsync(connection, transaction, next.Username, next.PasswordHash, null, cancellationToken) != 1)
             throw new InvalidDataException("The legacy administrator owner is unavailable.");
@@ -262,12 +287,13 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
     {
         await using var insert = Command(connection, transaction, """
             INSERT INTO OperatorAccounts (AccountId, Username, PasswordHash, Role, IsOwner, Enabled, Version, SecurityVersion,
-                MfaEnrollmentRequired, ProtectedTotpSecret, LastTotpStep, LastSignInUtcTicks)
-            VALUES ($id, $name, $hash, $role, $owner, $enabled, $version, $security, $required, $secret, $step, $lastSignIn);
+                MfaEnrollmentRequired, ProtectedTotpSecret, LastTotpStep, LastSignInUtcTicks, DisplayName, MustChangePassword)
+            VALUES ($id, $name, $hash, $role, $owner, $enabled, $version, $security, $required, $secret, $step, $lastSignIn, $display, $must);
             """, ("$id", account.AccountId.ToString("D")), ("$name", account.Username), ("$hash", account.PasswordHash),
             ("$role", account.Role), ("$owner", account.IsOwner), ("$enabled", account.Enabled), ("$version", account.Version),
             ("$security", account.SecurityVersion), ("$required", account.MfaEnrollmentRequired), ("$secret", account.ProtectedTotpSecret),
-            ("$step", account.LastTotpStep), ("$lastSignIn", account.LastSignInUtc?.UtcTicks));
+            ("$step", account.LastTotpStep), ("$display", account.DisplayName), ("$must", account.MustChangePassword),
+            ("$lastSignIn", account.LastSignInUtc?.UtcTicks));
         await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -276,11 +302,13 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
     {
         await using var update = Command(connection, transaction, """
             UPDATE OperatorAccounts SET PasswordHash = $hash, Role = $role, Enabled = $enabled, Version = $version,
-                SecurityVersion = $security, MfaEnrollmentRequired = $required, ProtectedTotpSecret = $secret, LastTotpStep = $step
+                SecurityVersion = $security, MfaEnrollmentRequired = $required, ProtectedTotpSecret = $secret, LastTotpStep = $step,
+                DisplayName = $display, MustChangePassword = $must
             WHERE AccountId = $id;
             """, ("$id", account.AccountId.ToString("D")), ("$hash", account.PasswordHash), ("$role", account.Role),
             ("$enabled", account.Enabled), ("$version", account.Version), ("$security", account.SecurityVersion),
-            ("$required", account.MfaEnrollmentRequired), ("$secret", account.ProtectedTotpSecret), ("$step", account.LastTotpStep));
+            ("$required", account.MfaEnrollmentRequired), ("$secret", account.ProtectedTotpSecret), ("$step", account.LastTotpStep),
+            ("$display", account.DisplayName), ("$must", account.MustChangePassword));
         await update.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -301,7 +329,9 @@ internal sealed partial class OperatorAccountStore(AdminStore admins, IOperatorM
     private static OperatorAccount ReadAccount(SqliteDataReader reader) => new(Guid.ParseExact(reader.GetString(0), "D"),
         reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5),
         reader.GetInt64(6), reader.GetInt64(7), reader.GetBoolean(8), reader.IsDBNull(9) ? null : reader.GetFieldValue<byte[]>(9),
-        reader.IsDBNull(10) ? null : reader.GetInt64(10), reader.IsDBNull(11) ? null : new DateTimeOffset(reader.GetInt64(11), TimeSpan.Zero));
+        reader.IsDBNull(10) ? null : reader.GetInt64(10), reader.IsDBNull(11) ? null : new DateTimeOffset(reader.GetInt64(11), TimeSpan.Zero),
+        reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null,
+        reader.FieldCount > 13 && reader.GetBoolean(13));
 
     private static bool ValidPasswordHash(string? value) => value is { Length: > 0 and <= MaximumPasswordHashLength } &&
         !string.IsNullOrWhiteSpace(value);

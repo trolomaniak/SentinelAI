@@ -18,6 +18,11 @@ public partial class AuthenticationView : UserControl
     public AuthenticationView()
     {
         InitializeComponent();
+        ChangePasswordPanel.Collapsed += (_, _) =>
+        {
+            NewPasswordInput.Clear();
+            ConfirmPasswordInput.Clear();
+        };
         DataContextChanged += OnContextChanged;
         Unloaded += (_, _) => ClearInputs();
     }
@@ -41,8 +46,15 @@ public partial class AuthenticationView : UserControl
         }
     }
 
-    private async void OnSignIn(object sender, RoutedEventArgs e) =>
-        await SubmitAsync(PasswordInput, static (model, value) => model.SignInAsync(value));
+    private async void OnSignIn(object sender, RoutedEventArgs e)
+    {
+        if (ChangePasswordPanel.IsExpanded)
+            await SubmitAsync(PasswordInput, (_, current) =>
+                SubmitAsync(NewPasswordInput, (_, next) =>
+                    SubmitAsync(ConfirmPasswordInput, (model, confirmation) => model.SignInAsync(current, next, confirmation))));
+        else
+            await SubmitAsync(PasswordInput, static (model, value) => model.SignInAsync(value));
+    }
     private async void OnCreateAdministrator(object sender, RoutedEventArgs e) =>
         await SubmitAsync(PasswordInput, static (model, value) => model.CreateAdministratorAsync(value));
     private async void OnVerifyMfa(object sender, RoutedEventArgs e) =>
@@ -78,6 +90,9 @@ public partial class AuthenticationView : UserControl
     private void ClearInputs()
     {
         PasswordInput.Clear();
+        NewPasswordInput.Clear();
+        ConfirmPasswordInput.Clear();
+        ChangePasswordPanel.IsExpanded = false;
         MfaCodeInput.Clear();
     }
 
@@ -88,17 +103,17 @@ public partial class AuthenticationView : UserControl
     }
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
-        PasswordInput.Clear();
+        ClearInputs();
         if (_model is not null) await _model.InitializeAsync();
     }
     private void OnRecovery(object sender, RoutedEventArgs e)
     {
-        PasswordInput.Clear();
+        ClearInputs();
         if (!new WindowsBackupRecoveryLauncher().Open()) MessageBox.Show(T("Recovery could not be opened. Run the installed SentinelAI as a Windows administrator and try again."), "SentinelAI", MessageBoxButton.OK, MessageBoxImage.Information);
     }
     private void OnElevatedSetup(object sender, RoutedEventArgs e)
     {
-        PasswordInput.Clear();
+        ClearInputs();
         if (!WindowsCoreServices.OpenElevatedSetup())
             MessageBox.Show(T("Initial setup needs administrator permission. You can try again when ready."), "SentinelAI", MessageBoxButton.OK, MessageBoxImage.Information);
     }

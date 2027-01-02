@@ -1,4 +1,12 @@
 {
+ "Display name": "Nazwa wyświetlana",
+ "Change password": "Zmień hasło",
+ "Password change required": "Wymagana zmiana hasła",
+ "New password (15–1024 characters)": "Nowe hasło (15–1024 znaki)",
+ "Confirm new password": "Potwierdź nowe hasło",
+ "When you reset another account, the operator must choose a new password at sign-in.": "Po zresetowaniu hasła innego konta operator musi wybrać nowe hasło podczas logowania.",
+ "Choose a different password with 15–1024 characters and enter it twice.": "Wybierz inne hasło o długości od 15 do 1024 znaków i wpisz je dwukrotnie.",
+ "Your password is temporary. Open Change password, enter your current and new passwords, then sign in.": "Masz hasło tymczasowe. Otwórz sekcję Zmień hasło, podaj bieżące i nowe hasło, a następnie zaloguj się.",
  "Add the manual tag to prevent automatic grouping, escalation and reopening.": "Dodaj tag manual, aby wyłączyć automatyczne grupowanie, eskalację i ponowne otwieranie.",
  "All tickets": "Wszystkie zgłoszenia",
  "Another administrator changed the settings. Reload them before editing.": "Inny administrator zmienił ustawienia. Wczytaj je ponownie przed edycją.",

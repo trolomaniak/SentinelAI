@@ -123,6 +123,10 @@
                                AutomationProperties.AutomationId="AccountsOwnerNotice" />
                     <StackPanel Style="{StaticResource Form}">
                         <TextBlock Text="{loc:T 'Account access'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'Display name'}" Style="{StaticResource Field}" />
+                        <TextBox Text="{Binding DraftDisplayName, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                                 IsEnabled="{Binding CanResetCredentials}" AutomationProperties.Name="{loc:T 'Display name'}"
+                                 AutomationProperties.AutomationId="AccountsDisplayName" />
                         <TextBlock Text="{loc:T 'Role'}" Style="{StaticResource Field}" />
                         <ComboBox ItemsSource="{Binding Roles}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                   SelectedValue="{Binding DraftRole, Mode=TwoWay}" IsEnabled="{Binding CanEditAccess}"
@@ -133,6 +137,8 @@
                         <Button Content="{loc:T 'Save access'}" Click="OnSaveAccess" IsEnabled="{Binding CanSaveAccess}"
                                 Style="{StaticResource Action}" HorizontalAlignment="Left" AutomationProperties.AutomationId="AccountsSaveAccess" />
                         <TextBlock Text="{loc:T 'Password and MFA'}" Style="{StaticResource Section}" />
+                        <TextBlock Text="{loc:T 'When you reset another account, the operator must choose a new password at sign-in.'}"
+                                   Style="{StaticResource Hint}" />
                         <StackPanel IsEnabled="{Binding CanResetCredentials}">
                             <TextBlock Text="{loc:T 'New password'}" Style="{StaticResource Field}" />
                             <PasswordBox x:Name="ResetPassword" Margin="0,0,0,8" AutomationProperties.AutomationId="AccountsResetPasswordInput"

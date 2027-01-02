@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.Json.Serialization;
+using SentinelAI.Contracts.SecurityEvents;
 
 namespace SentinelAI.Contracts.OperatorAccess;
 
@@ -15,6 +17,10 @@ public static class OperatorAccessContract
     public const int MaximumUsernameLength = 256;
     public const int MaximumPasswordLength = 1024;
     public const int MinimumNewPasswordLength = 15;
+
+    public const int MaximumDisplayNameLength = 100;
+    public static bool IsDisplayName(string? value) => value is null or "" ||
+        value == value.Trim() && SecurityEventContract.IsBoundedText(value, MaximumDisplayNameLength);
 
     public static bool IsRole(string? role) => role is Administrator or Technician or Reader;
 
@@ -44,14 +50,17 @@ public static class OperatorAccessContract
 }
 
 public sealed record OperatorAccountSummary(Guid AccountId, string Username, string Role, bool IsOwner, bool Enabled,
-    string MfaState, long Version, int ActiveSessions, DateTimeOffset? LastSignInUtc = null);
+    string MfaState, long Version, int ActiveSessions, DateTimeOffset? LastSignInUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MustChangePassword = false);
 public sealed record OperatorAccountList(IReadOnlyList<OperatorAccountSummary> Items);
 
 public sealed record OperatorAccountCreate(string? Username, string? Password, string? Role)
 {
     public override string ToString() => nameof(OperatorAccountCreate);
 }
-public sealed record OperatorAccountUpdate(long ExpectedVersion, string? Role, bool? Enabled);
+public sealed record OperatorAccountUpdate(long ExpectedVersion, string? Role, bool? Enabled,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null);
 public sealed record OperatorPasswordReset(long ExpectedVersion, string? Password)
 {
     public override string ToString() => nameof(OperatorPasswordReset);

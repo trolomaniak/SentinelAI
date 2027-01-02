@@ -10,6 +10,8 @@ If an older database contains additional administrator accounts, Core keeps thei
 
 In **Accounts and sessions**, an administrator creates accounts for other operators and assigns each person a role. New names contain 3–64 ASCII letters, digits, periods, underscores or hyphens and start with a letter or digit. New and reset passwords contain 15–1,024 characters. Existing passwords continue to work. Core upgrades the hash after verifying an older password. Each new operator enrolls an authenticator before opening a session. Use the current Desktop to set up MFA and sign in to MFA-enabled accounts.
 
+Select an account to set an optional display name of up to 100 characters. The account list shows the label beside the sign-in name. Changing the label leaves the username, ticket assignments and audit identity intact. Clear the label to show the username alone. Saving a profile change ends existing sessions for that account.
+
 Select an account to see its role, enabled state, MFA state, active session count and last successful sign-in in UTC. Use the available controls to change access, reset the password or MFA, or end all sessions for that account. Resetting MFA invalidates the previous authenticator and recovery codes. The operator sets them up again at the next sign-in. If the owner changes their own security settings, the current session ends.
 
 | Role | Access |
@@ -19,6 +21,14 @@ Select an account to see its role, enabled state, MFA state, active session coun
 | Reader | Read Overview, Devices, Fleet, Alerts, Risk and trends, Monitoring coverage, Software catalog, Vulnerability Center and Windows updates and restarts. |
 
 Core enforces permissions for each API operation. Desktop uses the same permissions to show available workspaces and controls. Agents authenticate with their own endpoint credentials on the Agent listener. Operators sign in through Desktop on the central computer.
+
+## Password changes and lockouts
+
+To change your own password, sign out, enter your username and current password, and expand **Change password**. Enter a different password twice and select **Sign in**. Complete the MFA prompt if one appears. Other sessions and outstanding challenges for this account end when the change succeeds.
+
+If an administrator resets another operator’s password, the replacement is temporary. Give it to the operator through a private channel. The operator must use **Change password** before opening a workspace. The existing authenticator still applies. Resetting MFA is a separate action. Use the updated Desktop with this version of Core.
+
+Five failed password checks on the same account within a 15-minute window lock password sign-in for five minutes. Requests during the lock leave its expiry unchanged. Restarting Core preserves the lock. A correct password outside a lock clears the count. The central computer also limits password requests across accounts to five per minute. Wait for the limit to expire before trying again.
 
 ## Sign-in and recovery
 
@@ -36,8 +46,9 @@ Core issues a session after successful authentication. Desktop keeps it in memor
 
 ## Local API and limits
 
+- `POST /api/auth/change-password` takes `username`, `password`, `newPassword` and an optional `enrollMfa` flag. It uses the same login limit and challenge flow as sign-in. A temporary password on the ordinary login route returns HTTP 428 after verification. A successful password change creates an `operator.password` audit entry.
 - `POST /api/auth/login` takes the username and password. If a second step is needed, Core returns `202` with an enrollment or verification challenge instead of a session. `POST /api/auth/mfa` completes that challenge. A challenge can be used for up to five attempts within five minutes.
 - `GET /api/admin/me` returns the signed-in username and role. `POST /api/auth/logout` revokes the presented session. Both routes require a live session. Each account can have up to eight live sessions.
-- `GET` and `POST` on `/api/admin/operators` list and create accounts. `PUT /api/admin/operators/{accountId}` updates role and enabled state. `POST` on the `/password`, `/mfa/reset` and `/sessions/revoke` subroutes performs the named operation. Each edit supplies the account version it read. The account list is bounded to 100 accounts.
+- `GET` and `POST` on `/api/admin/operators` list and create accounts. `PUT /api/admin/operators/{accountId}` updates role, enabled state and optional `displayName`. Omit the label to preserve it or send an empty string to clear it. Account summaries include `mustChangePassword` when a password change is pending. `POST` on the `/password`, `/mfa/reset` and `/sessions/revoke` subroutes performs the named operation. Each edit supplies the account version it read. The account list is bounded to 100 accounts.
 
 See the [Polish pilot guide](pilot/KONTA-ROLE-I-MFA.pl.md).

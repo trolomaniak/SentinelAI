@@ -48,6 +48,7 @@ internal sealed partial class OperatorAccountStore
             DELETE FROM OperatorAccounts;
             """);
         await replace.ExecuteNonQueryAsync(cancellationToken);
+        await EnsureIdentityColumnsAsync(destination, destinationTransaction, cancellationToken);
         foreach (var account in registry.Accounts)
             await InsertAsync(destination, destinationTransaction, account, cancellationToken);
         foreach (var (accountId, hash) in registry.RecoveryCodes)
@@ -95,7 +96,8 @@ internal sealed partial class OperatorAccountStore
         }
 
         var accounts = new Dictionary<Guid, OperatorAccount>();
-        await using (var query = Command(connection, transaction, SelectAccount + " LIMIT $limit;",
+        var extended = await HasIdentityColumnsAsync(connection, transaction, cancellationToken);
+        await using (var query = Command(connection, transaction, (extended ? SelectAccount : LegacySelect) + " LIMIT $limit;",
             ("$limit", OperatorAccessContract.MaximumAccounts + 1)))
         await using (var reader = await query.ExecuteReaderAsync(cancellationToken))
         {
@@ -105,7 +107,8 @@ internal sealed partial class OperatorAccountStore
                     reader.GetInt64(4) is not (0 or 1) || reader.GetInt64(5) is not (0 or 1) || reader.GetInt64(8) is not (0 or 1))
                     throw InvalidRegistry();
                 var account = ReadAccount(reader);
-                if (!OperatorAccessContract.IsRole(account.Role) || !ValidPasswordHash(account.PasswordHash) ||
+                if (extended && reader.GetInt64(13) is not (0 or 1) ||
+                    !OperatorAccessContract.IsDisplayName(account.DisplayName) || !OperatorAccessContract.IsRole(account.Role) || !ValidPasswordHash(account.PasswordHash) ||
                     account.Version < 1 || account.SecurityVersion < 1 || account.IsOwner &&
                     (!account.Enabled || account.Role != OperatorAccessContract.Administrator) ||
                     (account.ProtectedTotpSecret is null) != (account.LastTotpStep is null) ||

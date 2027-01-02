@@ -48,15 +48,17 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
         CancellationToken cancellationToken)
     {
         if (accountId == Guid.Empty || update.ExpectedVersion < 1 || update.Enabled is not { } enabled ||
-            !OperatorAccessContract.IsRole(update.Role)) return RejectedAccountMutation();
+            !OperatorAccessContract.IsRole(update.Role) || !OperatorAccessContract.IsDisplayName(update.DisplayName)) return RejectedAccountMutation();
 
         return SendAccountMutationAsync(HttpMethod.Put, AccountPath(accountId), writer =>
         {
             writer.WriteNumber("expectedVersion", update.ExpectedVersion);
             writer.WriteString("role", update.Role);
             writer.WriteBoolean("enabled", enabled);
+            if (update.DisplayName is not null) writer.WriteString("displayName", update.DisplayName);
         }, account => account.AccountId == accountId && account.Version > update.ExpectedVersion &&
-            account.Role == update.Role && account.Enabled == enabled,
+            account.Role == update.Role && account.Enabled == enabled &&
+            (update.DisplayName is null || update.DisplayName == (account.DisplayName ?? "")),
             cancellationToken);
     }
 
@@ -131,8 +133,20 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
 
     private static OperatorAccountSummary ParseAccount(JsonElement root)
     {
-        var fields = CoverageFields(root, "accountId", "username", "role", "isOwner", "enabled", "mfaState", "version",
-            "activeSessions", "lastSignInUtc");
+        string[] required = ["accountId", "username", "role", "isOwner", "enabled", "mfaState", "version",
+            "activeSessions", "lastSignInUtc"];
+        if (root.ValueKind != JsonValueKind.Object) throw new InvalidResponseException();
+        if (root.TryGetProperty("displayName", out _)) required = [.. required, "displayName"];
+        if (root.TryGetProperty("mustChangePassword", out _)) required = [.. required, "mustChangePassword"];
+        var fields = CoverageFields(root, required);
+        string? display = null;
+        if (fields.TryGetValue("displayName", out var label))
+        {
+            if (label.ValueKind != JsonValueKind.String || label.GetString() is not { Length: > 0 } value ||
+                !OperatorAccessContract.IsDisplayName(value)) throw new InvalidResponseException();
+            display = value;
+        }
+        var mustChange = fields.ContainsKey("mustChangePassword") && CoverageBoolean(fields, "mustChangePassword");
         var accountId = fields["accountId"].ValueKind == JsonValueKind.String && fields["accountId"].TryGetGuid(out var id) && id != Guid.Empty
             ? id : throw new InvalidResponseException();
         var username = fields["username"].ValueKind == JsonValueKind.String && fields["username"].GetString() is { } name &&
@@ -148,6 +162,6 @@ public sealed partial class HttpAuthenticationClient : IAccountsSessionsClient
         var activeSessions = CoverageNumber(fields, "activeSessions", 0, int.MaxValue);
         if (owner && (role != OperatorAccessContract.Administrator || !enabled))
             throw new InvalidResponseException();
-        return new(accountId, username, role, owner, enabled, mfa, version, activeSessions, OptionalDeviceDate(fields, "lastSignInUtc"));
+        return new(accountId, username, role, owner, enabled, mfa, version, activeSessions, OptionalDeviceDate(fields, "lastSignInUtc"), display, mustChange);
     }
 }

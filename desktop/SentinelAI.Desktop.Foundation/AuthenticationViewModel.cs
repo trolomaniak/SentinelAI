@@ -164,7 +164,9 @@ public sealed class AuthenticationViewModel : INotifyPropertyChanged, IDisposabl
         });
     }, () => _state is not (AuthenticationState.SignedIn or AuthenticationState.MfaChallenge));
 
-    public Task SignInAsync(ReadOnlyMemory<char> password)
+    public Task SignInAsync(ReadOnlyMemory<char> password) => SignInAsync(password, null, default);
+
+    public Task SignInAsync(ReadOnlyMemory<char> password, ReadOnlyMemory<char>? replacement, ReadOnlyMemory<char> confirmation)
     {
         string username;
         bool enroll;
@@ -181,7 +183,16 @@ public sealed class AuthenticationViewModel : INotifyPropertyChanged, IDisposabl
                 Apply(generation, () => SetState(AuthenticationState.SignedOut, T("Sign in to local Core."), T("The username or password is incorrect.")));
                 return;
             }
-            var result = enroll ? await _authentication.SignInForMfaEnrollmentAsync(username, password, cancellationToken) :
+            if (replacement is { } next && (!OperatorAccessContract.IsNewPassword(next.Span) ||
+                password.Span.SequenceEqual(next.Span) || !next.Span.SequenceEqual(confirmation.Span)))
+            {
+                Apply(generation, () => SetState(AuthenticationState.SignedOut, T("Sign in to local Core."),
+                    T("Choose a different password with 15–1024 characters and enter it twice.")));
+                return;
+            }
+            var result = replacement is { } fresh
+                ? await _authentication.SignInAndChangePasswordAsync(username, password, fresh, enroll, cancellationToken)
+                : enroll ? await _authentication.SignInForMfaEnrollmentAsync(username, password, cancellationToken) :
                 await _authentication.SignInAsync(username, password, cancellationToken);
             Apply(generation, () =>
             {
@@ -196,6 +207,10 @@ public sealed class AuthenticationViewModel : INotifyPropertyChanged, IDisposabl
                 _authentication.SignOut();
                 switch (result.Outcome)
                 {
+                    case AuthenticationOutcome.PasswordChangeRequired:
+                        SetState(AuthenticationState.SignedOut, T("Sign in to local Core."),
+                            T("Your password is temporary. Open Change password, enter your current and new passwords, then sign in."));
+                        break;
                     case AuthenticationOutcome.InvalidCredentials:
                         SetState(AuthenticationState.SignedOut, T("Sign in to local Core."), T("The username or password is incorrect."));
                         break;

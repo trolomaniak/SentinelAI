@@ -20,6 +20,7 @@ internal static class MfaTransportTests
     public static async Task<int> RunAsync()
     {
         _assertions = 0;
+        await VerifyPasswordChangeAsync();
         await VerifyWithRoleAsync();
         await EnrollAsync();
         await RejectInvalidChallengeAsync();
@@ -27,6 +28,27 @@ internal static class MfaTransportTests
         await RevokeWithoutRetainingAsync();
         Console.WriteLine($"Desktop MFA transport: {_assertions} assertions passed.");
         return _assertions;
+    }
+
+    private static async Task VerifyPasswordChangeAsync()
+    {
+        var clock = new TestClock();
+        using var handler = new Handler((request, _) => Task.FromResult(request.Uri.AbsolutePath switch
+        {
+            "/api/auth/login" => new HttpResponseMessage(HttpStatusCode.PreconditionRequired),
+            "/api/auth/change-password" => Challenge(clock),
+            _ => throw new InvalidOperationException("Unexpected transport route.")
+        }));
+        using var client = new HttpAuthenticationClient(new TestTrust(), handler, timeProvider: clock);
+        var required = await client.SignInAsync("operator", Password.AsMemory(), default);
+        Check(required.Outcome == AuthenticationOutcome.PasswordChangeRequired, "Desktop did not recognize a temporary password.");
+        var replacement = Password + "-personal";
+        var next = await client.SignInAndChangePasswordAsync("operator", Password.AsMemory(), replacement.AsMemory(), false, default);
+        using var body = JsonDocument.Parse(handler.Last!.Body!);
+        Check(next.Outcome == AuthenticationOutcome.MfaRequired && handler.Last.Uri.Query == "" &&
+            body.RootElement.GetProperty("newPassword").GetString() == replacement &&
+            body.RootElement.GetProperty("password").GetString() == Password,
+            "Password change did not use the protected sign-in flow.");
     }
 
     private static async Task VerifyWithRoleAsync()

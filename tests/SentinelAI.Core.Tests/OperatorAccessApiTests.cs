@@ -17,7 +17,7 @@ using SentinelAI.Core;
 using SentinelAI.Core.OperatorAccess;
 using SentinelAI.Core.Persistence;
 
-internal static class OperatorAccessApiTests
+internal static partial class OperatorAccessApiTests
 {
     private const string Accounts = "/api/admin/operators";
     private const string SyntheticPassword = "Synthetic-Operator-Password-13!";

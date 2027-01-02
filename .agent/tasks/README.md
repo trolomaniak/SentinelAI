@@ -1,10 +1,9 @@
 # Active tasks
 
-[TASK-036](036-multi-user-identity.md) follows [ticket automation and SLA tracking](../../Old/docs/RESPONSE-CASES.md#ticket-automation). Seven tasks remain open.
+[TASK-037](037-mfa-session-security.md) follows the [local identity changes](../../Old/docs/OPERATOR-ACCESS.md). Six tasks remain open.
 
 | Task | Remaining scope |
 | --- | --- |
-| [036 · Identity](036-multi-user-identity.md) | Verify display names, forced password changes and lockout edge cases against the existing [account workflow](../../Old/docs/OPERATOR-ACCESS.md). |
 | [037 · MFA and sessions](037-mfa-session-security.md) | Verify recovery code rotation and recent authentication for sensitive actions beyond sign-in and session revocation. |
 | [038 · Built-in roles](038-builtin-rbac.md) | Reconcile the current roles with the specified permissions and assigned-ticket visibility. |
 | [039 · Custom roles](039-custom-rbac.md) | Provide configurable roles and permission checks. |

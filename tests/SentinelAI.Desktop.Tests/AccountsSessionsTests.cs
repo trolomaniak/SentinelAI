@@ -72,6 +72,13 @@ internal static class AccountsSessionsTests
                 json.RootElement.GetProperty("expectedVersion").GetInt64() == Reader.Version &&
                 !json.RootElement.GetProperty("enabled").GetBoolean(), "The access update was not bound to the displayed account version.");
 
+        handler.Answer = () => Json(target with { DisplayName = "Alex", MustChangePassword = true });
+        var named = await client.UpdateAccountAsync(Reader.AccountId, new(Reader.Version, target.Role, target.Enabled, "Alex"), default);
+        Check(named.Value is { DisplayName: "Alex", MustChangePassword: true } &&
+            handler.LastBody!.Contains("displayName", StringComparison.Ordinal), "Profile metadata did not round-trip.");
+        handler.Answer = () => Json(target with { DisplayName = "invalid\nlabel" });
+        Check((await client.UpdateAccountAsync(Reader.AccountId, new(Reader.Version, target.Role, target.Enabled), default)).Outcome ==
+            ComputerEnrollmentOutcome.InvalidResponse, "Desktop accepted a multiline display name.");
         var legacyName = "Łukasz " + string.Concat(Enumerable.Repeat("\U0001F9EA",
             OperatorAccessContract.MaximumLegacyUsernameLength - "Łukasz ".Length));
         var legacy = new OperatorAccountSummary(Guid.NewGuid(), legacyName, OperatorAccessContract.Administrator, false, true,
@@ -171,10 +178,12 @@ internal static class AccountsSessionsTests
             Check(model.SelectedAccount is { Username: "service-desk", Account.Role: OperatorAccessContract.Technician } &&
                 client.Writes == 1 && string.IsNullOrEmpty(model.NewUsername), "The created account was not selected or the draft was kept.");
 
+            model.DraftDisplayName = "  Alex  ";
+            Check(model.CanSaveAccess, "A display-name change alone could not be saved.");
             model.DraftEnabled = false;
             model.DraftRole = OperatorAccessContract.Reader;
             await model.SaveAccessAsync();
-            Check(model.SelectedAccount?.Account is { Enabled: false, Role: OperatorAccessContract.Reader, Version: 2 },
+            Check(model.SelectedAccount?.Account is { Enabled: false, Role: OperatorAccessContract.Reader, Version: 2, DisplayName: "Alex" },
                 "Role and active-state changes did not appear on the account.");
             model.PromptMfaReset();
             model.CancelConfirmation();
@@ -286,7 +295,7 @@ internal static class AccountsSessionsTests
 
         public Task<ComputerEnrollmentResult<OperatorAccountSummary>> UpdateAccountAsync(Guid accountId, OperatorAccountUpdate update,
             CancellationToken cancellationToken) => Modify(accountId, update.ExpectedVersion,
-                account => account with { Role = update.Role!, Enabled = update.Enabled!.Value });
+                account => account with { Role = update.Role!, Enabled = update.Enabled!.Value, DisplayName = update.DisplayName });
 
         public Task<ComputerEnrollmentResult<OperatorAccountSummary>> ResetAccountPasswordAsync(Guid accountId, long version,
             ReadOnlyMemory<char> password, CancellationToken cancellationToken) =>

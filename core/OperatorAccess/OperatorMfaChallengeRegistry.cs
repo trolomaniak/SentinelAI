@@ -35,7 +35,8 @@ internal sealed class OperatorChallengeRegistry : IDisposable
     }
 
     public OperatorChallenge? TryCreate(Guid accountId, long securityVersion, OperatorChallengeKind kind,
-        ReadOnlySpan<byte> pendingSecret = default, IReadOnlyList<byte[]>? pendingRecoveryHashes = null)
+        ReadOnlySpan<byte> pendingSecret = default, IReadOnlyList<byte[]>? pendingRecoveryHashes = null,
+        string? pendingPasswordHash = null)
     {
         if (accountId == Guid.Empty || securityVersion < 0 || !IsValidPayload(kind, pendingSecret, pendingRecoveryHashes))
         {
@@ -55,7 +56,7 @@ internal sealed class OperatorChallengeRegistry : IDisposable
 
             var ticket = Guid.NewGuid();
             _tickets.Add(ticket, new Entry(accountId, securityVersion, kind, now, pendingSecret.ToArray(),
-                CopyRecoveryHashes(pendingRecoveryHashes)));
+                CopyRecoveryHashes(pendingRecoveryHashes), pendingPasswordHash));
             return new OperatorChallenge(ticket, _time.GetUtcNow() + Lifetime);
         }
     }
@@ -74,7 +75,7 @@ internal sealed class OperatorChallengeRegistry : IDisposable
             entry.InProgress = true;
             entry.Attempts++;
             return new OperatorChallengeAttempt(this, ticket, entry.Attempts, entry.AccountId,
-                entry.SecurityVersion, entry.Kind, entry.PendingSecret.ToArray(), CopyRecoveryHashes(entry.PendingRecoveryHashes));
+                entry.SecurityVersion, entry.Kind, entry.PendingSecret.ToArray(), CopyRecoveryHashes(entry.PendingRecoveryHashes), entry.PendingPasswordHash);
         }
     }
 
@@ -193,7 +194,7 @@ internal sealed class OperatorChallengeRegistry : IDisposable
         hashes is null ? [] : hashes.Select(hash => hash.ToArray()).ToArray();
 
     private sealed class Entry(Guid accountId, long securityVersion, OperatorChallengeKind kind, long issued,
-        byte[] pendingSecret, byte[][] pendingRecoveryHashes)
+        byte[] pendingSecret, byte[][] pendingRecoveryHashes, string? pendingPasswordHash = null)
     {
         public Guid AccountId { get; } = accountId;
         public long SecurityVersion { get; } = securityVersion;
@@ -201,6 +202,7 @@ internal sealed class OperatorChallengeRegistry : IDisposable
         public long Issued { get; } = issued;
         public byte[] PendingSecret { get; } = pendingSecret;
         public byte[][] PendingRecoveryHashes { get; } = pendingRecoveryHashes;
+        public string? PendingPasswordHash { get; } = pendingPasswordHash;
         public int Attempts { get; set; }
         public bool InProgress { get; set; }
     }
@@ -208,7 +210,7 @@ internal sealed class OperatorChallengeRegistry : IDisposable
 
 /// <summary>The caller owns this disposable copy for one attempt, including while storage is awaited.</summary>
 internal sealed class OperatorChallengeAttempt(OperatorChallengeRegistry registry, Guid ticket, int attempt,
-    Guid accountId, long securityVersion, OperatorChallengeKind kind, byte[] pendingSecret, byte[][] pendingRecoveryHashes)
+    Guid accountId, long securityVersion, OperatorChallengeKind kind, byte[] pendingSecret, byte[][] pendingRecoveryHashes, string? pendingPasswordHash = null)
     : IDisposable
 {
     private int _disposed;
@@ -216,6 +218,7 @@ internal sealed class OperatorChallengeAttempt(OperatorChallengeRegistry registr
     public Guid AccountId { get; } = accountId;
     public long SecurityVersion { get; } = securityVersion;
     public OperatorChallengeKind Kind { get; } = kind;
+    internal string? PendingPasswordHash => pendingPasswordHash;
     public ReadOnlyMemory<byte> PendingSecret => pendingSecret;
     public IReadOnlyList<byte[]> PendingRecoveryHashes => pendingRecoveryHashes;
 
