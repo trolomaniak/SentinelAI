@@ -2,6 +2,18 @@
 
 SentinelAI monitors multiple Windows computers on one local network from a central Windows PC. This revision uses the [MIT License](../LICENSE). [PR #78](https://github.com/trolomaniak/SentinelAI/pull/78) removed activation and runtime entitlements.
 
+## TASK-037 · MFA and session security
+
+[MFA and session security](../Old/OldTasks/037-mfa-session-security.md) builds on [PR #84](https://github.com/trolomaniak/SentinelAI/pull/84) in [`3d62eef`](https://github.com/trolomaniak/SentinelAI/commit/3d62eef147a308fcf462fe38ad7adbbcb96ddcc3). See the [operator guide](../Old/docs/OPERATOR-ACCESS.md#sessions).
+
+- Each operator can view their sessions, end another session, sign out everywhere and replace recovery codes. Core lists opaque references and records revocations and replacements in operator audit.
+- Replacing recovery codes and making account changes require a sign-in less than five minutes old. Ending sessions remains available for the lifetime of the session. Core replaces the stored hashes in one transaction. Desktop displays the replacement codes once.
+- [TASK-038](tasks/038-builtin-rbac.md) is next in the [backlog](tasks/README.md).
+
+### Verification
+
+The Release build passed on Linux with zero warnings and errors. Synthetic tests verified recovery-code replacement, rejection of previous and used codes, single-session and account-wide revocation, fresh sign-in at the five-minute boundary and MFA rate limits. All 31 Desktop MFA transport assertions passed. The Windows suite exercises the session window in English and Polish.
+
 ## TASK-036 · Local operator identity
 
 [Multi-user identity](../Old/OldTasks/036-multi-user-identity.md) extends the existing [accounts and sessions workflow](../Old/docs/OPERATOR-ACCESS.md) in [`f6c2e96`](https://github.com/trolomaniak/SentinelAI/commit/f6c2e96340bd9782edb66f6a471b1e71040be99f). [PR #83](https://github.com/trolomaniak/SentinelAI/pull/83) merged after all six checks passed.
@@ -9,7 +21,6 @@ SentinelAI monitors multiple Windows computers on one local network from a centr
 - Account display names are optional. Sign-in, authorization, ticket assignment and audit continue to use stable identities. The original owner remains an enabled administrator.
 - A password reset by another administrator requires the operator to change that password before opening a session. An operator can also initiate a change at sign-in. Core waits for any required MFA proof, records the password change and invalidates earlier sessions and challenges.
 - Five failed password checks in a 15-minute window lock that account for five minutes. Counters survive restart. The existing shared login rate limit remains in place.
-- [TASK-037](tasks/037-mfa-session-security.md) is next in the [backlog](tasks/README.md).
 
 ### Verification
 
@@ -45,7 +56,7 @@ Expanded pilot acceptance still needs packaged Windows 10/11 testing on two comp
 ## Repository organization
 
 - [Documentation](../Old/docs/README.md) includes the manuals, business materials and component guides. The release script reads the four customer documents from `Old/docs/pilot/`. The Agent test checks `Old/docs/SECURITY-EVENTS.md`.
-- [Completed tasks](../Old/OldTasks/README.md) records 38 numbered tasks, 7 MVP tasks and 18 expanded pilot tasks. [TASK-041](../Old/RetiredTasks/041-production-entitlements-hardening.md) is retired. Its general hardening checklist remains in the backlog.
+- [Completed tasks](../Old/OldTasks/README.md) records 39 numbered tasks, 7 MVP tasks and 18 expanded pilot tasks. [TASK-041](../Old/RetiredTasks/041-production-entitlements-hardening.md) is retired. Its general hardening checklist remains in the backlog.
 - [Development history](../Old/docs/DEVELOPMENT-HISTORY.md) preserves earlier validation results, product decisions and release limitations. See also [design decisions](../Old/docs/DECISIONS.md).
 
 ## Archive verification

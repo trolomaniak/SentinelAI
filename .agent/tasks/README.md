@@ -1,10 +1,9 @@
 # Active tasks
 
-[TASK-037](037-mfa-session-security.md) follows the [local identity changes](../../Old/docs/OPERATOR-ACCESS.md). Six tasks remain open.
+[TASK-038](038-builtin-rbac.md) follows [MFA and session management](../../Old/docs/OPERATOR-ACCESS.md#sessions). Five tasks remain open.
 
 | Task | Remaining scope |
 | --- | --- |
-| [037 · MFA and sessions](037-mfa-session-security.md) | Verify recovery code rotation and recent authentication for sensitive actions beyond sign-in and session revocation. |
 | [038 · Built-in roles](038-builtin-rbac.md) | Reconcile the current roles with the specified permissions and assigned-ticket visibility. |
 | [039 · Custom roles](039-custom-rbac.md) | Provide configurable roles and permission checks. |
 | [042 · Secure development](042-secure-sdlc-supply-chain.md) | Verify the release gates and software bill of materials. |

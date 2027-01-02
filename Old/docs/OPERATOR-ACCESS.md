@@ -44,10 +44,26 @@ Before migrating Core, confirm that you have the owner's password as of the sele
 
 Core issues a session after successful authentication. Desktop keeps it in memory. It expires after 15 minutes without automatic renewal. Sign-out revokes the current session when Core is reachable. Administrators can revoke all sessions for an account they administer. Account changes and revocation also apply to already open Desktop sessions. A restart of Core clears all current sessions. [Setup](SETUP.md)
 
+Select **Sessions** next to **Sign out** to see your sign-in and expiry times in UTC. **End session** ends one other session for your account. **Sign out everywhere** also ends this session and cancels outstanding MFA challenges. Administrators can still revoke all sessions for an account from **Accounts and sessions**.
+
+### Replace recovery codes
+
+1. Sign in with MFA and select **Sessions** within five minutes.
+2. Select **Replace recovery codes** and confirm. Core replaces the old set immediately. Your authenticator keeps working.
+3. Save the ten new single-use codes in a protected location. Desktop clears them when you refresh, close the window or sign out. If a connection drops during replacement, sign in with your authenticator and replace the set again.
+
+Core stores only the one-way verification hashes for these codes. The audit records who replaced them and when. A backup can contain an earlier code set. After recovering a registry from an older backup, replace the codes again.
+
+### Recent sign-in
+
+Core requires a sign-in less than five minutes old to replace recovery codes or create an account, change account access, edit display names, reset passwords or reset MFA. Sign out and sign in again when prompted. Reading the account list and ending sessions remain available throughout a valid session.
+
 ## Local API and limits
 
 - `POST /api/auth/change-password` takes `username`, `password`, `newPassword` and an optional `enrollMfa` flag. It uses the same login limit and challenge flow as sign-in. A temporary password on the ordinary login route returns HTTP 428 after verification. A successful password change creates an `operator.password` audit entry.
 - `POST /api/auth/login` takes the username and password. If a second step is needed, Core returns `202` with an enrollment or verification challenge instead of a session. `POST /api/auth/mfa` completes that challenge. A challenge can be used for up to five attempts within five minutes.
+- `GET /api/auth/sessions` lists the signed-in operator’s sessions. Each entry has a separate revocation reference and a current-session flag. Use `POST /api/auth/sessions/{reference}/revoke` to end another session.
+- Send the current account version as `expectedVersion` to `POST /api/auth/sessions/revoke-all` or `POST /api/auth/sessions/recovery-codes`. Only the latter returns new recovery codes. A stale version returns HTTP 409. A sensitive action that needs a fresh sign-in returns HTTP 428. Session management uses the existing local credential transport restrictions.
 - `GET /api/admin/me` returns the signed-in username and role. `POST /api/auth/logout` revokes the presented session. Both routes require a live session. Each account can have up to eight live sessions.
 - `GET` and `POST` on `/api/admin/operators` list and create accounts. `PUT /api/admin/operators/{accountId}` updates role, enabled state and optional `displayName`. Omit the label to preserve it or send an empty string to clear it. Account summaries include `mustChangePassword` when a password change is pending. `POST` on the `/password`, `/mfa/reset` and `/sessions/revoke` subroutes performs the named operation. Each edit supplies the account version it read. The account list is bounded to 100 accounts.
 
