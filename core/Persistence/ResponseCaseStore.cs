@@ -27,10 +27,12 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
                              SELECT 1 FROM ResponseCaseTasks t
                              WHERE t.CaseId = c.CaseId AND t.Status <> 'done' AND t.DueDate < $today
                          ))
-                    THEN 1 ELSE 0 END AS IsOverdue, f.Priority, f.Description, f.Tags, f.DueTimeUtc
+                    THEN 1 ELSE 0 END AS IsOverdue, f.Priority, f.Description, f.Tags, f.DueTimeUtc,
+               s.AssignedTicks, s.StartTicks, s.ResponseTicks, s.ResolutionTicks, s.RespondedTicks, s.EscalatedTicks
         FROM ResponseCases c
         LEFT JOIN ResponseCaseDetails d ON d.CaseId = c.CaseId
         LEFT JOIN TicketFields f ON f.CaseId = c.CaseId
+        LEFT JOIN TicketTimers s ON s.CaseId = c.CaseId
         """;
 
     internal async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -54,6 +56,24 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
                 Tags TEXT NOT NULL,
                 DueTimeUtc TEXT,
                 Phase TEXT CHECK (Phase IN ('waiting','resolved'))
+            );
+            CREATE TABLE IF NOT EXISTS TicketAutomation (
+                Singleton INTEGER PRIMARY KEY CHECK (Singleton = 1),
+                Policy TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS TicketTimers (
+                CaseId TEXT PRIMARY KEY NOT NULL REFERENCES ResponseCases(CaseId),
+                AssignedTicks INTEGER,
+                StartTicks INTEGER,
+                ResponseTicks INTEGER,
+                ResolutionTicks INTEGER,
+                RespondedTicks INTEGER,
+                EscalatedTicks INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS TicketAlertCycles (
+                AlertId TEXT PRIMARY KEY NOT NULL,
+                SequenceId INTEGER NOT NULL,
+                CaseId TEXT NOT NULL REFERENCES ResponseCases(CaseId)
             );
             CREATE TABLE IF NOT EXISTS TicketHistory (
                 CaseId TEXT NOT NULL REFERENCES ResponseCases(CaseId),
@@ -107,7 +127,8 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
     }
 
     internal async Task<ResponseCasePage> ListAsync(string search, string? status, bool overdue, int offset,
-        int limit, CancellationToken cancellationToken = default, bool legacy = false, string? priority = null)
+        int limit, CancellationToken cancellationToken = default, bool legacy = false, string? priority = null,
+        string? queue = null, string? actor = null)
     {
         var now = time.GetUtcNow();
         var today = Today(now);
@@ -121,11 +142,35 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
         await using var reader = await query.ExecuteReaderAsync(cancellationToken);
         var items = new List<ResponseCaseSummary>(limit);
         var total = 0;
+        var newlyAssigned = 0;
+        var highPriority = 0;
         while (await reader.ReadAsync(cancellationToken))
         {
             var row = ReadCase(reader);
             var item = row.Summary;
             if (legacy) item = item with { Ticket = null, Status = ResponseCaseContract.LegacyStatus(item.Status) };
+            if (queue is not null)
+            {
+                var active = item.Status is not ("resolved" or "closed");
+                var mine = active && actor is not null && string.Equals(item.Owner, actor, StringComparison.OrdinalIgnoreCase);
+                var assigned = mine && !reader.IsDBNull(16) && ReadUtc(reader, 16) > now.AddDays(-1);
+                var high = active && item.Ticket?.Priority is "P1" or "P2";
+                if (assigned) newlyAssigned++;
+                if (high) highPriority++;
+                if (!reader.IsDBNull(17))
+                    item = item with { Sla = TicketSla.Evaluate(now, ReadUtc(reader, 17), ReadUtc(reader, 18),
+                        ReadUtc(reader, 19), reader.IsDBNull(20) ? null : ReadUtc(reader, 20),
+                        reader.IsDBNull(21) ? null : ReadUtc(reader, 21), item.Status) };
+                var matches = queue switch
+                {
+                    "mine" => mine, "assigned" => assigned, "high" => high,
+                    "unassigned" => active && item.Owner is null,
+                    "overdue" => item.Overdue || item.Sla?.State == "overdue",
+                    "atRisk" => item.Sla?.State == "atRisk",
+                    _ => queue == "all"
+                };
+                if (!matches) continue;
+            }
             if (priority is not null && (item.Ticket ?? TicketFields.Default).Priority != priority ||
                 (status is not null && item.Status != status) || (overdue && !item.Overdue) ||
                 !Matches(item, search) && (legacy || !row.CreatedBy.Contains(search, StringComparison.OrdinalIgnoreCase)))
@@ -138,7 +183,8 @@ internal sealed partial class ResponseCaseStore(AdminStore admins, TimeProvider 
             total++;
         }
 
-        return new ResponseCasePage(today, offset, limit, total, items);
+        return new ResponseCasePage(today, offset, limit, total, items,
+            queue is null ? null : new(newlyAssigned, highPriority));
     }
 
     internal async Task<ResponseCaseDetail?> FindAsync(Guid id, CancellationToken cancellationToken = default)

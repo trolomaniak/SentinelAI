@@ -68,6 +68,20 @@ internal static partial class Program
             var scroll = CaseControl<ScrollViewer>(view, "ResponseCasesScroll");
             Ensure(scroll.ViewportWidth > 0 && scroll.ViewportHeight > 0 && scroll.ScrollableWidth == 0,
                 $"Cases and tasks did not fit its 640×480 viewport in {language}.");
+            SetCaseChoice(view, "TicketQueue", "atRisk");
+            Ensure(cases.Queue == "atRisk" && CaseControl<TextBlock>(view, "TicketNotices").Text == cases.Notices &&
+                cases.Notices.Length > 0, "The SLA queue or assignment banner was unavailable.");
+            SetCaseChoice(view, "TicketQueue", "all");
+            var automation = CaseControl<Expander>(view, "TicketAutomation");
+            automation.IsExpanded = true;
+            await FlushAsync();
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "LoadAutomation"));
+            SetCaseText(view, "ResponseMinutes", "15");
+            await InvokeCaseControlAsync(window, CaseControl<Button>(view, "SaveAutomation"));
+            Ensure(client.Policy is { Version: 2, ResponseMinutes: 15, Enabled: false },
+                "The administrator could not update a target while leaving automation disabled.");
+            automation.IsExpanded = false;
+            await FlushAsync();
             var rows = CaseControl<ItemsControl>(view, "CaseRows");
             Ensure(rows.Items.Count == 2 && Descendants<TextBlock>(rows).Any(text => text.Text == NativeResponseCasesClient.ManualTitle),
                 "Cases and tasks did not show the two Core records.");
@@ -318,7 +332,7 @@ internal static partial class Program
         combo.GetBindingExpression(Selector.SelectedValueProperty)?.UpdateSource();
     }
 
-    private sealed class NativeResponseCasesClient : IResponseCasesClient
+    private sealed class NativeResponseCasesClient : IResponseCasesClient, ITicketAutomationClient
     {
         internal const string ManualTitle = "Synthetic existing case";
         internal const string DefenderTitle = "Synthetic Defender response";
@@ -368,13 +382,25 @@ internal static partial class Program
                 new(caseId, item.Version, [new(item.Version, Now, Author, new("created", input))], false)));
         }
 
+        public bool CanManageTicketAutomation => true;
+        public TicketAutomationPolicy Policy { get; private set; } = TicketAutomationPolicy.Default;
+
+        public Task<ResponseCasesResult<TicketAutomationPolicy>> GetTicketPolicyAsync(CancellationToken token) =>
+            Task.FromResult(new ResponseCasesResult<TicketAutomationPolicy>(ResponseCasesOutcome.Success, Policy));
+
+        public Task<ResponseCasesResult<TicketAutomationPolicy>> SaveTicketPolicyAsync(TicketAutomationPolicy policy, CancellationToken token)
+        {
+            Policy = policy with { Version = policy.Version + 1 };
+            return GetTicketPolicyAsync(token);
+        }
+
         public Task<ResponseCasesResult<ResponseCasePage>> GetResponseCasesAsync(ResponseCasesQuery query, CancellationToken token)
         {
             ListReads++;
             var items = _cases.Values.Select(detail => detail.Case)
                 .OrderBy(item => item.CaseId).ToArray();
             return Task.FromResult(new ResponseCasesResult<ResponseCasePage>(ResponseCasesOutcome.Success,
-                new ResponseCasePage(Today, query.Offset, query.Limit, items.Length, items.Skip(query.Offset).Take(query.Limit).ToArray())));
+                new ResponseCasePage(Today, query.Offset, query.Limit, items.Length, items.Skip(query.Offset).Take(query.Limit).ToArray(), new(1, 2))));
         }
 
         public Task<ResponseCasesResult<ResponseCaseDetail>> GetResponseCaseAsync(Guid caseId, CancellationToken token)

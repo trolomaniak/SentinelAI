@@ -150,6 +150,8 @@ internal static class OperatorAccessApiTests
         foreach (var route in new[] { "/api/admin/devices", "/api/admin/alerts", "/api/admin/overview", "/api/windows-maintenance", "/api/admin/fleet" })
             await ExpectAsync(client, HttpMethod.Get, route, HttpStatusCode.OK, readerToken);
         await ExpectAsync(client, HttpMethod.Get, "/api/admin/tickets", HttpStatusCode.OK, techToken);
+        await ExpectAsync(client, HttpMethod.Get, "/api/admin/tickets/automation", HttpStatusCode.Forbidden, techToken);
+        await ExpectAsync(client, HttpMethod.Put, "/api/admin/tickets/automation", HttpStatusCode.Forbidden, techToken);
         await ExpectAsync(client, HttpMethod.Get, "/api/admin/tickets", HttpStatusCode.Forbidden, readerToken);
         await ExpectAsync(client, HttpMethod.Post, "/api/admin/tickets", HttpStatusCode.Forbidden, readerToken);
         await ExpectAsync(client, HttpMethod.Get, $"/api/admin/tickets/{Guid.NewGuid():D}/history", HttpStatusCode.Forbidden, readerToken);

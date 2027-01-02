@@ -32,6 +32,7 @@ internal sealed partial class ResponseCaseStore
         if (!await RecordAsync(connection, transaction, id, null, new(1, now, actor, new("created", input)), cancellationToken))
             return new(ResponseCaseWriteOutcome.Capacity);
         await SaveDetailsAsync(connection, transaction, id, input, 1, now, cancellationToken);
+        await UpdateTimersAsync(connection, transaction, id, null, input, now, cancellationToken);
         return await FinishAsync(connection, transaction, id, now, cancellationToken);
     }
 
@@ -204,6 +205,8 @@ internal sealed partial class ResponseCaseStore
             if (!await RecordAsync(connection, transaction, id, row, revision, cancellationToken))
                 return new(ResponseCaseWriteOutcome.Capacity);
             await SaveDetailsAsync(connection, transaction, id, input, revision.Version, now, cancellationToken);
+            if (revision.Change.Action == "edited")
+                await UpdateTimersAsync(connection, transaction, id, row.Summary, input, now, cancellationToken);
         }
 
         return await FinishAsync(connection, transaction, id, now, cancellationToken);

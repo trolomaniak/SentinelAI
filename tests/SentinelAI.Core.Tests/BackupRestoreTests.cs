@@ -206,6 +206,8 @@ internal static partial class BackupRestoreTests
             DELETE FROM ResponseCaseLinks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCaseComments WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCaseTasks WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM TicketTimers WHERE CaseId = '{ArchivedDefenderCaseId:D}';
+            DELETE FROM TicketAlertCycles WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM TicketHistory WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM TicketFields WHERE CaseId = '{ArchivedDefenderCaseId:D}';
             DELETE FROM ResponseCaseDetails WHERE CaseId = '{ArchivedDefenderCaseId:D}';
@@ -539,6 +541,9 @@ internal static partial class BackupRestoreTests
             DROP TABLE ResponseCaseLinks;
             DROP TABLE ResponseCaseComments;
             DROP TABLE ResponseCaseTasks;
+            DROP TABLE TicketTimers;
+            DROP TABLE TicketAlertCycles;
+            DROP TABLE TicketAutomation;
             DROP TABLE TicketHistory;
             DROP TABLE TicketFields;
             DROP TABLE ResponseCaseDetails;

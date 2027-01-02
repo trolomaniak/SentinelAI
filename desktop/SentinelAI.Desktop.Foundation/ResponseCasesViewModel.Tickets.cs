@@ -79,6 +79,12 @@ public sealed partial class ResponseCasesViewModel
         var body = change.Action switch
         {
             "created" => T("Ticket created") + "\n" + Snapshot(change.Fields!),
+            "autoCreated" => F("Created for an eligible alert · {0}", change.Text!) + "\n" + Snapshot(change.Fields!),
+            "autoLinked" => F("Grouped another alert on this computer · {0}", change.Text!),
+            "autoReopened" => F("Reopened after the alert returned · {0}", change.Text!) + "\n" + Snapshot(change.Fields!),
+            "recurrence" => F("Linked alert returned · {0}", change.Text!),
+            "responseBreached" => T("Escalated to P1 at the response deadline") + "\n" + Snapshot(change.Fields!),
+            "resolutionBreached" => T("Escalated to P1 at the resolution deadline") + "\n" + Snapshot(change.Fields!),
             "baseline" => T("State before ticket history was enabled") + "\n" + Snapshot(change.Fields!),
             "edited" => T("Ticket edited") + "\n" + Snapshot(change.Fields!),
             "taskAdded" => T("Task added") + "\n" + TaskSnapshot(change.Task!),

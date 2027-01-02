@@ -9,6 +9,7 @@ public static class AuditContract
     public const int MaximumEntries = 20_000;
     public const int MaximumAuthenticationAttemptsWithoutSession = 1_000;
     public const int MaximumDiagnosticBytes = 256 * 1024;
+    public const string TicketPolicyHeader = "X-SentinelAI-Audit-Tickets";
     public const string PolicyCatalogHeader = "X-SentinelAI-Audit-Policy";
     public const string CatalogHeader = "X-SentinelAI-Audit-Catalog";
     public const string ExtendedCatalog = "2";
@@ -21,7 +22,7 @@ public static class AuditContract
         "operator.create", "operator.access", "operator.password", "operator.mfa.reset", "operator.sessions.revoke",
         "enrollment.issue", "enrollment.revoke", "enrollment.legacy.issue", "device.retire",
         "alert.status", "alert.explanation",
-        "case.create", "case.edit", "case.task.create", "case.task.edit", "case.comment", "case.links", "case.verify", "case.defender",
+        "ticket.policy", "case.create", "case.edit", "case.task.create", "case.task.edit", "case.comment", "case.links", "case.verify", "case.defender",
         "risk.policy", "risk.create", "risk.edit", "risk.review",
         "profile.create", "profile.edit", "profile.assign", "profile.exception",
         "backup.key", "backup.policy", "backup.create", "backup.verify", "backup.download", "backup.restore",
@@ -39,7 +40,7 @@ public static class AuditContract
 
     public static bool IsAction(string? action) => action is not null && Actions.Contains(action, StringComparer.Ordinal);
     public static bool IsExtendedAction(string action) => action.StartsWith("fleet.", StringComparison.Ordinal);
-    public static bool IsOperationsAction(string action) => action is "controlled-action.run" or "ticket.integration.configure" or "ticket.delivery.send";
+    public static bool IsOperationsAction(string action) => action is "ticket.policy" or "controlled-action.run" or "ticket.integration.configure" or "ticket.delivery.send";
     public static bool IsOutcome(string? outcome) => outcome is not null && Outcomes.Contains(outcome, StringComparer.Ordinal);
     public static bool IsTargetKind(string? kind) => kind is "operator" or "device" or "enrollment-code" or "alert" or
         "case" or "risk" or "profile" or "backup" or "notification" or "fleet-group" or "controlled-action" or "ticket-delivery";

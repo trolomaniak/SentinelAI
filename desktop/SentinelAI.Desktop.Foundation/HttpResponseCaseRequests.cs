@@ -7,7 +7,7 @@ using SentinelAI.Contracts.SecurityEvents;
 namespace SentinelAI.Desktop.Foundation;
 
 public sealed record ResponseCasesQuery(string Query = "", string? Status = null, bool? OverdueOnly = null, int Offset = 0,
-    int Limit = ResponseCaseContract.DefaultLimit, string? Priority = null);
+    int Limit = ResponseCaseContract.DefaultLimit, string? Priority = null, string? Queue = null);
 
 public enum ResponseCasesOutcome { Success, Unauthenticated, Unavailable, UntrustedConnection, InvalidResponse, NotFound, Conflict, Rejected }
 
@@ -38,6 +38,7 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
     {
         ArgumentNullException.ThrowIfNull(query);
         if (!ResponseCaseContract.IsQuery(query.Query) || query.Status is not null && !ResponseCaseContract.IsCaseStatus(query.Status) ||
+            query.Queue is not null && !TicketAutomationPolicy.IsQueue(query.Queue) ||
             query.Priority is not null && !ResponseCaseContract.IsPriority(query.Priority) ||
             query.Offset is < 0 or > ResponseCaseContract.MaximumCases || query.Limit is < 1 or > ResponseCaseContract.MaximumLimit)
             return Task.FromResult(new ResponseCasesResult<ResponseCasePage>(ResponseCasesOutcome.Rejected));
@@ -46,6 +47,7 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
         if (query.Query.Length > 0) path += "&q=" + Uri.EscapeDataString(query.Query);
         if (query.Status is { } status) path += "&status=" + status;
         if (query.Priority is { } priority) path += "&priority=" + priority;
+        if (query.Queue is { } queue) path += "&queue=" + queue;
         if (query.OverdueOnly is { } overdue) path += overdue ? "&overdue=true" : "&overdue=false";
         return SendResponseCaseAsync(HttpMethod.Get, path, null, root => ParseResponseCasePage(root, query), cancellationToken);
     }
@@ -134,17 +136,21 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
 
     private static ResponseCasePage ParseResponseCasePage(JsonElement root, ResponseCasesQuery query)
     {
-        var fields = CoverageFields(root, "today", "offset", "limit", "total", "items");
+        string[] names = ["today", "offset", "limit", "total", "items"];
+        var fields = CoverageFields(root, query.Queue is null ? names : [.. names, "notices"]);
+        var notices = query.Queue is null ? null : ReadTicketJson<TicketNotices>(fields["notices"]);
+        if (notices is { NewlyAssigned: < 0 or > ResponseCaseContract.MaximumCases } or
+            { HighPriority: < 0 or > ResponseCaseContract.MaximumCases }) throw new InvalidResponseException();
         var today = ResponseCaseDay(fields["today"]) ?? throw new InvalidResponseException();
         var total = CoverageNumber(fields, "total", 0, ResponseCaseContract.MaximumCases);
         if (CoverageNumber(fields, "offset", 0, ResponseCaseContract.MaximumCases) != query.Offset ||
             CoverageNumber(fields, "limit", 1, ResponseCaseContract.MaximumLimit) != query.Limit) throw new InvalidResponseException();
-        var cases = CoverageArray(fields["items"], Math.Min(query.Limit, Math.Max(0, total - query.Offset))).Select(item => ParseResponseCaseSummary(item, today)).ToArray();
+        var cases = CoverageArray(fields["items"], Math.Min(query.Limit, Math.Max(0, total - query.Offset))).Select(item => ParseResponseCaseSummary(item, today, query.Queue is not null)).ToArray();
         if (cases.Select(item => item.CaseId).Distinct().Count() != cases.Length ||
             cases.Any(item => query.Status is not null && query.Status != item.Status ||
                 query.Priority is not null && query.Priority != (item.Ticket ?? TicketFields.Default).Priority || query.OverdueOnly == true && !item.Overdue))
             throw new InvalidResponseException();
-        return new(today, query.Offset, query.Limit, total, Array.AsReadOnly(cases));
+        return new(today, query.Offset, query.Limit, total, Array.AsReadOnly(cases), notices);
     }
 
     private static ResponseCaseDetail ParseResponseCase(JsonElement root, Guid caseId)
@@ -175,9 +181,11 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
             Array.AsReadOnly(tasks), Array.AsReadOnly(comments), Array.AsReadOnly(links));
     }
 
-    private static ResponseCaseSummary ParseResponseCaseSummary(JsonElement root, DateOnly today)
+    private static ResponseCaseSummary ParseResponseCaseSummary(JsonElement root, DateOnly today, bool allowSla = false)
     {
         string[] names = ["caseId", "version", "title", "owner", "dueDate", "status", "createdUtc", "updatedUtc", "overdue", "openTaskCount", "taskCount"];
+        if (allowSla && root.ValueKind == JsonValueKind.Object && root.TryGetProperty("sla", out _))
+            names = [.. names, "sla"];
         var fields = CoverageFields(root, root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ticket", out _) ? [.. names, "ticket"] : names);
         var status = CoverageChoice(fields, "status", "open", "inProgress", "waiting", "resolved", "closed");
         var dueDate = ResponseCaseDay(fields["dueDate"]);
@@ -195,7 +203,8 @@ public sealed partial class HttpAuthenticationClient : IResponseCasesClient
             throw new InvalidResponseException();
         return new(RiskId(fields["caseId"]), OptionalDeviceInteger(fields, "version", 1, long.MaxValue) ?? throw new InvalidResponseException(),
             ResponseCaseText(fields["title"], ResponseCaseContract.MaximumTitleLength), ResponseCaseOwner(fields["owner"]), dueDate, status,
-            ResponseUtcDate(fields["createdUtc"]), ResponseUtcDate(fields["updatedUtc"]), overdue, openTasks, tasks, ticket);
+            ResponseUtcDate(fields["createdUtc"]), ResponseUtcDate(fields["updatedUtc"]), overdue, openTasks, tasks, ticket,
+            fields.TryGetValue("sla", out var sla) ? ParseSla(sla, status) : null);
     }
 
     private static ResponseTask ParseResponseTask(JsonElement root, DateOnly today)

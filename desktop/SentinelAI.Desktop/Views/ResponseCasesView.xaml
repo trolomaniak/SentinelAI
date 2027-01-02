@@ -79,6 +79,50 @@
                     <TextBlock Text="{loc:T 'Internal tickets'}" Style="{StaticResource Section}" />
                     <Button x:Name="NewCaseButton" Content="{loc:T 'New ticket'}" Click="OnBeginCreate" IsEnabled="{Binding CanCreate}"
                             HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.AutomationId="CaseNew" />
+                    <TextBlock Text="{Binding Notices}" Style="{StaticResource OptionalHint}" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="TicketNotices" />
+                    <Expander Header="{loc:T 'Ticket automation'}" Margin="0,8,0,0"
+                              AutomationProperties.AutomationId="TicketAutomation"
+                              Visibility="{Binding CanManageAutomation, Converter={StaticResource VisibleWhen}}">
+                        <StackPanel Style="{StaticResource IdleEditor}">
+                            <Button Content="{loc:T 'Load automation settings'}" Click="OnLoadAutomation" HorizontalAlignment="Left"
+                                    Margin="0,8,0,0" AutomationProperties.AutomationId="LoadAutomation" />
+                            <StackPanel Visibility="{Binding PolicyLoaded, Converter={StaticResource VisibleWhen}}">
+                                <TextBlock Text="{loc:T 'Enabling automation includes existing active alerts. SLA targets apply to new and reopened tickets.'}"
+                                           Style="{StaticResource Hint}" />
+                                <CheckBox Content="{loc:T 'Enable ticket automation'}" IsChecked="{Binding AutomationEnabled}" Margin="0,8,0,0" />
+                                <TextBlock Text="{loc:T 'Minimum alert severity'}" Style="{StaticResource Field}" />
+                                <ComboBox ItemsSource="{Binding Severities}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                                          SelectedValue="{Binding MinimumSeverity, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="130"
+                                          AutomationProperties.Name="{loc:T 'Minimum alert severity'}" />
+                                <TextBlock Text="{loc:T 'Default assignee or team'}" Style="{StaticResource Field}" />
+                                <TextBox Text="{Binding DefaultAssignee, UpdateSourceTrigger=PropertyChanged}"
+                                         MaxLength="{x:Static contracts:ResponseCaseContract.MaximumOwnerLength}"
+                                         AutomationProperties.Name="{loc:T 'Default assignee or team'}" />
+                                <WrapPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="{loc:T 'Response (minutes)'}" Style="{StaticResource Field}" />
+                                        <TextBox Text="{Binding ResponseMinutes, UpdateSourceTrigger=PropertyChanged}" MaxLength="5"
+                                                 AutomationProperties.Name="{loc:T 'Response (minutes)'}" AutomationProperties.AutomationId="ResponseMinutes" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="{loc:T 'Resolution (minutes)'}" Style="{StaticResource Field}" />
+                                        <TextBox Text="{Binding ResolutionMinutes, UpdateSourceTrigger=PropertyChanged}" MaxLength="5"
+                                                 AutomationProperties.Name="{loc:T 'Resolution (minutes)'}" />
+                                    </StackPanel>
+                                </WrapPanel>
+                                <CheckBox Content="{loc:T 'Group alerts by computer'}" IsChecked="{Binding GroupByEndpoint}" Margin="0,8,0,0" />
+                                <CheckBox Content="{loc:T 'Reopen tickets for recurring alerts'}" IsChecked="{Binding Reopen}" Margin="0,8,0,0" />
+                                <CheckBox Content="{loc:T 'Escalate missed SLA targets to P1'}" IsChecked="{Binding Escalate}" Margin="0,8,0,0" />
+                                <Button Content="{loc:T 'Save automation settings'}" Click="OnSaveAutomation" HorizontalAlignment="Left"
+                                        Margin="0,8,0,0" AutomationProperties.AutomationId="SaveAutomation" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                    <TextBlock Text="{loc:T 'Ticket queue'}" Style="{StaticResource Field}" />
+                    <ComboBox ItemsSource="{Binding Queues}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                              SelectedValue="{Binding Queue, Mode=TwoWay}" HorizontalAlignment="Left" MinWidth="130"
+                              AutomationProperties.Name="{loc:T 'Ticket queue'}" AutomationProperties.AutomationId="TicketQueue" />
                     <TextBlock Text="{loc:T 'Search by ID, title, description, reporter, assignee or tag'}" Style="{StaticResource Field}" />
                     <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnQueryKeyDown"
                              MaxLength="{x:Static contracts:ResponseCaseContract.MaximumQueryLength}"
@@ -116,6 +160,7 @@
                                         <TextBlock Text="{Binding Case.Ticket.Priority, FallbackValue=P3, TargetNullValue=P3}" FontWeight="SemiBold" />
                                         <TextBlock Text="{Binding Case.Ticket.Tags, FallbackValue=''}" Style="{StaticResource OptionalHint}" />
                                         <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" />
+                                        <TextBlock Text="{Binding SlaText}" Style="{StaticResource OptionalHint}" />
                                         <TextBlock Text="{Binding DueText}" Style="{StaticResource OptionalHint}" />
                                         <TextBlock Text="{Binding Case.Owner, TargetNullValue={loc:T 'No owner'}}" Style="{StaticResource Hint}" />
                                         <TextBlock Text="{Binding TasksText}" Style="{StaticResource Hint}" />
@@ -203,6 +248,8 @@
                         <TextBox Text="{Binding Tags, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditCaseFields}"
                                  MaxLength="{x:Static contracts:ResponseCaseContract.MaximumTagsLength}"
                                  AutomationProperties.Name="{loc:T 'Tags'}" AutomationProperties.AutomationId="TicketTags" />
+                        <TextBlock Text="{loc:T 'Add the manual tag to prevent automatic grouping, escalation and reopening.'}"
+                                   Style="{StaticResource Hint}" />
                         <TextBlock Text="{loc:T 'Assignee'}" Style="{StaticResource Field}" />
                         <TextBox Text="{Binding CaseOwner, UpdateSourceTrigger=PropertyChanged}" MaxLength="{x:Static contracts:ResponseCaseContract.MaximumOwnerLength}"
                                  IsEnabled="{Binding CanEditCaseFields}" AutomationProperties.Name="{loc:T 'Assignee'}" AutomationProperties.AutomationId="CaseOwner" />

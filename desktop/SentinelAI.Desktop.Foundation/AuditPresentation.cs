@@ -44,6 +44,7 @@ internal static class AuditPresentation
         "device.retire" => T("Remove computer"),
         "alert.status" => T("Change alert status"),
         "alert.explanation" => T("Generate alert explanation"),
+        "ticket.policy" => T("Change ticket automation policy"),
         "case.create" => T("Create response case"),
         "case.edit" => T("Edit response case"),
         "case.task.create" => T("Create remediation task"),

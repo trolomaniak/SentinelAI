@@ -1,6 +1,6 @@
 # Completed tasks
 
-This archive covers 61 task specifications. The first 60 were delivered through the pull requests in [main at c5b7fb8](https://github.com/trolomaniak/SentinelAI/commit/c5b7fb8ed85c25672b247feb18bcb42846c1fd44). TASK-034 links to the implementation commit. Some specifications cover the same implementation. Each task file counts once.
+This archive covers 62 task specifications. The first 60 were delivered through the pull requests in [main at c5b7fb8](https://github.com/trolomaniak/SentinelAI/commit/c5b7fb8ed85c25672b247feb18bcb42846c1fd44). TASK-034 links to its merged pull request and TASK-035 links to its implementation commit. Some specifications cover the same implementation. Each task file counts once.
 
 - TASK-031 shares the [risk history implementation](../docs/RISK-HISTORY.md) with expanded pilot 05.
 - TASK-040 combines [recovery](../docs/BACKUP-RECOVERY.md), [operator audit](../docs/AUDIT-AND-DIAGNOSTICS.md) and the [policy change journal](../docs/SECURITY-PROFILES.md).
@@ -46,7 +46,8 @@ The files preserve original requirements and historical paths. Use the [active b
 | [TASK-031 — Risk History and Trends](031-risk-history-trends.md) | [#61](https://github.com/trolomaniak/SentinelAI/pull/61) |
 | [TASK-032 — Risk Management v2](032-risk-management-v2.md) | [#50](https://github.com/trolomaniak/SentinelAI/pull/50) |
 | [TASK-033 — Risk Policy and Exceptions](033-risk-policy-exceptions.md) | [#79](https://github.com/trolomaniak/SentinelAI/pull/79), [#80](https://github.com/trolomaniak/SentinelAI/pull/80) |
-| [TASK-034 — Ticket System v2](034-ticket-system-v2.md) | [`e491cc5`](https://github.com/trolomaniak/SentinelAI/commit/e491cc517407d8d7a87e37fdec4ef5515c3f0fe0) |
+| [TASK-034 — Ticket System v2](034-ticket-system-v2.md) | [#82](https://github.com/trolomaniak/SentinelAI/pull/82) |
+| [TASK-035 — Ticket Automation and SLA](035-ticket-automation-sla.md) | [`6306282`](https://github.com/trolomaniak/SentinelAI/commit/6306282c1662dc1625e42440eba1480ff92e6742) |
 | [TASK-040 — Security Audit Trail and Recovery](040-audit-trail-recovery.md) | [#56](https://github.com/trolomaniak/SentinelAI/pull/56), [#70](https://github.com/trolomaniak/SentinelAI/pull/70), [#80](https://github.com/trolomaniak/SentinelAI/pull/80) |
 | [TASK-045 — Full English and Polish Localization](045-localization-en-pl.md) | [#51](https://github.com/trolomaniak/SentinelAI/pull/51), [#52](https://github.com/trolomaniak/SentinelAI/pull/52), [#53](https://github.com/trolomaniak/SentinelAI/pull/53) |
 

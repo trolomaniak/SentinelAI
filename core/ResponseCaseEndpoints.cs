@@ -31,6 +31,18 @@ internal static class ResponseCaseEndpoints
     {
         MapWorkspace(app, legacy: true);
         MapWorkspace(app, legacy: false);
+        var automation = app.MapGroup(TicketRoute + "/automation").RequireAuthorization();
+        automation.MapGet("", (HttpContext context, ResponseCaseStore cases, CancellationToken token) =>
+            context.Request.Query.Count == 0 ? ReadAsync(app.Logger, () => cases.GetPolicyAsync(token))
+                : Task.FromResult<IResult>(Results.BadRequest()));
+        automation.MapPut("", (HttpContext context, ResponseCaseStore cases, CancellationToken token) =>
+            WriteResponseAsync<TicketAutomationPolicy>(context, app.Logger, async (input, _) =>
+            {
+                if (!input.IsValid()) return Results.BadRequest();
+                var saved = await cases.SavePolicyAsync(input, token);
+                return saved is null ? Results.Conflict() : Results.Ok(saved);
+            }, token)).WithMetadata(new RequestSizeLimitAttribute(ResponseCaseContract.MaximumRequestBytes))
+            .WithAudit("ticket.policy", "case");
     }
 
     private static void MapWorkspace(WebApplication app, bool legacy)
@@ -71,9 +83,10 @@ internal static class ResponseCaseEndpoints
         group.MapGet("", async (HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
         {
             if (!TryReadQuery(context.Request.Query, out var query) ||
-                legacy && (query.Priority is not null || query.Status is "waiting" or "resolved")) return Results.BadRequest();
+                legacy && (query.Queue is not null || query.Priority is not null || query.Status is "waiting" or "resolved")) return Results.BadRequest();
             return await ReadAsync(app.Logger, () => cases.ListAsync(query.Search, query.Status, query.Overdue,
-                query.Offset, query.Limit, cancellationToken, legacy, query.Priority));
+                query.Offset, query.Limit, cancellationToken, legacy, query.Priority, query.Queue,
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier)));
         });
         group.MapGet("/{caseId:guid}", async (Guid caseId, HttpContext context, ResponseCaseStore cases, CancellationToken cancellationToken) =>
         {
@@ -232,6 +245,7 @@ internal static class ResponseCaseEndpoints
             switch (key)
             {
                 case "q" when ResponseCaseContract.IsQuery(value): query = query with { Search = value.Trim() }; break;
+                case "queue" when TicketAutomationPolicy.IsQueue(value): query = query with { Queue = value }; break;
                 case "priority" when ResponseCaseContract.IsPriority(value): query = query with { Priority = value }; break;
                 case "status" when ResponseCaseContract.IsCaseStatus(value): query = query with { Status = value }; break;
                 case "overdue" when value is "true" or "false": query = query with { Overdue = value == "true" }; break;
@@ -246,5 +260,5 @@ internal static class ResponseCaseEndpoints
     private static bool TryReadNumber(string value, int minimum, int maximum, out int parsed) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed >= minimum && parsed <= maximum;
 
-    private readonly record struct CaseQuery(string Search, string? Status, bool Overdue, int Offset, int Limit, string? Priority = null);
+    private readonly record struct CaseQuery(string Search, string? Status, bool Overdue, int Offset, int Limit, string? Priority = null, string? Queue = null);
 }

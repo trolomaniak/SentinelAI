@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SentinelAI.Contracts.DefenderDetections;
 using SentinelAI.Contracts.SecurityEvents;
 
@@ -54,10 +55,11 @@ public static class ResponseCaseContract
 
 public sealed record ResponseCaseSummary(Guid CaseId, long Version, string Title, string? Owner, DateOnly? DueDate,
     string Status, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, bool Overdue, int OpenTaskCount, int TaskCount,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    TicketFields? Ticket = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TicketFields? Ticket = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TicketSla? Sla = null);
 
-public sealed record ResponseCasePage(DateOnly Today, int Offset, int Limit, int Total, IReadOnlyList<ResponseCaseSummary> Items);
+public sealed record ResponseCasePage(DateOnly Today, int Offset, int Limit, int Total, IReadOnlyList<ResponseCaseSummary> Items,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TicketNotices? Notices = null);
 
 public sealed record ResponseCaseDetail(ResponseCaseSummary Case, string CreatedBy, DateOnly Today,
     DefenderCaseOrigin? Defender, IReadOnlyList<ResponseTask> Tasks, IReadOnlyList<ResponseCaseComment> Comments,

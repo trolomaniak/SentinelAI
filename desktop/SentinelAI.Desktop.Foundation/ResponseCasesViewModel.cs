@@ -8,7 +8,7 @@ using static SentinelAI.Localization.Localizer;
 namespace SentinelAI.Desktop.Foundation;
 
 public sealed record ResponseCaseOption(string Code, string Label);
-public sealed record ResponseCaseRow(ResponseCaseSummary Case, string StatusText, string DueText, string TasksText);
+public sealed record ResponseCaseRow(ResponseCaseSummary Case, string StatusText, string DueText, string TasksText, string SlaText = "");
 public sealed record ResponseTaskRow(ResponseTask Task, string StatusText, string DueText);
 public sealed record ResponseLinkRow(ResponseCaseLink Link, string KindText);
 
@@ -25,7 +25,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
     private string _query = string.Empty;
     private string? _filterStatus;
     private bool _overdueOnly;
-    private ResponseCasesQuery _appliedQuery = new();
+    private ResponseCasesQuery _appliedQuery = new(Queue: "all");
     private ResponseCasePage? _page;
     private IReadOnlyList<ResponseCaseRow> _cases = [];
     private Guid? _caseId;
@@ -170,7 +170,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
                 return Task.CompletedTask;
             }
             _query = query;
-            return ReadListAsync(new(query, _filterStatus, _overdueOnly ? true : null, Priority: _filterPriority));
+            return ReadListAsync(new(query, _filterStatus, _overdueOnly ? true : null, Priority: _filterPriority, Queue: _queue));
         }
     }
 
@@ -390,7 +390,7 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
             {
                 _page = page;
                 _cases = Array.AsReadOnly(page.Items.Select(item => new ResponseCaseRow(item, CaseStatusLabel(item.Status), CaseDueLabel(item, page.Today),
-                    TasksText(item))).ToArray());
+                    TasksText(item), SlaLabel(item.Sla))).ToArray());
                 if (page.Items.Count == 0) _statusText = page.Total == 0 ? T("No response cases match these filters.") : T("No response cases on this page.");
             }
             else _statusText = ReadProblem(result.Outcome);
@@ -529,7 +529,9 @@ public sealed partial class ResponseCasesViewModel(IResponseCasesClient client) 
         _statusText = _query = string.Empty;
         _filterStatus = _filterPriority = null;
         _overdueOnly = false;
-        _appliedQuery = new();
+        _queue = "all";
+        SetPolicy(null);
+        _appliedQuery = new(Queue: "all");
         _page = null;
         _cases = [];
     }
