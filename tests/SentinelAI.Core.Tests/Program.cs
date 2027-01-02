@@ -37,6 +37,7 @@ try
     Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_USERNAME", username);
     Environment.SetEnvironmentVariable("SENTINELAI_BOOTSTRAP_PASSWORD", password);
 
+    await OperatorAccessApiTests.VerifyIdentityAsync(username, password);
     await DefenderDetectionApiTests.VerifyTicketAutomationAsync(username, password);
     string firstAccessToken;
     var installationId = Guid.NewGuid();

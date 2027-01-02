@@ -10,14 +10,14 @@ public sealed record AccountRoleOption(string Value, string Label);
 public sealed record OperatorAccountRow(OperatorAccountSummary Account)
 {
     public string Username => Account.Username;
-    public string DisplayUsername => Username.ReplaceLineEndings(" ");
+    public string DisplayUsername => (Account.DisplayName is { } label ? label + " · " : "") + Username.ReplaceLineEndings(" ");
     public string AccessText => string.Join(" · ", Account.IsOwner ? T("Original administrator") : AccountsSessionsViewModel.RoleLabel(Account.Role),
         T(Account.Enabled ? "Enabled" : "Disabled"), Account.MfaState switch
         {
             "configured" => T("MFA configured"),
             "enrollmentRequired" => T("MFA setup required"),
             _ => T("MFA optional")
-        });
+        }) + (Account.MustChangePassword ? " · " + T("Password change required") : "");
     public string SessionText => F("Active sessions · {0}", Account.ActiveSessions);
     public string ManageAutomationName => F("Manage account {0}", DisplayUsername);
     public string LastSignInText => Account.LastSignInUtc is { } time
@@ -35,6 +35,7 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
     private string? _currentUsername;
     private string _draftRole = OperatorAccessContract.Reader;
     private bool _draftEnabled;
+    private string _draftDisplayName = "";
     private Confirmation? _confirmation;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -83,8 +84,21 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
     public bool ShowsList => !ShowsCreate && !ShowsDetail;
     public bool IsOwnerSelected => SelectedAccount?.Account.IsOwner == true;
     public bool CanEditAccess => CanEdit && !_requiresRefresh && SelectedAccount is { Account.IsOwner: false };
-    public bool CanSaveAccess => CanEditAccess && SelectedAccount is { Account: var account } &&
-        (account.Role != DraftRole || account.Enabled != DraftEnabled);
+    public string DraftDisplayName
+    {
+        get => _draftDisplayName;
+        set
+        {
+            if (!CanManageSelected || value == _draftDisplayName) return;
+            _draftDisplayName = value ?? "";
+            Notify(nameof(DraftDisplayName));
+            Notify(nameof(CanSaveAccess));
+        }
+    }
+    public bool CanSaveAccess => CanManageSelected && SelectedAccount is { Account: var account } &&
+        OperatorAccessContract.IsDisplayName(DraftDisplayName.Trim()) &&
+        (CanEditAccess && (account.Role != DraftRole || account.Enabled != DraftEnabled) ||
+            (account.DisplayName ?? "") != DraftDisplayName.Trim());
     public bool CanResetCredentials => CanManageSelected;
     public bool CanRevokeSessions => CanManageSelected;
     public bool ShowsConfirmation => _confirmation is not null;
@@ -193,7 +207,9 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
         lock (_gate)
         {
             if (!CanSaveAccess || SelectedAccount is not { Account: var account }) return Task.CompletedTask;
-            var update = new OperatorAccountUpdate(account.Version, DraftRole, DraftEnabled);
+            var display = DraftDisplayName.Trim();
+            var update = new OperatorAccountUpdate(account.Version, DraftRole, DraftEnabled,
+                display == (account.DisplayName ?? "") ? null : display);
             return RunAsync(token => client.UpdateAccountAsync(account.AccountId, update, token),
                 updated => SaveAccount(updated, T("Account access saved.")), endCurrentSession: IsCurrent(account));
         }
@@ -304,6 +320,7 @@ public sealed class AccountsSessionsViewModel(IAccountsSessionsClient client) : 
         SelectedAccount = row;
         _draftRole = row?.Account.Role ?? OperatorAccessContract.Reader;
         _draftEnabled = row?.Account.Enabled == true;
+        _draftDisplayName = row?.Account.DisplayName ?? "";
         _confirmation = null;
     }
 

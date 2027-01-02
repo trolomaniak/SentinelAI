@@ -73,8 +73,14 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
     public Task<AuthenticationResult> SignInForMfaEnrollmentAsync(string username, ReadOnlyMemory<char> password,
         CancellationToken cancellationToken) => SignInAsync(username, password, enrollMfa: true, cancellationToken);
 
+    public Task<AuthenticationResult> SignInAndChangePasswordAsync(string username, ReadOnlyMemory<char> password,
+        ReadOnlyMemory<char> replacement, bool enrollMfa, CancellationToken cancellationToken) =>
+        !OperatorAccessContract.IsNewPassword(replacement.Span) || password.Span.SequenceEqual(replacement.Span)
+            ? Task.FromResult(new AuthenticationResult(AuthenticationOutcome.PasswordChangeRequired))
+            : SignInAsync(username, password, enrollMfa, cancellationToken, replacement);
+
     private async Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password,
-        bool enrollMfa, CancellationToken cancellationToken)
+        bool enrollMfa, CancellationToken cancellationToken, ReadOnlyMemory<char> replacement = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var operation = BeginOperation(invalidateSession: true, cancellationToken);
@@ -83,10 +89,12 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
         username = username?.Trim() ?? string.Empty;
         if (!ValidUsername(username) || password.Length is < 1 or > MaximumPasswordCharacters)
             return new(AuthenticationOutcome.InvalidCredentials);
-        return await SendAuthenticationAsync("api/auth/login", operation, writer =>
+        var path = replacement.IsEmpty ? "api/auth/login" : "api/auth/change-password";
+        return await SendAuthenticationAsync(path, operation, writer =>
         {
             writer.WriteString("username", username);
             writer.WriteString("password", password.Span);
+            if (!replacement.IsEmpty) writer.WriteString("newPassword", replacement.Span);
             if (enrollMfa) writer.WriteBoolean("enrollMfa", true);
         }, enrollMfa ? AuthenticationStep.EnrollmentRequest : AuthenticationStep.Credentials, cancellationToken).ConfigureAwait(false);
     }
@@ -124,6 +132,8 @@ public sealed partial class HttpAuthenticationClient : IAuthenticationClient, ID
                 return new(step == AuthenticationStep.MfaProof ? AuthenticationOutcome.InvalidMfaCode : AuthenticationOutcome.InvalidCredentials);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 return new(AuthenticationOutcome.Throttled);
+            if (response.StatusCode == HttpStatusCode.PreconditionRequired && step != AuthenticationStep.MfaProof)
+                return new(AuthenticationOutcome.PasswordChangeRequired);
             if (response.StatusCode == HttpStatusCode.Gone && step == AuthenticationStep.MfaProof)
                 return new(AuthenticationOutcome.MfaExpired);
             if (response.StatusCode == HttpStatusCode.Accepted && step != AuthenticationStep.MfaProof)

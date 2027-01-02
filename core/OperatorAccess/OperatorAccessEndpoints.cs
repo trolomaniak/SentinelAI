@@ -20,12 +20,15 @@ internal static class OperatorAccessEndpoints
     private const string SessionClaim = "sentinelai:session";
     private const string AccountClaim = "sentinelai:account";
     private const string SecurityVersionClaim = "sentinelai:security-version";
+    private sealed class PasswordChange;
     private const int AccountRequestLimit = 16 * 1024;
 
     internal static void MapOperatorAccess(this WebApplication app)
     {
         app.MapPost("/api/auth/login", SignInAsync).AllowAnonymous().RequireRateLimiting("login").WithAudit("auth.login")
             .WithMetadata(new RequestSizeLimitAttribute(AccountRequestLimit));
+        app.MapPost("/api/auth/change-password", SignInAsync).AllowAnonymous().RequireRateLimiting("login").WithAudit("auth.login")
+            .WithMetadata(new PasswordChange(), new RequestSizeLimitAttribute(AccountRequestLimit));
         app.MapPost("/api/auth/mfa", VerifyMfaAsync).AllowAnonymous().RequireRateLimiting("operator-mfa").WithAudit("auth.mfa")
             .WithMetadata(new RequestSizeLimitAttribute(2048));
         app.MapPost("/api/auth/logout", (ClaimsPrincipal user, OperatorSessionRegistry sessions) =>
@@ -49,10 +52,11 @@ internal static class OperatorAccessEndpoints
         accounts.MapPut("/{accountId:guid}", (Guid accountId, OperatorAccountUpdate? request, ClaimsPrincipal user,
             OperatorAccountStore store, OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, CancellationToken token) =>
         {
-            if (request is not { ExpectedVersion: > 0, Enabled: { } enabled } || !OperatorAccessContract.IsRole(request.Role))
+            if (request is not { ExpectedVersion: > 0, Enabled: { } enabled } || !OperatorAccessContract.IsRole(request.Role) ||
+                !OperatorAccessContract.IsDisplayName(request.DisplayName))
                 return Task.FromResult(Results.BadRequest());
             return ChangeAccountAsync(accountId, user, sessions, challenges,
-                actor => store.UpdateAsync(accountId, request.ExpectedVersion, request.Role!, enabled, token, actor));
+                actor => store.UpdateAsync(accountId, request.ExpectedVersion, request.Role!, enabled, token, actor, request.DisplayName));
         }).WithAudit("operator.access", "operator", "accountId").WithMetadata(new RequestSizeLimitAttribute(1024));
 
         accounts.MapPost("/{accountId:guid}/password", ResetPasswordAsync).WithAudit("operator.password", "operator", "accountId")
@@ -107,35 +111,73 @@ internal static class OperatorAccessEndpoints
 
         var account = await store.FindByUsernameAsync(username, token);
         var verification = passwords.Verify(account, password);
-        if (verification == PasswordVerificationResult.Failed || account is not { Enabled: true })
+        if (account is not { Enabled: true } || !await store.AcceptPasswordResultAsync(account,
+                verification != PasswordVerificationResult.Failed, time.GetUtcNow(), token))
             return Results.Unauthorized();
+
+        string? replacement = null;
+        if (context.GetEndpoint()?.Metadata.GetMetadata<PasswordChange>() is not null)
+        {
+            if (!OperatorAccessContract.IsNewPassword(request?.NewPassword) || password == request.NewPassword)
+                return Results.BadRequest();
+            replacement = passwords.Hash(account.Username, request.NewPassword);
+        }
+        else if (account.MustChangePassword)
+            return Results.StatusCode(StatusCodes.Status428PreconditionRequired);
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
             await store.TryUpgradePasswordHashAsync(account, passwords.Hash(account.Username, password), token);
         OperatorAuditEndpoints.NoteVerifiedActor(context, new AuditActor(account.AccountId, account.Username, account.Role));
 
         if (account.ProtectedTotpSecret is not null)
         {
-            var pending = challenges.TryCreate(account.AccountId, account.SecurityVersion, OperatorChallengeKind.Login);
+            var pending = challenges.TryCreate(account.AccountId, account.SecurityVersion, OperatorChallengeKind.Login,
+                pendingPasswordHash: replacement);
             return pending is null ? Results.StatusCode(429) : Results.Json(
                 new { ChallengeId = pending.Ticket, Mode = "verify", pending.ExpiresUtc }, statusCode: 202);
         }
         if (account.MfaEnrollmentRequired || request?.EnrollMfa == true)
         {
             if (!protection.IsSupported) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-            return CreateEnrollmentChallenge(account, challenges);
+            return CreateEnrollmentChallenge(account, challenges, replacement);
         }
 
+        if (replacement is not null)
+        {
+            var changed = await ChangeOwnPasswordAsync(context, store, sessions, challenges, account, replacement, time, token);
+            if (changed is null) return Results.Unauthorized();
+            account = changed;
+        }
         return await IssueSessionAsync(account, store, sessions, time, token);
     }
 
-    private static IResult CreateEnrollmentChallenge(OperatorAccount account, OperatorChallengeRegistry challenges)
+    private static async Task<OperatorAccount?> ChangeOwnPasswordAsync(HttpContext context, OperatorAccountStore store,
+        OperatorSessionRegistry sessions, OperatorChallengeRegistry challenges, OperatorAccount account,
+        string replacement, TimeProvider time, CancellationToken token)
+    {
+        var audit = context.RequestServices.GetRequiredService<OperatorAuditStore>();
+        var actor = new AuditActor(account.AccountId, account.Username, account.Role);
+        var entry = await audit.BeginAsync("operator.password", "operator", account.AccountId, actor, token);
+        var result = await store.ResetPasswordAsync(account.AccountId, account.Version, replacement, token,
+            selfChangeUtc: time.GetUtcNow());
+        var changed = result.Outcome == OperatorAccountWriteOutcome.Saved ? result.Account : null;
+        if (changed is not null)
+        {
+            sessions.RevokeOlderOperatorVersions(account.AccountId, changed.SecurityVersion);
+            challenges.RevokeOlderOperatorVersions(account.AccountId, changed.SecurityVersion);
+        }
+        await audit.CompleteAsync(entry, changed is null ? "rejected" : "succeeded", changed is null ? 401 : 200,
+            actor, CancellationToken.None);
+        return changed;
+    }
+
+    private static IResult CreateEnrollmentChallenge(OperatorAccount account, OperatorChallengeRegistry challenges, string? replacement)
     {
         var secret = OperatorMfa.GenerateSecret();
         var recoveryCodes = OperatorMfa.GenerateRecoveryCodes();
         var hashes = recoveryCodes.Select(item => item.Hash).ToArray();
         try
         {
-            var pending = challenges.TryCreate(account.AccountId, account.SecurityVersion, OperatorChallengeKind.Enrollment, secret, hashes);
+            var pending = challenges.TryCreate(account.AccountId, account.SecurityVersion, OperatorChallengeKind.Enrollment, secret, hashes, replacement);
             return pending is null ? Results.StatusCode(429) : Results.Json(
                 new OperatorChallengeResponse(pending.Ticket, "enroll", pending.ExpiresUtc, OperatorMfa.EncodeSecret(secret),
                     recoveryCodes.Select(item => item.Code).ToArray(), OperatorTotpContract.EnrollmentProfile), statusCode: 202);
@@ -162,8 +204,10 @@ internal static class OperatorAccessEndpoints
         }
 
         var enrolling = attempt.Kind == OperatorChallengeKind.Enrollment;
-        if (enrolling && account.SecurityVersion == long.MaxValue) return Results.StatusCode(StatusCodes.Status410Gone);
-        var session = sessions.TryCreate(account.AccountId, account.SecurityVersion + (enrolling ? 1 : 0));
+        var changes = (enrolling ? 1 : 0) + (attempt.PendingPasswordHash is null ? 0 : 1);
+        if (account.SecurityVersion > long.MaxValue - changes || account.Version > long.MaxValue - changes)
+            return Results.StatusCode(StatusCodes.Status410Gone);
+        var session = sessions.TryCreate(account.AccountId, account.SecurityVersion + changes);
         if (session is null) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
 
         var handedOff = false;
@@ -188,6 +232,12 @@ internal static class OperatorAccessEndpoints
             }
 
             OperatorAuditEndpoints.NoteVerifiedActor(context, new AuditActor(account.AccountId, account.Username, account.Role));
+            if (attempt.PendingPasswordHash is { } replacement)
+            {
+                var changed = await ChangeOwnPasswordAsync(context, store, sessions, challenges, account, replacement, time, token);
+                if (changed is null) return Results.StatusCode(StatusCodes.Status410Gone);
+                account = changed;
+            }
             handedOff = true;
             return await IssueSessionAsync(account, store, sessions, time, token, session);
         }
@@ -294,7 +344,8 @@ internal static class OperatorAccessEndpoints
 
     private static OperatorAccountSummary ToSummary(OperatorAccount account, OperatorSessionRegistry sessions) =>
         new(account.AccountId, account.Username, account.Role, account.IsOwner, account.Enabled, account.MfaState, account.Version,
-            sessions.CountActive(account.AccountId, account.SecurityVersion), account.LastSignInUtc);
+            sessions.CountActive(account.AccountId, account.SecurityVersion), account.LastSignInUtc,
+            account.DisplayName, account.MustChangePassword);
 
     private static OperatorMutationActor? ReadMutationActor(ClaimsPrincipal user) =>
         TryReadIdentity(user, out _, out var account, out var version) ? new OperatorMutationActor(account, version) : null;
@@ -307,7 +358,7 @@ internal static class OperatorAccessEndpoints
         return hasSession && hasAccount && hasVersion;
     }
 
-    private sealed record OperatorLoginRequest(string? Username, string? Password, bool EnrollMfa = false)
+    private sealed record OperatorLoginRequest(string? Username, string? Password, bool EnrollMfa = false, string? NewPassword = null)
     {
         public override string ToString() => nameof(OperatorLoginRequest);
     }

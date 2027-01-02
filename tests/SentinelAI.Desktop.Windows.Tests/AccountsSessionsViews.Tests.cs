@@ -99,11 +99,15 @@ internal static partial class Program
                     "The initial password was retained or the account request lost its role or password.");
             Ensure(scroll.ScrollableWidth == 0, "The detail view overflowed horizontally.");
 
+            var display = AccountControl<TextBox>(view, "AccountsDisplayName");
+            display.SetCurrentValue(TextBox.TextProperty, "Alex");
+            display.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            Ensure(model.DraftDisplayName == "Alex" && model.CanSaveAccess, "Display name editing was unavailable.");
             var enabled = AccountControl<CheckBox>(view, "AccountsEnabled");
             enabled.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
             enabled.GetBindingExpression(ToggleButton.IsCheckedProperty)?.UpdateSource();
             await InvokeAccountButtonAsync(window, view, "AccountsSaveAccess");
-            await WaitForAsync(() => model.SelectedAccount?.Account.Enabled == false, "The account state was not saved.");
+            await WaitForAsync(() => model.SelectedAccount?.Account is { Enabled: false, DisplayName: "Alex" }, "The account state was not saved.");
 
             await InvokeAccountButtonAsync(window, view, "AccountsResetMfa");
             Ensure(AccountControl<TextBlock>(view, "AccountsConfirmationText").IsVisible && client.MfaResets == 0,
@@ -170,7 +174,7 @@ internal static partial class Program
 
         public Task<ComputerEnrollmentResult<OperatorAccountSummary>> UpdateAccountAsync(Guid accountId, OperatorAccountUpdate update,
             CancellationToken cancellationToken) =>
-            Mutate(accountId, update.ExpectedVersion, account => account with { Role = update.Role!, Enabled = update.Enabled!.Value });
+            Mutate(accountId, update.ExpectedVersion, account => account with { Role = update.Role!, Enabled = update.Enabled!.Value, DisplayName = update.DisplayName });
 
         public Task<ComputerEnrollmentResult<OperatorAccountSummary>> ResetAccountPasswordAsync(Guid accountId, long version,
             ReadOnlyMemory<char> password, CancellationToken cancellationToken) =>

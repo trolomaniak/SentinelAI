@@ -10,7 +10,8 @@ public enum AuthenticationOutcome
     InvalidResponse,
     MfaRequired,
     InvalidMfaCode,
-    MfaExpired
+    MfaExpired,
+    PasswordChangeRequired
 }
 
 public enum SessionStatus
@@ -53,6 +54,9 @@ public sealed record SessionResult(SessionStatus Status, string? Username = null
 public interface IAuthenticationClient : IDisposable
 {
     Task<AuthenticationResult> SignInAsync(string username, ReadOnlyMemory<char> password, CancellationToken cancellationToken);
+    Task<AuthenticationResult> SignInAndChangePasswordAsync(string username, ReadOnlyMemory<char> password,
+        ReadOnlyMemory<char> replacement, bool enrollMfa, CancellationToken cancellationToken) =>
+        Task.FromResult(new AuthenticationResult(AuthenticationOutcome.InvalidResponse));
     Task<AuthenticationResult> SignInForMfaEnrollmentAsync(string username, ReadOnlyMemory<char> password,
         CancellationToken cancellationToken) => Task.FromResult(new AuthenticationResult(AuthenticationOutcome.InvalidResponse));
     Task<AuthenticationResult> CompleteMfaAsync(Guid challengeId, ReadOnlyMemory<char> code, CancellationToken cancellationToken) =>

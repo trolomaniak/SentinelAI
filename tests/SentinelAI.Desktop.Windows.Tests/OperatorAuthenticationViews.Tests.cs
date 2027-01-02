@@ -58,6 +58,15 @@ internal static partial class Program
                 "A single Tab from the password did not focus sign-in.");
             Ensure(signIn.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) && enrollMfa.IsKeyboardFocused,
                 "The optional MFA enrollment was not reachable after sign-in by keyboard.");
+            var panel = OperatorAuthControl<Expander>(view, "AuthenticationChangePassword");
+            panel.IsExpanded = true;
+            await FlushAsync();
+            var newPassword = OperatorAuthControl<PasswordBox>(view, "AuthenticationNewPassword");
+            var confirmation = OperatorAuthControl<PasswordBox>(view, "AuthenticationConfirmPassword");
+            newPassword.Password = confirmation.Password = "Synthetic-replacement!";
+            panel.IsExpanded = false;
+            Ensure(newPassword.Password.Length == 0 && confirmation.Password.Length == 0,
+                "Collapsing the change form kept replacement credentials.");
             await InvokeOperatorAuthAsync(window, view, "SignInButton");
             Ensure(auth.HasMfaChallenge && !workspace.IsVisible && !nav.IsEnabled && password.Password.Length == 0,
                 "Password acceptance exposed a workspace or retained the password before MFA.");
