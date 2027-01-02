@@ -2,6 +2,19 @@
 
 SentinelAI monitors multiple Windows computers on one local network from a central Windows PC. This revision uses the [MIT License](../LICENSE). [PR #78](https://github.com/trolomaniak/SentinelAI/pull/78) removed activation and runtime entitlements.
 
+## TASK-036 · Local operator identity
+
+[Multi-user identity](../Old/OldTasks/036-multi-user-identity.md) extends the existing [accounts and sessions workflow](../Old/docs/OPERATOR-ACCESS.md) in [`f6c2e96`](https://github.com/trolomaniak/SentinelAI/commit/f6c2e96340bd9782edb66f6a471b1e71040be99f). [PR #83](https://github.com/trolomaniak/SentinelAI/pull/83) merged after all six checks passed.
+
+- Account display names are optional. Sign-in, authorization, ticket assignment and audit continue to use stable identities. The original owner remains an enabled administrator.
+- A password reset by another administrator requires the operator to change that password before opening a session. An operator can also initiate a change at sign-in. Core waits for any required MFA proof, records the password change and invalidates earlier sessions and challenges.
+- Five failed password checks in a 15-minute window lock that account for five minutes. Counters survive restart. The existing shared login rate limit remains in place.
+- [TASK-037](tasks/037-mfa-session-security.md) is next in the [backlog](tasks/README.md).
+
+### Verification
+
+The Release build passed on Linux with zero warnings and errors. Synthetic identity tests passed for reset, MFA, audit attribution, display names, revocation, restart and time boundaries. All 179 backup restore assertions passed. The Windows suite covers keyboard navigation, clearing password fields and saving display names in the account editor.
+
 ## TASK-035 · Ticket automation and SLA
 
 [Ticket automation and SLA](../Old/OldTasks/035-ticket-automation-sla.md) is implemented in [`6306282`](https://github.com/trolomaniak/SentinelAI/commit/6306282c1662dc1625e42440eba1480ff92e6742) on top of [PR #82](https://github.com/trolomaniak/SentinelAI/pull/82). See the [operator guide](../Old/docs/RESPONSE-CASES.md#ticket-automation) for configuration and examples.
@@ -9,7 +22,6 @@ SentinelAI monitors multiple Windows computers on one local network from a centr
 - Automation starts disabled. Administrators can enable it for existing and future eligible alerts, set default assignment, group alerts by computer and choose whether a returning alert reopens work. Policy changes require the current version and appear in operator audit.
 - Core persists handled alert occurrences and UTC deadlines. The first status change out of Open counts as a response. Resolved and Closed stop the timers. The worker records escalation to P1 at most once per cycle. Operators can add the `manual` tag to keep control of an individual ticket.
 - The Desktop list shows assignment and high-priority counts on refresh. Queue filters include My tickets, Unassigned, Overdue and SLA at risk. Assignee labels grant no access.
-- [TASK-036](tasks/036-multi-user-identity.md) is next after review. See the [backlog](tasks/README.md) for seven remaining tasks.
 
 ### Verification
 
@@ -33,7 +45,7 @@ Expanded pilot acceptance still needs packaged Windows 10/11 testing on two comp
 ## Repository organization
 
 - [Documentation](../Old/docs/README.md) includes the manuals, business materials and component guides. The release script reads the four customer documents from `Old/docs/pilot/`. The Agent test checks `Old/docs/SECURITY-EVENTS.md`.
-- [Completed tasks](../Old/OldTasks/README.md) records 37 numbered tasks, 7 MVP tasks and 18 expanded pilot tasks. [TASK-041](../Old/RetiredTasks/041-production-entitlements-hardening.md) is retired. Its general hardening checklist remains in the backlog.
+- [Completed tasks](../Old/OldTasks/README.md) records 38 numbered tasks, 7 MVP tasks and 18 expanded pilot tasks. [TASK-041](../Old/RetiredTasks/041-production-entitlements-hardening.md) is retired. Its general hardening checklist remains in the backlog.
 - [Development history](../Old/docs/DEVELOPMENT-HISTORY.md) preserves earlier validation results, product decisions and release limitations. See also [design decisions](../Old/docs/DECISIONS.md).
 
 ## Archive verification
