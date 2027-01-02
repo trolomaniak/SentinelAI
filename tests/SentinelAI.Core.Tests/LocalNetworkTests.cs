@@ -316,6 +316,8 @@ internal static partial class LocalNetworkTests
                      (HttpMethod.Get, "/api/admin/defender-response/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002", true),
                      (HttpMethod.Post, "/api/admin/defender-response/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/case", true),
                      (HttpMethod.Get, "/api/admin/tickets", true),
+                     (HttpMethod.Get, "/api/admin/tickets/automation", true),
+                     (HttpMethod.Put, "/api/admin/tickets/automation", true),
                      (HttpMethod.Post, "/api/admin/tickets", true),
                      (HttpMethod.Get, "/api/admin/tickets/00000000-0000-4000-8000-000000000001/history", true),
                      (HttpMethod.Get, "/api/admin/response-cases", true),

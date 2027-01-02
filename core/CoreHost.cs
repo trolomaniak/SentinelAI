@@ -171,6 +171,7 @@ public static class CoreHost
         builder.Services.AddHostedService<SoftwareInventoryBackfillWorker>();
         builder.Services.AddHostedService<RiskHistoryWorker>();
         builder.Services.AddHostedService<NotificationWorker>();
+        builder.Services.AddHostedService<TicketAutomationWorker>();
         builder.Services.AddHostedService(services => services.GetRequiredService<BackupService>());
         builder.Services.AddHostedService(services => services.GetRequiredService<CentralUpdateService>());
 

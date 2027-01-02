@@ -20,6 +20,16 @@ public partial class ResponseCasesView : UserControl
 
     private ResponseCasesViewModel? Model => IsLoaded && IsVisible ? DataContext as ResponseCasesViewModel : null;
 
+    private async void OnLoadAutomation(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.LoadAutomationAsync();
+    }
+
+    private async void OnSaveAutomation(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) await model.SaveAutomationAsync();
+    }
+
     private async void OnHistory(object sender, RoutedEventArgs e)
     {
         if (Model is { } model) await model.LoadHistoryAsync();

@@ -54,6 +54,11 @@ public sealed partial class HttpAuthenticationClient
         return change.Action switch
         {
             "created" or "baseline" or "edited" => ValidResponseCaseInput(change.Fields),
+            "autoCreated" or "autoLinked" or "autoReopened" or "recurrence" =>
+                target && change.Text is { } severity && TicketAutomationPolicy.SeverityRank(severity) >= 0 &&
+                ValidResponseCaseInput(change.Fields),
+            "responseBreached" or "resolutionBreached" => change.Fields?.Ticket?.Priority == "P1" &&
+                ValidResponseCaseInput(change.Fields),
             "taskAdded" => target && ValidResponseTaskInput(change.Task),
             "taskEdited" => target && ValidResponseTaskInput(change.Task) && ValidResponseTaskInput(change.PreviousTask),
             "comment" => target && ResponseCaseContract.IsComment(change.Text),

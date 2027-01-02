@@ -70,6 +70,7 @@ internal static class ResponseCasesTests
         var tickets = await client.GetResponseCasesAsync(new(Status: "waiting", Priority: "P1"), default);
         Ensure(tickets.Value?.Items.Single() == waiting && handler.Requests.Last().Path.EndsWith("&status=waiting&priority=P1", StringComparison.Ordinal),
             "The Desktop ticket list lost a priority filter or ticket fields.");
+        await AutomationAsync(handler, client, waiting);
         var revision = new TicketRevision(1, Now, "admin", new("created",
             new("Hardware review", "Analyst", Today, "waiting", fields)));
         var history = new TicketHistory(CaseId, 2, [revision], false);
@@ -166,6 +167,52 @@ internal static class ResponseCasesTests
         trust.Allow = false;
         Ensure((await client.AddResponseCommentAsync(CaseId, new(2, "Trust failed."), default)).Outcome == ResponseCasesOutcome.UntrustedConnection &&
                handler.Requests.Count == requests, "A case write left Desktop after local Core trust failed.");
+    }
+
+    private static async Task AutomationAsync(CaseHandler handler, HttpAuthenticationClient client, ResponseCaseSummary item)
+    {
+        using var vm = new ResponseCasesViewModel(client);
+        var sla = new TicketSla(Now, Now.AddHours(1), Now.AddDays(1), Now, null, "atRisk");
+        var page = new ResponseCasePage(Today, 0, 25, 1, [item with { Sla = sla }], new(1, 2));
+        handler.Reply = JsonSerializer.Serialize(page, Wire);
+        await vm.RefreshAsync();
+        vm.Queue = "atRisk";
+        await vm.ApplyFiltersAsync();
+        Ensure(vm.CanManageAutomation && vm.Cases.Single().SlaText.Contains("SLA at risk", StringComparison.Ordinal) &&
+            vm.Notices.Contains("High priority · 2", StringComparison.Ordinal) &&
+            handler.Requests.Last().Path.EndsWith("&queue=atRisk", StringComparison.Ordinal),
+            "The authenticated queue lost SLA or notification details.");
+        handler.Reply = JsonSerializer.Serialize(page with { Notices = new(-1, 1) }, Wire);
+        Ensure((await client.GetResponseCasesAsync(new(Queue: "all"), default)).Outcome == ResponseCasesOutcome.InvalidResponse &&
+            (await client.GetResponseCasesAsync(new(Queue: "mine&status=open"), default)).Outcome == ResponseCasesOutcome.Rejected,
+            "Desktop accepted invalid counts or an unknown queue.");
+        handler.Reply = JsonSerializer.Serialize(page with { Items = [item with { Sla = sla with { ResponseDueUtc = Now } }] }, Wire);
+        Ensure((await client.GetResponseCasesAsync(new(Queue: "all"), default)).Outcome == ResponseCasesOutcome.InvalidResponse,
+            "Desktop accepted an invalid SLA interval.");
+        handler.Reply = JsonSerializer.Serialize(TicketAutomationPolicy.Default, Wire);
+        await vm.LoadAutomationAsync();
+        Ensure(vm.PolicyLoaded && !vm.AutomationEnabled, "An administrator could not load disabled automation.");
+        vm.AutomationEnabled = true;
+        vm.ResponseMinutes = "0";
+        var before = handler.Requests.Count;
+        await vm.SaveAutomationAsync();
+        Ensure(handler.Requests.Count == before, "An invalid target reached Core.");
+        vm.ResponseMinutes = "30";
+        var saved = TicketAutomationPolicy.Default with { Enabled = true, ResponseMinutes = 30, Version = 2 };
+        handler.Reply = JsonSerializer.Serialize(saved, Wire);
+        await vm.SaveAutomationAsync();
+        Ensure(vm.PolicyLoaded && handler.Requests.Last() is { Trusted: true, Bearer: Token, Method: var method, Path: var path }
+            && method == HttpMethod.Put && path == Route + "/automation", "Policy update lost authentication or version.");
+        handler.Status = HttpStatusCode.Conflict;
+        await vm.SaveAutomationAsync();
+        handler.Status = HttpStatusCode.OK;
+        Ensure(!vm.PolicyLoaded, "Desktop kept stale policy settings editable after a conflict.");
+        var change = new TicketChange("autoCreated", new(item.Title, item.Owner, item.DueDate, "open", item.Ticket),
+            VerificationAlertId, "critical");
+        handler.Reply = JsonSerializer.Serialize(new TicketHistory(CaseId, 1,
+            [new(1, Now, "system:ticket-automation", change)], false), Wire);
+        Ensure((await client.GetTicketHistoryAsync(CaseId, null, default)).Value?.Items.Single().Change == change,
+            "An automatic ticket revision was lost.");
     }
 
     private static async Task WorkspaceAsync()
